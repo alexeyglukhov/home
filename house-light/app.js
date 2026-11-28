@@ -18,10 +18,10 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=37";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=141";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=120";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=25";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=27";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=20";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=97";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=98";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=100";
 
 const panel = document.getElementById("panel");
@@ -6525,7 +6525,7 @@ function collectFurnitureWallPolys() {
 }
 
 function syncTourButton() {
-  const ready = roofToggle.checked && (viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d" || tourPoseOf[viewVariant]);
+  const ready = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d" || tourPoseOf[viewVariant];
   tourButton.disabled = tourActive ? false : !ready;
   tourButton.classList.toggle("active", tourActive);
   tourButton.textContent = tourActive ? "Стоп" : "Экскурсия";
@@ -6533,7 +6533,7 @@ function syncTourButton() {
     ? "Остановить и вернуть прежний вид"
     : roofToggle.checked
       ? "Стрелки и W A S D — ход, мышь — взгляд, ПКМ — прыжок, цифры 1–9 — скорость"
-      : "Включите крышу, чтобы пройти по дому";
+      : "Стартует с включением крыши · W A S D — ход, мышь — взгляд";
 }
 
 function hideDoorLeaves() {
@@ -6542,10 +6542,60 @@ function hideDoorLeaves() {
   });
 }
 
+const tourEntryRay = new THREE.Raycaster();
+const _tourEntryOrigin = new THREE.Vector3();
+const _tourEntryDir = new THREE.Vector3();
+
+/** Стены / кровля / пол / мебель — для остановки влёта в экскурсию. */
+function tourEntryHitTargets() {
+  const out = [];
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !shownNode(obj) || !obj.geometry) return;
+    if (underTourFurniture(obj)) return;
+    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+    if (mat && mat.transparent && mat.opacity < 0.35) return;
+    if (obj.userData?.finish === "door") return;
+    if (
+      obj.userData?.roof
+      || obj.userData?.foot
+      || obj.userData?.walkTop
+      || obj.userData?.floorSlab
+      || obj.userData?.finish === "wall"
+      || obj.userData?.finish === "frame"
+    ) {
+      out.push(obj);
+    }
+  });
+  if (ground.visible) out.push(ground);
+  return out;
+}
+
+function tourEntryRayHitDist(ox, oy, oz, dx, dy, dz, maxDist) {
+  _tourEntryOrigin.set(ox, oy, oz);
+  _tourEntryDir.set(dx, dy, dz);
+  if (_tourEntryDir.lengthSq() < 1e-10) return null;
+  _tourEntryDir.normalize();
+  tourEntryRay.set(_tourEntryOrigin, _tourEntryDir);
+  tourEntryRay.far = Math.max(0.05, maxDist);
+  tourEntryRay.near = 0.02;
+  const hits = tourEntryRay.intersectObjects(tourEntryHitTargets(), true);
+  for (const h of hits) {
+    if (!(h.distance > 0.02)) continue;
+    return h.distance;
+  }
+  return null;
+}
+
 function startTour() {
   const keepHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
   const tourReady = keepHouse || !!tourPoseOf[viewVariant];
-  if (tourActive || !roofToggle.checked || !tourReady) return;
+  if (tourActive || !tourReady) return;
+  // Без крыши — включить (экскурсия идёт под кровлей).
+  if (!roofToggle.checked) {
+    roofToggle.checked = true;
+    showRoofs(true);
+    saveView();
+  }
   // Старт с текущего взгляда камеры (world direction — не target−pos: у Orbit бывает сбой угла).
   const lookDir = new THREE.Vector3();
   camera.getWorldDirection(lookDir);
@@ -6585,6 +6635,8 @@ function startTour() {
     // Пол по walkSurfaces (терраса/дом); иначе D2-высоты и взгляд «плывёт».
     ground: walkGround,
     obstacles: collectWalkPolys("car").concat(keepHouse ? [] : collectWalkPolys("foot")),
+    // Влёт: луч взгляда останавливается о кровлю/стену.
+    rayHitDist: tourEntryRayHitDist,
   });
   hideDoorLeaves();
   lookPtr = null;

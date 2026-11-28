@@ -208,11 +208,12 @@ URL мебели: `./furniture/` + `file` из каталога (`fileUrl`).
 | Колесо | Зум камеры (орбита); при вставке мебель колесом не масштабирует |
 | M | Каталог |
 | E / C / X | Правка / копия / удалить выделенное |
-| Insert / Delete | Зеркало L↔R / F↔B (не удаление) |
+| H | Равная высота группы (к самому высокому; далее `-`/`=` меняют вместе) |
+| Insert / Delete | Зеркало право-лево / перед-зад (не удаление) |
 | Enter / Esc | Фиксация / отмена режима |
-| Стрелки, Home/End, PgUp/PgDn, T, BracketLeft/Right, Minus/Equal | Движение / поворот / высота / ширина·высота в place |
-| Comma / Period (и IntlBackslash) | Равномерный масштаб ±5% (лимит **0.15…8**) |
-| BracketLeft/Right / Minus/Equal | Ширина / высота (тот же лимит 0.15…8) |
+| Стрелки, Home/End, PgUp/PgDown, T, `[` `]`, `-` `=` | Двигать / вращать / поднимать-опускать / пол·стена / ширина / высота |
+| `<` `>` (Comma/Period, IntlBackslash) | Равномерный масштаб ±5% (лимит **0.15…8**) |
+| `[` `]` / `-` `=` | Ширина / высота (тот же лимит 0.15…8) |
 
 При **увеличении** ширины/масштаба: рост уходит в свободную сторону; упор в обе стены — ниша с зазором **`WALL_CLEAR` / `NICHE_CLEAR` = 1 см**. Не `pushOut` после роста; `ensureNicheClearAlong` дожимает 1 см. Уже стоящая мебель при load проходит `ensurePlacedClearances`.
 
@@ -224,9 +225,10 @@ URL мебели: `./furniture/` + `file` из каталога (`fileUrl`).
 
 | Действие | `event.code` |
 | --- | --- |
-| Масштаб −5% / +5% | `Comma` / `Period` (клавиши `<>` на US); также `IntlBackslash` / `Backslash` (ISO `<>|` у левого Shift: без Shift −, с Shift +) |
-| Ширина −/+ | `BracketLeft` / `BracketRight` (х/ъ на RU — те же физические) |
-| Высота −/+ | `Minus` / `Equal` |
+| Масштаб −5% / +5% | `Comma` / `Period` (клавиши `<` `>` на US); также `IntlBackslash` / `Backslash` (ISO `<>|` у левого Shift: без Shift −, с Shift +) |
+| Ширина −/+ | `BracketLeft` / `BracketRight` (`[` `]`) |
+| Высота −/+ | `Minus` / `Equal` (`-` `=`) |
+| Равная высота группы | `KeyH` (`H`) — к высоте самого высокого; `-`/`=` дальше крутят `ghostRoot.scale.y` вместе |
 
 Повторная вставка того же `id` — `lastPose` из `model-meta.json` (`sx/sy/sz/mirror/mirrorZ`).
 

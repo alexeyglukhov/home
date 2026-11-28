@@ -12,17 +12,17 @@ const cache = new Map();
 const HINT_IDLE_TOUR =
   "WASD — ход · мышь — взгляд · Esc — стоп · мебель — только в осмотре без крыши";
 const HINT_IDLE_VIEW =
-  "M — каталог · клик — выбор · Shift/Ctrl+клик — группа · E правка · C копия · X удалить · Ctrl+Z";
+  "M — каталог · клик — выбор · Shift/Ctrl+клик — группа · E — правка · C — копия · X — удалить · H — равная высота · Ctrl+Z";
 const HINT_PLACE_TOUR =
-  "Стрелки — двигать · Home/End — поворот · Insert слева↔справа · Delete спереди↔сзади · PgUp/PgDn · T · ,/. масштаб · х/ъ · -/= · Enter · Esc · Ctrl+Z";
+  "Стрелки — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · PgUp/PgDown — поднимать/опускать · T — пол/стена · < > — масштаб · [ ] — ширина · - = — высота · Enter · Esc · Ctrl+Z";
 const HINT_PLACE_AIM =
-  "Мышь — точка · ,/. масштаб · клик или Enter — в правку · Esc — отмена";
+  "Мышь — точка · < > — масштаб · клик или Enter — в правку · Esc — отмена";
 const HINT_PLACE_VIEW =
-  "Стрелки · у стены: держать/~3 нажатия — проход · Home/End · Insert слева↔справа · Delete спереди↔сзади · PgUp/PgDn · T · ,/. масштаб · х/ъ · -/= · Enter · Esc";
+  "Стрелки — двигать · у стены: держать/~3 — проход · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · PgUp/PgDown — поднимать/опускать · T — пол/стена · < > — масштаб · [ ] — ширина · - = — высота · Enter — зафиксировать · Esc";
 const HINT_PLACE_GROUP =
-  "Группа: стрелки · Home/End · Insert слева↔справа · Delete спереди↔сзади · у стены держать/~3 · ,/. масштаб · х/ъ · -/= · Enter · Esc";
+  "Группа: стрелки — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · у стены держать/~3 — проход · < > — масштаб · [ ] — ширина · - = — высота · H — равная высота · Enter · Esc";
 const HINT_SELECT_VIEW =
-  "Выбрано · E — правка · C — копия · X — удалить · клик — сменить · Shift/Ctrl+клик — группа · Esc — снять";
+  "Выбрано · E — правка · C — копия · X — удалить · H — равная высота · клик — сменить · Shift/Ctrl+клик — группа · Esc — снять";
 const HINT_DELETE_TOUR =
   "Удаление мебели — только в осмотре без крыши";
 const HINT_EDIT_TOUR =
@@ -1953,13 +1953,13 @@ export function createTourFurniturePlace(opts) {
       hit = best;
     }
     if (!hit) {
-      status("PgUp/PgDn: нет стены рядом — придвиньте стрелками или T");
+      status("PgUp/PgDown: нет стены рядом — придвиньте стрелками или T");
       return false;
     }
     const gap = gapToWallPlane(hit.point, hit.normal);
     // слишком далеко — не приклеивать (иначе прыжок сквозь дом)
     if (gap > 0.45 && gap < 1e6) {
-      status("PgUp/PgDn: сначала вплотную к стене");
+      status("PgUp/PgDown: сначала вплотную к стене");
       return false;
     }
     mount = "wall";
@@ -2146,7 +2146,7 @@ export function createTourFurniturePlace(opts) {
     syncBaseSizeFromModel(model);
     setMode("place");
     applySurface({ throughWalls: true });
-    status(`Правка ${item.id}: стрелки · Home/End · Insert/Delete · Enter — зафиксировать · Esc — отмена`);
+    status(`Правка ${item.id}: стрелки — двигать · Home/End — вращать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
     publishHint();
   }
 
@@ -2195,7 +2195,7 @@ export function createTourFurniturePlace(opts) {
       );
       setMode("place");
       applySurface({ throughWalls: true });
-      status(`Копия ${item.id}: стрелки · Insert/Delete · Enter — зафиксировать · Esc — отмена`);
+      status(`Копия ${item.id}: стрелки — двигать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
       publishHint();
     } catch (err) {
       console.warn(err);
@@ -2354,7 +2354,7 @@ export function createTourFurniturePlace(opts) {
     resetWallPassState();
     setMode("place");
     updateProjections();
-    status(`Правка группы (${members.length}): стрелки · Insert/Delete · Enter · Esc`);
+    status(`Правка группы (${members.length}): стрелки — двигать · H — равная высота · - = — высота · Enter · Esc`);
     publishHint();
   }
 
@@ -2436,7 +2436,7 @@ export function createTourFurniturePlace(opts) {
       resetWallPassState();
       setMode("place");
       updateProjections();
-      status(`Копия группы (${members.length}): стрелки · Insert/Delete · Enter · Esc`);
+      status(`Копия группы (${members.length}): стрелки — двигать · H — равная высота · - = — высота · Enter · Esc`);
       publishHint();
     } catch (err) {
       console.warn(err);
@@ -2889,7 +2889,7 @@ export function createTourFurniturePlace(opts) {
   /**
    * После увеличения: вписать в проём и сдвинуть в свободную сторону.
    * Ужимает только оси, которые реально выросли на этом шаге
-   * (ширина х/ъ не должна трогать высоту/глубину и наоборот).
+   * (ширина [ ] не должна трогать высоту/глубину и наоборот).
    * @param {ReturnType<typeof captureAxisRoom>[]} rooms
    * @param {{ sx: number, sy: number, sz: number }} prev — scale до шага
    * @param {(pose: { sx: number, sy: number, sz: number }) => void} applyPose
@@ -3116,13 +3116,13 @@ export function createTourFurniturePlace(opts) {
     yawFree = true;
     if (groupMembers) {
       applyGroupAxisMirror("x");
-      status("Зеркало группы: слева↔справа");
+      status("Зеркало группы: право-лево");
       return;
     }
     mirror = !mirror;
     applyGhostScale();
     applySurface({ throughWalls: true });
-    status(mirror ? "Зеркало: слева↔справа вкл" : "Зеркало: слева↔справа выкл");
+    status(mirror ? "Зеркало: право-лево вкл" : "Зеркало: право-лево выкл");
   }
 
   /** Delete: зеркало спереди↔сзади (локальная Z). Не удаляет. */
@@ -3130,13 +3130,75 @@ export function createTourFurniturePlace(opts) {
     yawFree = true;
     if (groupMembers) {
       applyGroupAxisMirror("z");
-      status("Зеркало группы: спереди↔сзади");
+      status("Зеркало группы: перед-зад");
       return;
     }
     mirrorZ = !mirrorZ;
     applyGhostScale();
     applySurface({ throughWalls: true });
-    status(mirrorZ ? "Зеркало: спереди↔сзади вкл" : "Зеркало: спереди↔сзади выкл");
+    status(mirrorZ ? "Зеркало: перед-зад вкл" : "Зеркало: перед-зад выкл");
+  }
+
+  /**
+   * H — равная высота группы: все объекты к высоте самого высокого.
+   * Дальше -/= крутят ghostRoot.scale.y и высота остаётся общей.
+   */
+  function equalizeGroupHeight() {
+    if (!groupMembers?.length) {
+      status("H — равная высота: нужна группа (Shift/Ctrl+клик · E)");
+      return false;
+    }
+    ghostRoot.updateMatrixWorld(true);
+    const heights = [];
+    let maxH = 0;
+    for (const m of groupMembers) {
+      measureMeshBoxPrecise(m.wrap, _tmpBox);
+      if (_tmpBox.isEmpty()) _tmpBox.setFromObject(m.wrap, true);
+      const h = _tmpBox.isEmpty() ? 0 : (_tmpBox.max.y - _tmpBox.min.y);
+      heights.push(h);
+      if (h > maxH) maxH = h;
+    }
+    if (maxH < 1e-4) {
+      status("H: не удалось измерить высоту");
+      return false;
+    }
+    let changed = 0;
+    for (let i = 0; i < groupMembers.length; i++) {
+      const h = heights[i];
+      if (h < 1e-4) continue;
+      const factor = maxH / h;
+      if (Math.abs(factor - 1) < 1e-4) continue;
+      const sy0 = groupMembers[i].wrap.scale.y;
+      const sign = Math.sign(sy0) || 1;
+      groupMembers[i].wrap.scale.y = clampScale(Math.abs(sy0) * factor) * sign;
+      changed += 1;
+    }
+    invalidateLocalFurnBox();
+    updateProjections();
+    status(changed
+      ? `Равная высота: ${groupMembers.length} шт. → ${maxH.toFixed(2)} м (−/= меняют вместе)`
+      : `Равная высота: уже совпадает (${maxH.toFixed(2)} м)`);
+    return true;
+  }
+
+  /** H из выделения или из правки группы. */
+  function equalHeightSelection() {
+    if (!canEditFurniture()) return;
+    if (mode === "place") {
+      if (groupMembers?.length) {
+        equalizeGroupHeight();
+        return;
+      }
+      status("H — равная высота: только для группы");
+      return;
+    }
+    const list = selectedRecords();
+    if (list.length < 2) {
+      status("H — равная высота: выделите ≥2 объекта (Shift/Ctrl+клик)");
+      return;
+    }
+    beginGroupEdit(list);
+    equalizeGroupHeight();
   }
 
   /**
@@ -3221,7 +3283,7 @@ export function createTourFurniturePlace(opts) {
       floorY + WALL_MAX_H * 0.85,
     );
     applySurface();
-    status("На стене: стрелки вдоль · PgUp/PgDn выше/ниже · T — на пол");
+    status("На стене: стрелки — двигать · PgUp/PgDown — поднимать/опускать · T — на пол");
     return true;
   }
 
@@ -3527,7 +3589,7 @@ export function createTourFurniturePlace(opts) {
     // остаёмся на полу в точке aim — без прилипания к стене/выталкивания
     applySurface({ throughWalls: true });
     snapFeet({ stick: true });
-    status(`Правка ${ghostItem?.id || ""}: стрелки · Home/End · Insert/Delete · Enter · Esc`);
+    status(`Правка ${ghostItem?.id || ""}: стрелки — двигать · Home/End — вращать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
     publishHint();
     return true;
   }
@@ -4024,11 +4086,17 @@ export function createTourFurniturePlace(opts) {
         if (code === "Minus" || code === "NumpadSubtract") {
           ghostRoot.scale.y = clampScale(ghostRoot.scale.y - 0.05);
           updateProjections();
+          status(`Высота группы ×${ghostRoot.scale.y.toFixed(2)}`);
           return true;
         }
         if (code === "Equal" || code === "NumpadAdd") {
           ghostRoot.scale.y = clampScale(ghostRoot.scale.y + 0.05);
           updateProjections();
+          status(`Высота группы ×${ghostRoot.scale.y.toFixed(2)}`);
+          return true;
+        }
+        if (code === "KeyH") {
+          equalizeGroupHeight();
           return true;
         }
         if (code === "Escape") {
@@ -4085,11 +4153,17 @@ export function createTourFurniturePlace(opts) {
       if (code === "Minus" || code === "NumpadSubtract") {
         sy = clampScale(sy - 0.05);
         applySurface({ throughWalls: true });
+        status(`Высота ×${sy.toFixed(2)}`);
         return true;
       }
       if (code === "Equal" || code === "NumpadAdd") {
         sy = clampScale(sy + 0.05);
         applySurface({ throughWalls: true });
+        status(`Высота ×${sy.toFixed(2)}`);
+        return true;
+      }
+      if (code === "KeyH") {
+        status("H — равная высота: только для группы");
         return true;
       }
       if (code === "Escape") {
@@ -4103,10 +4177,11 @@ export function createTourFurniturePlace(opts) {
 
     if (!down) return false;
 
-    // E / C / X — по текущему выделению
+    // E / C / X / H — по текущему выделению
     if (code === "KeyE") { editSelection(); return true; }
     if (code === "KeyC") { copySelection(); return true; }
     if (code === "KeyX") { deleteSelection(); return true; }
+    if (code === "KeyH") { equalHeightSelection(); return true; }
 
     if (code === "Tab" && event?.shiftKey) { cycleSelect(-1); return true; }
     if (code === "Tab") { cycleSelect(1); return true; }
@@ -4141,7 +4216,7 @@ export function createTourFurniturePlace(opts) {
     applySurface({ throughWalls: true });
   }
 
-  /** Группа: х/ъ меняют только ширину (ось влево-вправо на экране), не равномерный scale. */
+  /** Группа: [ ] меняют только ширину (ось влево-вправо на экране), не равномерный scale. */
   function scaleGroupViewWidth(delta) {
     if (!groupMembers?.length) return;
     cameraFlatAxes();

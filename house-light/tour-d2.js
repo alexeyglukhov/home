@@ -13,6 +13,13 @@ const START = { x: -8.80, y: 12.220 };
 const G = 9.8;
 const JUMP_H = 0.70;
 const JUMP_V0 = Math.sqrt(2 * G * JUMP_H); // вверх: fallV < 0
+/** Вход в экскурсию с высоты: разгон по лучу взгляда, затем падение. */
+const ENTRY_ACCEL = 14;
+const ENTRY_V0 = 3;
+const ENTRY_VMAX = 32;
+const ENTRY_HIGH = 0.85; // выше пола+глаз — режим влёта
+/** Воображаемая стена по краю кровли: падение за ~1 м до стен дома. */
+const ROOF_EDGE_PAD = 1.0;
 
 function inside(x, y, x0, y0, x1, y1) {
   return x >= x0 && x <= x1 && y >= y0 && y <= y1;
@@ -67,12 +74,14 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
     return [[e0 + nx, n0 + ny], [e1 + nx, n1 + ny], [e1 - nx, n1 - ny], [e0 - nx, n0 - ny]];
   }
 
-  const housePolys = boxes.map((b) => {
+  /** Контур дома (комнаты) — без полос забора: для «влетел в контур → вниз». */
+  const footprintPolys = boxes.map((b) => {
     let [x0, y0, x1, y1] = b;
     if (x1 < x0) [x0, x1] = [x1, x0];
     if (y1 < y0) [y0, y1] = [y1, y0];
     return quadOf(x0, y0, x1, y1);
   });
+  const housePolys = footprintPolys.slice();
   for (const [x0, y0, x1, y1, half] of segments) housePolys.push(bandOf(x0, y0, x1, y1, half || 0));
 
   const origin = planToWorld(moveX, moveY);
@@ -114,9 +123,14 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
   let vy = 0;
   let fallV = 0; // вертикальная скорость: вниз > 0, вверх (прыжок) < 0
   let jumpQueued = false;
+  let entryFlight = false;
+  let entrySpeed = 0;
+  /** @type {null | ((ox:number,oy:number,oz:number,dx:number,dy:number,dz:number,maxDist:number)=>number|null)} */
+  let rayHitDist = null;
   const held = new Set();
   const look = new THREE.Vector3();
   const pos = new THREE.Vector3();
+  const entryDir = new THREE.Vector3();
 
   function pointInPoly(px, py, poly) {
     let inside = false;
@@ -128,6 +142,41 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
       if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) inside = !inside;
     }
     return inside;
+  }
+
+  function insideFootprint(px, py) {
+    for (const poly of footprintPolys) {
+      if (pointInPoly(px, py, poly)) return true;
+    }
+    return false;
+  }
+
+  /** Дистанция до стен дома (полосы/коробки boxes), без забора. */
+  function distToHouseWalls(px, py) {
+    let best = Infinity;
+    for (const poly of footprintPolys) {
+      measure(poly);
+      if (skip(poly)) continue;
+      const edge = closestEdge(px, py, poly);
+      if (edge.d < best) best = edge.d;
+    }
+    return best;
+  }
+
+  /**
+   * Край кровли: внутри контура дома или ≤ ROOF_EDGE_PAD до стены
+   * (не ждать удара о стену).
+   */
+  function atRoofEdge(px, py) {
+    if (insideFootprint(px, py)) return true;
+    return distToHouseWalls(px, py) <= ROOF_EDGE_PAD;
+  }
+
+  /** Конец влёта → обычное падение на пол. */
+  function beginEntryFall(inheritDown = 0) {
+    entryFlight = false;
+    entrySpeed = 0;
+    fallV = Math.max(0, inheritDown);
   }
 
   function measure(poly) {
@@ -299,11 +348,12 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
       n = pose.north;
       yaw = pose.yaw;
       groundFn = opts.ground || groundD2;
+      rayHitDist = typeof opts.rayHitDist === "function" ? opts.rayHitDist : null;
       obstacles = (opts.keepHouse === false ? [] : housePolys).concat(opts.obstacles || []);
       for (const poly of obstacles) measure(poly);
       [e, n] = pushOut(e, n);
       const floor = groundFn(e, n) + EYE;
-      // Стартуем с высоты/наклона камеры; если высоко — step плавно опустит на пол.
+      // Стартуем с высоты/наклона камеры.
       eye = pose.eye != null && Number.isFinite(pose.eye) ? pose.eye : floor;
       pitch = pose.pitch != null && Number.isFinite(pose.pitch)
         ? Math.max(PITCH_MIN, Math.min(PITCH_MAX, pose.pitch))
@@ -314,6 +364,10 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
       fallV = 0;
       jumpQueued = false;
       held.clear();
+      // Высоко: влёт по лучу взгляда; уже у края кровли / у дома — сразу вниз.
+      entryFlight = eye > floor + ENTRY_HIGH;
+      entrySpeed = ENTRY_V0;
+      if (entryFlight && atRoofEdge(e, n)) beginEntryFall(0);
       place();
     },
     stop() {
@@ -323,6 +377,9 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
       vy = 0;
       fallV = 0;
       jumpQueued = false;
+      entryFlight = false;
+      entrySpeed = 0;
+      rayHitDist = null;
     },
     setSpeed(v) {
       const n = Math.round(Number(v));
@@ -351,6 +408,49 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
     step(dt) {
       if (!active) return false;
       const stepDt = Math.min(Math.max(dt, 0), 0.05);
+
+      // Влёт: разгон по лучу взгляда, пока не воображаемый край кровли (~1 м до стен).
+      if (entryFlight) {
+        const cp = Math.cos(pitch);
+        entryDir.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp);
+        if (entryDir.lengthSq() < 1e-8) entryDir.set(0, -1, 0);
+        else entryDir.normalize();
+        entrySpeed = Math.min(ENTRY_VMAX, entrySpeed + ENTRY_ACCEL * stepDt);
+        const dist = entrySpeed * stepDt;
+
+        const wasEdge = atRoofEdge(e, n);
+        const ne = e + entryDir.x * dist;
+        const nn = n + entryDir.z * dist;
+        const ny = eye + entryDir.y * dist;
+        const nowEdge = atRoofEdge(ne, nn);
+        const floorNext = groundFn(ne, nn) + EYE;
+
+        // Долетели до края кровли (за метр до стен) — вниз, не дожидаясь стены.
+        if (nowEdge && (!wasEdge || ny > floorNext + 0.25)) {
+          e = ne;
+          n = nn;
+          eye = Math.max(ny, floorNext + 0.05);
+          beginEntryFall(Math.max(2, -entryDir.y * entrySpeed));
+          place();
+          return true;
+        }
+
+        if (ny <= floorNext) {
+          e = ne;
+          n = nn;
+          eye = floorNext;
+          beginEntryFall(0);
+          place();
+          return true;
+        }
+
+        e = ne;
+        n = nn;
+        eye = ny;
+        place();
+        return true;
+      }
+
       const [tx, ty] = wish();
       const k = 1 - Math.exp(-8 * stepDt);
       vx += (tx - vx) * k;

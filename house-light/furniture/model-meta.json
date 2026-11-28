@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated": "2026-11-28T10:38:28.822Z",
+  "updated": "2026-11-28T16:03:13.903Z",
   "models": {
     "D01": {
       "file": "models/D01.glb",
@@ -907,11 +907,11 @@
       "feetY": 0,
       "droppedMeshes": 3,
       "lastPose": {
-        "sx": 0.9113832574195445,
-        "sy": 0.9113832574195445,
-        "sz": 0.8113832574195444,
-        "mirror": false,
-        "mirrorZ": true
+        "sx": 0.911,
+        "sy": 0.938,
+        "sz": 0.811,
+        "mirror": true,
+        "mirrorZ": false
       }
     },
     "W05": {
@@ -1244,10 +1244,10 @@
       "droppedMeshes": 12,
       "lastPose": {
         "sx": 1.1,
-        "sy": 1.0,
+        "sy": 0.903,
         "sz": 1.0,
-        "mirror": false,
-        "mirrorZ": true
+        "mirror": true,
+        "mirrorZ": false
       }
     },
     "G04": {
@@ -1292,10 +1292,10 @@
       "droppedMeshes": 4,
       "lastPose": {
         "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.2000000000000002,
-        "mirror": false,
-        "mirrorZ": true
+        "sy": 0.903,
+        "sz": 1.2,
+        "mirror": true,
+        "mirrorZ": false
       }
     },
     "G05": {
@@ -1435,11 +1435,11 @@
       "feetY": 0,
       "droppedMeshes": 20,
       "lastPose": {
-        "sx": 1.2342298915530543,
-        "sy": 1.0,
+        "sx": 1.234,
+        "sy": 0.923,
         "sz": 1.0,
-        "mirror": true,
-        "mirrorZ": true
+        "mirror": false,
+        "mirrorZ": false
       }
     },
     "G08": {
@@ -4171,11 +4171,11 @@
       "feetY": 0,
       "droppedMeshes": 1,
       "lastPose": {
-        "sx": 0.8418842378722644,
+        "sx": 0.842,
         "sy": 1.0,
-        "sz": 0.8999999999999999,
-        "mirror": false,
-        "mirrorZ": true
+        "sz": 0.9,
+        "mirror": true,
+        "mirrorZ": false
       }
     },
     "V06": {
