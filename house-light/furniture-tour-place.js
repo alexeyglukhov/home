@@ -14,13 +14,13 @@ const HINT_IDLE_TOUR =
 const HINT_IDLE_VIEW =
   "M — каталог · клик — выбор · Shift/Ctrl+клик — группа · E — правка · C — копия · X — удалить · H — равная высота · Ctrl+Z";
 const HINT_PLACE_TOUR =
-  "Стрелки — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · PgUp/PgDown — поднимать/опускать · T — пол/стена · < > — масштаб · [ ] — ширина · - = — высота · Enter · Esc · Ctrl+Z";
+  "←↑↓→ — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · PgUp/PgDown — поднимать/опускать · < > — масштаб · [ ] — ширина · - = — высота · Enter · Esc · Ctrl+Z";
 const HINT_PLACE_AIM =
   "Мышь — точка · < > — масштаб · клик или Enter — в правку · Esc — отмена";
 const HINT_PLACE_VIEW =
-  "Стрелки — двигать · у стены: держать/~3 — проход · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · PgUp/PgDown — поднимать/опускать · T — пол/стена · < > — масштаб · [ ] — ширина · - = — высота · Enter — зафиксировать · Esc";
+  "←↑↓→ — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · PgUp/PgDown — поднимать/опускать · < > — масштаб · [ ] — ширина · - = — высота · Enter — зафиксировать · Esc";
 const HINT_PLACE_GROUP =
-  "Группа: стрелки — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · у стены держать/~3 — проход · < > — масштаб · [ ] — ширина · - = — высота · H — равная высота · Enter · Esc";
+  "Группа: ←↑↓→ — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · < > — масштаб · [ ] — ширина · - = — высота · H — равная высота · Enter · Esc";
 const HINT_SELECT_VIEW =
   "Выбрано · E — правка · C — копия · X — удалить · H — равная высота · клик — сменить · Shift/Ctrl+клик — группа · Esc — снять";
 const HINT_DELETE_TOUR =
@@ -2146,7 +2146,7 @@ export function createTourFurniturePlace(opts) {
     syncBaseSizeFromModel(model);
     setMode("place");
     applySurface({ throughWalls: true });
-    status(`Правка ${item.id}: стрелки — двигать · Home/End — вращать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
+    status(`Правка ${item.id}: ←↑↓→ — двигать · Home/End — вращать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
     publishHint();
   }
 
@@ -2195,7 +2195,7 @@ export function createTourFurniturePlace(opts) {
       );
       setMode("place");
       applySurface({ throughWalls: true });
-      status(`Копия ${item.id}: стрелки — двигать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
+      status(`Копия ${item.id}: ←↑↓→ — двигать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
       publishHint();
     } catch (err) {
       console.warn(err);
@@ -2354,7 +2354,7 @@ export function createTourFurniturePlace(opts) {
     resetWallPassState();
     setMode("place");
     updateProjections();
-    status(`Правка группы (${members.length}): стрелки — двигать · H — равная высота · - = — высота · Enter · Esc`);
+    status(`Правка группы (${members.length}): ←↑↓→ — двигать · H — равная высота · - = — высота · Enter · Esc`);
     publishHint();
   }
 
@@ -2436,7 +2436,7 @@ export function createTourFurniturePlace(opts) {
       resetWallPassState();
       setMode("place");
       updateProjections();
-      status(`Копия группы (${members.length}): стрелки — двигать · H — равная высота · - = — высота · Enter · Esc`);
+      status(`Копия группы (${members.length}): ←↑↓→ — двигать · H — равная высота · - = — высота · Enter · Esc`);
       publishHint();
     } catch (err) {
       console.warn(err);
@@ -3283,7 +3283,7 @@ export function createTourFurniturePlace(opts) {
       floorY + WALL_MAX_H * 0.85,
     );
     applySurface();
-    status("На стене: стрелки — двигать · PgUp/PgDown — поднимать/опускать · T — на пол");
+    status("На стене: ←↑↓→ — двигать · PgUp/PgDown — поднимать/опускать · стрелка от стены — на пол");
     return true;
   }
 
@@ -3293,14 +3293,9 @@ export function createTourFurniturePlace(opts) {
     ghostRoot.position.addScaledVector(nudge, 0.18);
     mount = "floor";
     applySurface();
-    snapFeet({ stick: true }); // T с стены → ноги на плиту
+    snapFeet({ stick: true }); // от стены → ноги на плиту
     updateProjections();
-    status("На полу: стрелки — двигать");
-  }
-
-  function toggleMount() {
-    if (mount === "wall") detachToFloor();
-    else tryAttachWall();
+    status("На полу: ←↑↓→ — двигать");
   }
 
   /** Угол к ближайшему из candidates (разница на круге). */
@@ -3589,7 +3584,7 @@ export function createTourFurniturePlace(opts) {
     // остаёмся на полу в точке aim — без прилипания к стене/выталкивания
     applySurface({ throughWalls: true });
     snapFeet({ stick: true });
-    status(`Правка ${ghostItem?.id || ""}: стрелки — двигать · Home/End — вращать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
+    status(`Правка ${ghostItem?.id || ""}: ←↑↓→ — двигать · Home/End — вращать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
     publishHint();
     return true;
   }
@@ -4142,7 +4137,6 @@ export function createTourFurniturePlace(opts) {
         toggleMirrorFB();
         return true;
       }
-      if (code === "KeyT") { toggleMount(); return true; }
       if (isScaleUniformKey(code, event)) {
         const sign = scaleUniformKeySign(code, event);
         if (sign) scaleUniformPercent(sign);
@@ -4394,7 +4388,7 @@ export function createTourFurniturePlace(opts) {
         wallAnchor.y += Math.sign(dy) * LIFT_STEP * dt;
       }
       if (move.lengthSq() > 1e-8) {
-        // Любая заметная составляющая «в комнату» — отрыв (T тоже снимает).
+        // Любая заметная составляющая «в комнату» — отрыв на пол.
         const intoRoom = move.dot(wallNormal);
         if (intoRoom > 0.2) {
           detachToFloor();
