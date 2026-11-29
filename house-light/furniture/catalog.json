@@ -76,7 +76,7 @@
     },
     {
       "id": "E",
-      "title": "Телевизоры"
+      "title": "ТВ и аудио"
     },
     {
       "id": "Y",
@@ -382,6 +382,32 @@
       ],
       "license": "CC0",
       "source": "https://www.innerscene.com/tools/library/3d-parts/breeze-louvered-cabinet-0214540b"
+    },
+    {
+      "id": "W09",
+      "group": "W",
+      "name": "Шкаф с зеркальными дверями",
+      "file": "models/W09.glb",
+      "cm": [
+        115,
+        65,
+        204
+      ],
+      "license": "CC0",
+      "source": "https://www.innerscene.com/tools/library/3d-parts/heirloom-mirrored-armoire-8383f8ba"
+    },
+    {
+      "id": "W10",
+      "group": "W",
+      "name": "Шкаф светлый с зеркалом",
+      "file": "models/W10.glb",
+      "cm": [
+        115,
+        65,
+        204
+      ],
+      "license": "CC0",
+      "source": "https://www.innerscene.com/tools/library/3d-parts/heirloom-mirrored-armoire-8383f8ba"
     },
     {
       "id": "G01",
@@ -917,17 +943,30 @@
       "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-upper-low-7e6746d7"
     },
     {
-      "id": "H09",
+      "id": "H20",
       "group": "H",
-      "name": "Шкаф угловой напольный",
-      "file": "models/H09.glb",
+      "name": "Стиральная машина",
+      "file": "models/H20.glb",
       "cm": [
-        90,
-        90,
-        75
+        63,
+        74,
+        85
       ],
       "license": "CC0",
-      "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-corner-round-a1b372e2"
+      "source": "https://3dassets.dev/assets/home-appliances-and-utility-washer-dryer-combo-baabd520"
+    },
+    {
+      "id": "H21",
+      "group": "H",
+      "name": "Сушильная машина",
+      "file": "models/H21.glb",
+      "cm": [
+        67,
+        82,
+        85
+      ],
+      "license": "CC0",
+      "source": "https://3dassets.dev/assets/home-appliances-and-utility-tumble-dryer-vented-912acb1d"
     },
     {
       "id": "H10",
@@ -1032,19 +1071,6 @@
       ],
       "license": "CC0",
       "source": "https://polyhaven.com/a/drawer_cabinet"
-    },
-    {
-      "id": "H18",
-      "group": "H",
-      "name": "Кухонный остров butcher-block",
-      "file": "models/H18.glb",
-      "cm": [
-        131,
-        70,
-        95
-      ],
-      "license": "CC0",
-      "source": "https://www.innerscene.com/tools/library/3d-parts/butcher-block-island-kitchen-work-island-13a01d14"
     },
     {
       "id": "N01",
@@ -1294,19 +1320,6 @@
       "source": "https://www.innerscene.com/tools/library/3d-parts/basin-90-freestanding-bathroom-vanity-c58c9ba0"
     },
     {
-      "id": "R03",
-      "group": "R",
-      "name": "Мойка фартук",
-      "file": "models/R03.glb",
-      "cm": [
-        79,
-        53,
-        29
-      ],
-      "license": "CC0",
-      "source": "https://www.innerscene.com/tools/library/3d-parts/apron-sink-farmhouse-sink-d48bb2ce"
-    },
-    {
       "id": "R04",
       "group": "R",
       "name": "Раковина-чаша",
@@ -1461,6 +1474,19 @@
       ],
       "license": "CC0",
       "source": "https://www.innerscene.com/tools/library/3d-parts/flat-screen-tv-32-inch-on-feet-6dbdcb82"
+    },
+    {
+      "id": "E04",
+      "group": "E",
+      "name": "Аудиоколонка напольная",
+      "file": "models/E04.glb",
+      "cm": [
+        28,
+        30,
+        110
+      ],
+      "license": "CC0",
+      "source": "https://kenney.nl/assets/furniture-kit"
     },
     {
       "id": "Y01",

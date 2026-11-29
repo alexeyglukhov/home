@@ -7,6 +7,9 @@ const WALK = 1.30;
 const LOOK = 3;
 const GAP = 0.20;
 const GAP_REVEAL = 0.02;
+/** У угла/торца длинной стены — почти без запаса (иначе косяк и угол запирают). */
+const CORNER_ZONE = 0.55;
+const JAMB_EDGE = 0.70;
 const PITCH_MIN = -75 * Math.PI / 180;
 const PITCH_MAX = 80 * Math.PI / 180;
 const START = { x: -8.80, y: 12.220 };
@@ -194,10 +197,9 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
     poly.maxEdge = maxEdge;
   }
 
-  // Коробка и прочий узкий короткий выступ не держат дистанцию. Торец длинной стены тоже:
-  // иначе запас 20 см с обеих сторон запирает межкомнатную дверь.
+  // Коробка / узкий короткий выступ не держат дистанцию (косяк, наличник).
   function skip(poly) {
-    return poly.minEdge < 0.12 && poly.maxEdge < 0.5;
+    return poly.minEdge < 0.14 && poly.maxEdge < 0.65;
   }
 
   function closestEdge(px, py, poly) {
@@ -207,12 +209,14 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
     let tx = 1;
     let ty = 0;
     let atVertex = false;
+    let nearVertex = false;
     for (let i = 0; i < poly.length; i++) {
       const a = poly[i];
       const b = poly[(i + 1) % poly.length];
       const dx = b[0] - a[0];
       const dy = b[1] - a[1];
       const len2 = dx * dx + dy * dy;
+      const edgeLen = Math.sqrt(len2) || 0;
       const raw = len2 ? ((px - a[0]) * dx + (py - a[1]) * dy) / len2 : 0;
       const t = Math.max(0, Math.min(1, raw));
       const cx = a[0] + t * dx;
@@ -225,14 +229,21 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
         tx = dx;
         ty = dy;
         atVertex = raw <= 0 || raw >= 1;
+        const along = t * edgeLen;
+        nearVertex = atVertex
+          || along < CORNER_ZONE
+          || edgeLen - along < CORNER_ZONE;
       }
     }
-    return { d: best, qx, qy, tx, ty, atVertex };
+    return { d: best, qx, qy, tx, ty, atVertex, nearVertex };
   }
 
   function clearance(poly, edge) {
     const len = Math.hypot(edge.tx, edge.ty);
-    if (poly.maxEdge >= 0.75 && (len < 0.55 || edge.atVertex)) return GAP_REVEAL;
+    // торец проёма / угол / зона угла — проскальзывать, не упираться в 20 см
+    if (poly.maxEdge >= 0.75 && (len < JAMB_EDGE || edge.atVertex || edge.nearVertex)) {
+      return GAP_REVEAL;
+    }
     return GAP;
   }
 
@@ -247,7 +258,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
   }
 
   function pushOut(px, py) {
-    for (let pass = 0; pass < 6; pass++) {
+    for (let pass = 0; pass < 8; pass++) {
       let hit = false;
       for (const poly of obstacles) {
         if (skip(poly)) continue;
@@ -276,9 +287,38 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
     return [px, py];
   }
 
+  /** Кандидаты скольжения: оси + проекции на все близкие грани. */
+  function slideCandidates(px, py, sx, sy) {
+    const out = [];
+    const add = (qx, qy) => {
+      if (blocked(qx, qy)) return;
+      out.push([qx, qy]);
+    };
+    add(px + sx, py);
+    add(px, py + sy);
+    const stepLen = Math.hypot(sx, sy) || 0;
+    for (const poly of obstacles) {
+      if (skip(poly)) continue;
+      const edge = closestEdge(px, py, poly);
+      const gap = clearance(poly, edge);
+      if (edge.d > gap + 0.12) continue;
+      const len = Math.hypot(edge.tx, edge.ty) || 1;
+      const tx = edge.tx / len;
+      const ty = edge.ty / len;
+      const along = sx * tx + sy * ty;
+      if (Math.abs(along) > 1e-8) add(px + tx * along, py + ty * along);
+      if (stepLen > 1e-8) {
+        add(px + tx * stepLen, py + ty * stepLen);
+        add(px - tx * stepLen, py - ty * stepLen);
+      }
+    }
+    return out;
+  }
+
   function slide(px, py, dx, dy) {
     const dist = Math.hypot(dx, dy);
-    const steps = Math.max(1, Math.ceil(dist / 0.04));
+    if (dist < 1e-9) return pushOut(px, py);
+    const steps = Math.max(1, Math.ceil(dist / 0.03));
     const sx = dx / steps;
     const sy = dy / steps;
     for (let i = 0; i < steps; i++) {
@@ -287,26 +327,21 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
         py += sy;
         continue;
       }
-      const freeX = !blocked(px + sx, py);
-      const freeY = !blocked(px, py + sy);
-      if (freeX) px += sx;
-      if (freeY) py += sy;
-      if (freeX || freeY) continue;
-      let tangent = null;
-      let bestD = Infinity;
-      for (const poly of obstacles) {
-        if (skip(poly)) continue;
-        const edge = closestEdge(px, py, poly);
-        if (edge.d > clearance(poly, edge) + 0.05 || edge.d >= bestD) continue;
-        const len = Math.hypot(edge.tx, edge.ty) || 1;
-        bestD = edge.d;
-        tangent = [edge.tx / len, edge.ty / len];
+      const cands = slideCandidates(px, py, sx, sy);
+      let best = null;
+      let bestDot = 0;
+      for (const [qx, qy] of cands) {
+        const mx = qx - px;
+        const my = qy - py;
+        const dot = mx * sx + my * sy;
+        if (dot > bestDot) {
+          bestDot = dot;
+          best = [qx, qy];
+        }
       }
-      if (!tangent) continue;
-      const along = sx * tangent[0] + sy * tangent[1];
-      if (along !== 0 && !blocked(px + tangent[0] * along, py + tangent[1] * along)) {
-        px += tangent[0] * along;
-        py += tangent[1] * along;
+      if (best) {
+        px = best[0];
+        py = best[1];
       }
     }
     return pushOut(px, py);
@@ -539,13 +574,16 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null)
   group.visible = false;
   const spots = [];
   for (const win of windows) {
+    // Источник у окна, но выше мебели; луч вглубь комнаты на пол —
+    // не бить в открытые фасады полых шкафов у подоконника.
     const [e, n] = planToWorld(win.x + moveX, win.y + moveY);
-    const [te, tn] = planToWorld(win.x + moveX + win.dx * 3.2, win.y + moveY + win.dy * 3.2);
-    const spot = new THREE.SpotLight(0xfff3dc, 0, 8, 1.05, 0.85, 1.5);
-    spot.position.set(e, win.h, n);
-    spot.target.position.set(te, Math.min(3.2, win.h + 1.35), tn);
+    const [te, tn] = planToWorld(win.x + moveX + win.dx * 4.5, win.y + moveY + win.dy * 4.5);
+    const spotY = Math.max(2.05, win.h + 0.55);
+    const spot = new THREE.SpotLight(0xfff3dc, 0, 9, 0.55, 0.88, 1.4);
+    spot.position.set(e, spotY, n);
+    spot.target.position.set(te, 0.2, tn);
     spot.castShadow = false;
-    spot.userData.base = 8 + win.wide * 5;
+    spot.userData.base = 3.2 + win.wide * 1.8;
     group.add(spot, spot.target);
     spots.push(spot);
   }

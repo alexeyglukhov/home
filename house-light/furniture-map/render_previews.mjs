@@ -15,6 +15,10 @@ const ROOT = path.resolve(__dirname, "..");
 const OUT = path.join(ROOT, "furniture", "previews");
 const PORT = 8767;
 const CDP_PORT = 9228;
+const ONLY_ID = (() => {
+  const i = process.argv.indexOf("--id");
+  return i >= 0 ? process.argv[i + 1] : null;
+})();
 const CHROME =
   process.env.CHROME ||
   ["/usr/bin/google-chrome-stable", "/usr/bin/google-chrome"].find((p) =>
@@ -71,7 +75,7 @@ function runChrome(userDataDir) {
     `--user-data-dir=${userDataDir}`,
     `--remote-debugging-port=${CDP_PORT}`,
     "--remote-allow-origins=*",
-    `http://127.0.0.1:${PORT}/furniture/render-previews.html`,
+    `http://127.0.0.1:${PORT}/furniture/render-previews.html${ONLY_ID ? `?only=${encodeURIComponent(ONLY_ID)}` : ""}`,
   ];
   return spawn(CHROME, args, { stdio: ["ignore", "pipe", "pipe"] });
 }

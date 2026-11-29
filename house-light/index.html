@@ -257,7 +257,14 @@
     grid-auto-rows: max-content; align-content: start;
     gap: 10px; padding: 0 16px 12px; overflow: auto;
   }
-  .catalog-card[hidden] { display: none; }
+  .catalog-card[hidden] { display: none !important; }
+  #furniture-catalog-filters button {
+    font: inherit; font-size: 12.5px; padding: 5px 9px; cursor: pointer;
+    background: #f0ebe0; border: 1px solid #d5cdb8; border-radius: 4px; color: #3c3428;
+  }
+  #furniture-catalog-filters button.active {
+    background: #6b5a45; border-color: #6b5a45; color: #fffef9;
+  }
   .catalog-card {
     display: flex; flex-direction: column; align-items: stretch; gap: 2px;
     margin: 0; padding: 6px 6px 8px; text-align: left;
@@ -281,6 +288,23 @@
     font-size: 13px; line-height: 1.4; border-radius: 6px; pointer-events: none;
     text-align: center; letter-spacing: 0.01em;
   }
+  #tour-hud {
+    position: fixed; right: 14px; top: 14px; z-index: 30;
+    padding: 6px 10px; background: rgba(20, 22, 26, .72); color: #f4efe6;
+    font: 12.5px/1.35 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    border-radius: 6px; pointer-events: none; letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  #tour-hud[hidden] { display: none !important; }
+
+  /* Экскурсия: убрать кнопки верхнего правого угла (ссылка / снимок / замок / принты) */
+  body.tour-active #copy-url-btn,
+  body.tour-active #shot-btn,
+  body.tour-active #auth-badge,
+  body.tour-active #prints {
+    display: none !important;
+  }
+
   #tour-furn-hint[hidden] { display: none; }
   #tour-furn-hint.place { background: rgba(28, 52, 92, .86); }
   #tour-furn-hint.delete { background: rgba(92, 28, 28, .86); }
@@ -536,7 +560,7 @@
         <p>Каталог: <b>M</b>. Расстановка только при осмотре со <b>снятой крышей</b> (не в «Экскурсии»). Клик по карточке — вставка. E/C/X — мультивыбор, Enter — группа.</p>
         <p class="catalog-hotkeys">
           Вставка: мышь · ←↑↓→ — двигать · <b>Home/End</b> — вращать · <b>Insert</b> — зеркалить право-лево · <b>Delete</b> — зеркалить перед-зад · <b>PgUp/PgDown</b> — поднимать/опускать · <b>&lt; &gt;</b> — масштаб · <b>[ ]</b> — ширина · <b>- =</b> — высота · Enter · Esc · <b>Ctrl+Z</b><br>
-          Правка: <b>E</b> · Копия: <b>C</b> · Удаление: <b>X</b> · Равная высота: <b>H</b>
+          Правка: <b>E</b> · Копия: <b>C</b> · Удаление: <b>X</b> · Равная высота: <b>H</b> · Равная ширина: <b>J</b>
         </p>
       </div>
       <input id="furniture-catalog-search" type="search" placeholder="ID или название" aria-label="Поиск по каталогу">
@@ -548,6 +572,7 @@
   </div>
 </div>
 <div id="tour-furn-hint" hidden role="status"></div>
+<div id="tour-hud" hidden aria-live="polite"></div>
 <div id="tour-gaze-reticle" hidden aria-hidden="true" title="Прицел выбора"></div>
 <svg width="0" height="0" aria-hidden="true" style="position:absolute">
   <clipPath id="sheet-edge" clipPathUnits="objectBoundingBox">
@@ -694,7 +719,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=1300");
+if (!window.__houseOpenStyles) import("./app.js?v=1351");
 </script>
 </body>
 </html>

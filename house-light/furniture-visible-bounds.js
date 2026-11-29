@@ -14,7 +14,7 @@ const HELPER_NAME_RE = /(shadow|collision|proxy|bound|helper|\bplane\b|collider|
 
 /** Корпус / панели / стекло / поддон — основа габарита W×D×H. */
 const BODY_NAME_RE =
-  /(glass|screen|tray|pan|enclosure|stile|panel|wall|carcass|case|cabinet|door(?!\s*pull)|(?<!hanger\s)frame|seat|cushion|top|shelf|drawer|leg|foot(?!\s*cap)|base|basin|bath|tub|bowl|cistern|toilet|sink|vanity|mattress|headboard|sofa|table|desk|chair|wardrobe|closet|cheek|pedestal|stand|housing|bezel|hanging\s*(bar|rail)|clothes\s*hanging)/i;
+  /(glass|screen|tray|pan|enclosure|stile|panel|wall|carcass|case|cabinet|door(?!\s*pull)|(?<!hanger\s)frame|seat|cushion|top|shelf|drawer|leg|foot(?!\s*cap)|base|basin|bath|tub|bowl|cistern|toilet|sink|vanity|mattress|headboard|sofa|table|desk|chair|wardrobe|closet|cheek|pedestal|stand|housing|bezel|hanging\s*(bar|rail)|clothes\s*hanging|wash(ing)?[\s_-]?machine|washer|dryer|tumble|drum|appliance|\bmachine\b)/i;
 
 /** Фурнитура / тонкие растяжки — не раздувать габарит. */
 const HARDWARE_NAME_RE =
@@ -92,6 +92,9 @@ export function isGeometricHelper(p) {
   const { w, h, d } = partSize(p);
   if (!(w > 1e-5 && h > 1e-5 && d > 1e-5)) return true;
   const name = (p.name || "").trim();
+  // Cabinet_side/back часто в локали Y∈[−1,1] — это корпус, не unit-хелпер.
+  // Иначе H/посадка меряют только ручку (W01), Enter «сбрасывает» высоту.
+  if (name && isBodyPartName(name)) return false;
   const xU = isUnitAxis(p.min[0], p.max[0], w);
   const yU = isUnitAxis(p.min[1], p.max[1], h);
   const zU = isUnitAxis(p.min[2], p.max[2], d);

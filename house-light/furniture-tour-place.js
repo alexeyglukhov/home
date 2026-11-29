@@ -3,16 +3,17 @@
 import * as THREE from "three";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
-import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js";
-import { prepareCarModel, isCarCatalogId } from "./car-prepare.js";
+import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=2";
+import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=6";
+import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=2";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 const cache = new Map();
 const HINT_IDLE_TOUR =
-  "WASD — ход · мышь — взгляд · Esc — стоп · мебель — только в осмотре без крыши";
+  "WASD — ход · мышь — взгляд · −/= — узкий/широкий фокус · 1–9 — скорость · Esc — стоп · мебель — только в осмотре без крыши";
 const HINT_IDLE_VIEW =
-  "M — каталог · клик — выбор · Shift/Ctrl+клик — группа · E — правка · C — копия · X — удалить · H — равная высота · Ctrl+Z";
+  "M — каталог · клик — выбор · Shift/Ctrl+клик — группа · E — правка · C — копия · X — удалить · H — равная высота · J — равная ширина · Ctrl+Z";
 const HINT_PLACE_TOUR =
   "←↑↓→ — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · PgUp/PgDown — поднимать/опускать · < > — масштаб · [ ] — ширина · - = — высота · Enter · Esc · Ctrl+Z";
 const HINT_PLACE_AIM =
@@ -20,9 +21,9 @@ const HINT_PLACE_AIM =
 const HINT_PLACE_VIEW =
   "←↑↓→ — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · PgUp/PgDown — поднимать/опускать · < > — масштаб · [ ] — ширина · - = — высота · Enter — зафиксировать · Esc";
 const HINT_PLACE_GROUP =
-  "Группа: ←↑↓→ — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · < > — масштаб · [ ] — ширина · - = — высота · H — равная высота · Enter · Esc";
+  "Группа: ←↑↓→ — двигать · Home/End — вращать · Insert — зеркалить право-лево · Delete — зеркалить перед-зад · < > — масштаб · [ ] — ширина · - = — высота · H — равная высота · J — равная ширина · Enter · Esc";
 const HINT_SELECT_VIEW =
-  "Выбрано · E — правка · C — копия · X — удалить · H — равная высота · клик — сменить · Shift/Ctrl+клик — группа · Esc — снять";
+  "Выбрано · E — правка · C — копия · X — удалить · H — равная высота · J — равная ширина · клик — сменить · Shift/Ctrl+клик — группа · Esc — снять";
 const HINT_DELETE_TOUR =
   "Удаление мебели — только в осмотре без крыши";
 const HINT_EDIT_TOUR =
@@ -54,6 +55,7 @@ function loadModel(file, itemId = null) {
     if (isCarCatalogId(id) || /Y01|Y02|geely|coolray|mazda/i.test(file + id)) {
       prepareCarModel(clone, id || file);
     }
+    if (needsMirrorPrep(id || file)) prepareMirrorFurniture(clone, null);
     return clone;
   };
   if (hit) return hit.then(after);
@@ -129,14 +131,20 @@ function enableFurnitureShadows(root) {
   });
 }
 
-/** Отражение через scale < 0: FrontSide исчезает — DoubleSide. */
+/** Отражение через scale < 0: FrontSide исчезает — DoubleSide. Иначе FrontSide. */
 function ensureMirrorMaterials(root) {
   if (!root) return;
+  let mirrored = false;
+  root.traverse((obj) => {
+    if (mirrored) return;
+    if (obj.scale && (obj.scale.x < 0 || obj.scale.z < 0)) mirrored = true;
+  });
+  const side = mirrored ? THREE.DoubleSide : THREE.FrontSide;
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (const m of mats) {
-      if (m) m.side = THREE.DoubleSide;
+      if (m) m.side = side;
     }
   });
 }
@@ -2352,9 +2360,10 @@ export function createTourFurniturePlace(opts) {
     wallAnchor.copy(ghostRoot.position);
     invalidateLocalFurnBox();
     resetWallPassState();
+    alignGroupYawToRoot();
     setMode("place");
     updateProjections();
-    status(`Правка группы (${members.length}): ←↑↓→ — двигать · H — равная высота · - = — высота · Enter · Esc`);
+    status(`Правка группы (${members.length}): ←↑↓→ — двигать · H — высота · J — ширина · Enter · Esc`);
     publishHint();
   }
 
@@ -2434,6 +2443,7 @@ export function createTourFurniturePlace(opts) {
       wallAnchor.copy(ghostRoot.position);
       invalidateLocalFurnBox();
       resetWallPassState();
+      alignGroupYawToRoot();
       setMode("place");
       updateProjections();
       status(`Копия группы (${members.length}): ←↑↓→ — двигать · H — равная высота · - = — высота · Enter · Esc`);
@@ -3073,6 +3083,11 @@ export function createTourFurniturePlace(opts) {
   }
 
   function applyGhostScale() {
+    // Группа: у каждого wrap свой scale (H/J). Не затирать ghost (= members[0]) в sy=1.
+    if (groupMembers?.length) {
+      invalidateLocalFurnBox();
+      return;
+    }
     // fitScale в model; на wrap — масштаб + зеркало (ось лево/право от взгляда).
     if (ghost) {
       ghost.scale.set(wrapScaleX(), sy, wrapScaleZ());
@@ -3139,9 +3154,32 @@ export function createTourFurniturePlace(opts) {
     status(mirrorZ ? "Зеркало: перед-зад вкл" : "Зеркало: перед-зад выкл");
   }
 
+  /** Мир: низ / верх / высота корпуса wrap. */
+  function wrapWorldYExtent(wrap) {
+    measureMeshBoxPrecise(wrap, _tmpBox);
+    if (_tmpBox.isEmpty()) _tmpBox.setFromObject(wrap, true);
+    if (_tmpBox.isEmpty()) return null;
+    const bottom = _tmpBox.min.y;
+    const top = _tmpBox.max.y;
+    return { bottom, top, mid: (bottom + top) * 0.5, h: top - bottom };
+  }
+
+  /** Сдвиг wrap по миру Y (низ/верх как плоскости эталона). */
+  function shiftWrapAlongY(wrap, deltaY) {
+    if (!wrap?.parent || Math.abs(deltaY) < 1e-5) return false;
+    wrap.parent.updateMatrixWorld(true);
+    wrap.updateMatrixWorld(true);
+    wrap.getWorldPosition(_center);
+    _center.y += deltaY;
+    wrap.parent.worldToLocal(_center);
+    wrap.position.copy(_center);
+    wrap.updateMatrixWorld(true);
+    return true;
+  }
+
   /**
-   * H — равная высота группы: все объекты к высоте самого высокого.
-   * Дальше -/= крутят ghostRoot.scale.y и высота остаётся общей.
+   * H — эталон = max mesh world-Y (что видно). Остальным scale.y *= etalonH/h;
+   * низ к эталону. sy пишется с wrap при Enter (локальный bake) — тот же вид после reload.
    */
   function equalizeGroupHeight() {
     if (!groupMembers?.length) {
@@ -3149,35 +3187,234 @@ export function createTourFurniturePlace(opts) {
       return false;
     }
     ghostRoot.updateMatrixWorld(true);
+
+    let etalonIdx = 0;
+    let etalonH = 0;
     const heights = [];
-    let maxH = 0;
-    for (const m of groupMembers) {
-      measureMeshBoxPrecise(m.wrap, _tmpBox);
-      if (_tmpBox.isEmpty()) _tmpBox.setFromObject(m.wrap, true);
-      const h = _tmpBox.isEmpty() ? 0 : (_tmpBox.max.y - _tmpBox.min.y);
+    for (let i = 0; i < groupMembers.length; i++) {
+      const m = groupMembers[i];
+      m.wrap.updateMatrixWorld(true);
+      const ext = wrapWorldYExtent(m.wrap);
+      const h = ext && ext.h > 1e-6 ? ext.h : 0;
       heights.push(h);
-      if (h > maxH) maxH = h;
+      if (h > etalonH) {
+        etalonH = h;
+        etalonIdx = i;
+      }
     }
-    if (maxH < 1e-4) {
+    if (etalonH < 1e-4) {
       status("H: не удалось измерить высоту");
       return false;
     }
-    let changed = 0;
+
+    const etalon = groupMembers[etalonIdx];
+    const etalonPos = etalon.wrap.position.clone();
+    const etalonScale = etalon.wrap.scale.clone();
+    const etalonExt = wrapWorldYExtent(etalon.wrap);
+    const etalonBottom = etalonExt ? etalonExt.bottom : null;
+
+    let scaled = 0;
+    let filled = 0;
     for (let i = 0; i < groupMembers.length; i++) {
-      const h = heights[i];
-      if (h < 1e-4) continue;
-      const factor = maxH / h;
-      if (Math.abs(factor - 1) < 1e-4) continue;
-      const sy0 = groupMembers[i].wrap.scale.y;
+      if (i === etalonIdx) continue;
+      const m = groupMembers[i];
+      const h0 = heights[i];
+      if (!(h0 > 1e-6)) continue;
+
+      const sy0 = m.wrap.scale.y;
       const sign = Math.sign(sy0) || 1;
-      groupMembers[i].wrap.scale.y = clampScale(Math.abs(sy0) * factor) * sign;
-      changed += 1;
+      const next = clampScale(Math.abs(sy0) * (etalonH / h0)) * sign;
+      if (Math.abs(next - sy0) > 1e-6) {
+        m.wrap.scale.y = next;
+        scaled += 1;
+      }
+      m.wrap.updateMatrixWorld(true);
+
+      if (etalonBottom == null) continue;
+      const ext1 = wrapWorldYExtent(m.wrap);
+      if (!ext1) continue;
+      if (shiftWrapAlongY(m.wrap, etalonBottom - ext1.bottom)) filled += 1;
     }
+
+    etalon.wrap.position.copy(etalonPos);
+    etalon.wrap.scale.copy(etalonScale);
+    etalon.wrap.updateMatrixWorld(true);
+    ghostRoot.updateMatrixWorld(true);
+
+    disposeGroupBoundsHelper();
     invalidateLocalFurnBox();
     updateProjections();
-    status(changed
-      ? `Равная высота: ${groupMembers.length} шт. → ${maxH.toFixed(2)} м (−/= меняют вместе)`
-      : `Равная высота: уже совпадает (${maxH.toFixed(2)} м)`);
+    status(scaled || filled
+      ? `H: эталон стоит, высота → ${etalonH.toFixed(2)} м (${scaled}+${filled})`
+      : `H: уже совпадает (${etalonH.toFixed(2)} м)`);
+    return true;
+  }
+
+  /**
+   * Ось [ ] : локальная X или Z ближе к вправо-экрана.
+   * Для группы — yaw = ghostRoot.rotation.y (как scaleGroupViewWidth).
+   */
+  function bracketViewAxis(itemYaw) {
+    cameraFlatAxes();
+    const lx = Math.cos(itemYaw);
+    const lz = -Math.sin(itemYaw);
+    const alignX = Math.abs(lx * _right.x + lz * _right.z);
+    const zx = Math.sin(itemYaw);
+    const zz = Math.cos(itemYaw);
+    const alignZ = Math.abs(zx * _right.x + zz * _right.z);
+    return alignX >= alignZ ? "x" : "z";
+  }
+
+  /** Локальная ось wrap (x|z), ближе к worldAxisXZ. */
+  function wrapAxisAlongWorld(wrap, worldAxisXZ) {
+    wrap.updateMatrixWorld(true);
+    _tmp.set(1, 0, 0).transformDirection(wrap.matrixWorld);
+    _tmp.y = 0;
+    const alignX = _tmp.lengthSq() > 1e-12 ? Math.abs(_tmp.normalize().dot(worldAxisXZ)) : 0;
+    _n.set(0, 0, 1).transformDirection(wrap.matrixWorld);
+    _n.y = 0;
+    const alignZ = _n.lengthSq() > 1e-12 ? Math.abs(_n.normalize().dot(worldAxisXZ)) : 0;
+    return alignX >= alignZ ? "x" : "z";
+  }
+
+  function memberCatalogContent(m, axis) {
+    if (axis === "x") {
+      return Math.max(
+        1e-4,
+        m.data0?.cmW || (m.item?.cm?.[0] > 0 ? m.item.cm[0] / 100 : 0) || 0.8,
+      );
+    }
+    if (axis === "y") {
+      return Math.max(
+        1e-4,
+        m.data0?.cmH || (m.item?.cm?.[2] > 0 ? m.item.cm[2] / 100 : 0) || 0.8,
+      );
+    }
+    return Math.max(
+      1e-4,
+      m.data0?.cmD || (m.item?.cm?.[1] > 0 ? m.item.cm[1] / 100 : 0) || 0.8,
+    );
+  }
+
+  /**
+   * Ширина и L/R относительно оси: модель центрирована на wrap,
+   * mid = проекция origin, half = content×|scale|/2.
+   */
+  function wrapExtentOnAxis(wrap, axisXZ, halfW) {
+    wrap.updateMatrixWorld(true);
+    wrap.getWorldPosition(_center);
+    const mid = _center.x * axisXZ.x + _center.z * axisXZ.z;
+    return {
+      mid,
+      left: mid - halfW,
+      right: mid + halfW,
+      w: halfW * 2,
+    };
+  }
+
+  /** Сдвиг wrap в мире вдоль axisXZ на delta. */
+  function shiftWrapAlongAxis(wrap, axisXZ, delta) {
+    if (!wrap?.parent || Math.abs(delta) < 1e-5) return false;
+    wrap.parent.updateMatrixWorld(true);
+    wrap.updateMatrixWorld(true);
+    wrap.getWorldPosition(_center);
+    _center.x += axisXZ.x * delta;
+    _center.z += axisXZ.z * delta;
+    wrap.parent.worldToLocal(_center);
+    wrap.position.copy(_center);
+    wrap.updateMatrixWorld(true);
+    return true;
+  }
+
+  /**
+   * J — эталон (max cmW×|sx|) зафиксирован.
+   * 1) всем scale.x → ширина эталона (центр на месте — ряд не слипать);
+   * 2) L/R на плоскости эталона только если mid уже в его слое (верх/низ одного столбика).
+   */
+  function equalizeGroupWidth() {
+    if (!groupMembers?.length) {
+      status("J — равная ширина: нужна группа (Shift/Ctrl+клик · E)");
+      return false;
+    }
+    ghostRoot.updateMatrixWorld(true);
+
+    let etalonIdx = 0;
+    let etalonW = 0;
+    const contents = [];
+    const widths = [];
+    for (let i = 0; i < groupMembers.length; i++) {
+      const m = groupMembers[i];
+      m.wrap.updateMatrixWorld(true);
+      const content = memberCatalogContent(m, "x");
+      const w = content * Math.abs(m.wrap.scale.x || 1);
+      contents.push(content);
+      widths.push(w);
+      if (w > etalonW) {
+        etalonW = w;
+        etalonIdx = i;
+      }
+    }
+    if (etalonW < 1e-4) {
+      status("J: не удалось измерить ширину");
+      return false;
+    }
+
+    const etalon = groupMembers[etalonIdx];
+    const etalonPos = etalon.wrap.position.clone();
+    const etalonScale = etalon.wrap.scale.clone();
+    etalon.wrap.updateMatrixWorld(true);
+
+    _wallAxisA.set(1, 0, 0).transformDirection(etalon.wrap.matrixWorld);
+    _wallAxisA.y = 0;
+    if (_wallAxisA.lengthSq() < 1e-12) {
+      status("J: нет нормали граней эталона");
+      return false;
+    }
+    _wallAxisA.normalize();
+
+    const etalonHalf = etalonW * 0.5;
+    const niche = wrapExtentOnAxis(etalon.wrap, _wallAxisA, etalonHalf);
+    const nicheLeft = niche.left;
+    const nicheRight = niche.right;
+    const nicheMid = niche.mid;
+
+    let scaled = 0;
+    let filled = 0;
+    for (let i = 0; i < groupMembers.length; i++) {
+      if (i === etalonIdx) continue;
+      const m = groupMembers[i];
+      const content = contents[i];
+      // до scale: свой столбик? (mid внутри слоя эталона)
+      const before = wrapExtentOnAxis(m.wrap, _wallAxisA, 0.5 * widths[i]);
+      const inNiche = before.mid > nicheLeft && before.mid < nicheRight;
+
+      const s0 = m.wrap.scale.x;
+      const sign = Math.sign(s0) || 1;
+      const next = clampScale(etalonW / content) * sign;
+      if (Math.abs(next - s0) > 1e-6) {
+        m.wrap.scale.x = next;
+        scaled += 1;
+      }
+      m.wrap.updateMatrixWorld(true);
+
+      if (!inNiche) continue;
+
+      const after = wrapExtentOnAxis(m.wrap, _wallAxisA, etalonHalf);
+      if (shiftWrapAlongAxis(m.wrap, _wallAxisA, nicheMid - after.mid)) filled += 1;
+    }
+
+    etalon.wrap.position.copy(etalonPos);
+    etalon.wrap.scale.copy(etalonScale);
+    etalon.wrap.updateMatrixWorld(true);
+    ghostRoot.updateMatrixWorld(true);
+
+    disposeGroupBoundsHelper();
+    invalidateLocalFurnBox();
+    liftGhostOutOfFloor();
+    updateProjections();
+    status(scaled || filled
+      ? `J: ширина → ${etalonW.toFixed(2)} м (${scaled} шт.)${filled ? `, L/R столбика ${filled}` : ""}`
+      : `J: уже совпадает (${etalonW.toFixed(2)} м)`);
     return true;
   }
 
@@ -3199,6 +3436,26 @@ export function createTourFurniturePlace(opts) {
     }
     beginGroupEdit(list);
     equalizeGroupHeight();
+  }
+
+  /** J из выделения или из правки группы. */
+  function equalWidthSelection() {
+    if (!canEditFurniture()) return;
+    if (mode === "place") {
+      if (groupMembers?.length) {
+        equalizeGroupWidth();
+        return;
+      }
+      status("J — равная ширина: только для группы");
+      return;
+    }
+    const list = selectedRecords();
+    if (list.length < 2) {
+      status("J — равная ширина: выделите ≥2 объекта (Shift/Ctrl+клик)");
+      return;
+    }
+    beginGroupEdit(list);
+    equalizeGroupWidth();
   }
 
   /**
@@ -3779,23 +4036,74 @@ export function createTourFurniturePlace(opts) {
     return holder;
   }
 
+  /**
+   * Yaw группы на ghostRoot, wraps — относительный угол + позиция в СК root.
+   * Тогда ghostRoot.scale (T*R*S) без shear: шкафы остаются прямоугольниками.
+   */
+  function alignGroupYawToRoot() {
+    if (!groupMembers?.length) return;
+    const baseYaw = groupMembers[0].wrap?.rotation?.y || 0;
+    const cy = Math.cos(baseYaw);
+    const sy = Math.sin(baseYaw);
+    for (const m of groupMembers) {
+      const w = m.wrap;
+      if (!w) continue;
+      const px = w.position.x;
+      const pz = w.position.z;
+      // localPos = R(-baseYaw) * worldOffset
+      w.position.x = px * cy - pz * sy;
+      w.position.z = px * sy + pz * cy;
+      w.rotation.y -= baseYaw;
+    }
+    ghostRoot.rotation.y = baseYaw;
+    ghostRoot.updateMatrixWorld(true);
+  }
+
+  /** Вшить ghostRoot.scale в wrap-ы (после align yaw на root — без shear). */
+  function foldGhostRootScaleIntoMembers() {
+    if (!groupMembers?.length) return;
+    const gx = ghostRoot.scale.x;
+    const gy = ghostRoot.scale.y;
+    const gz = ghostRoot.scale.z;
+    if (Math.abs(gx - 1) < 1e-9 && Math.abs(gy - 1) < 1e-9 && Math.abs(gz - 1) < 1e-9) {
+      return;
+    }
+    for (const m of groupMembers) {
+      if (!m.wrap) continue;
+      m.wrap.position.x *= gx;
+      m.wrap.position.y *= gy;
+      m.wrap.position.z *= gz;
+      m.wrap.scale.x *= gx;
+      m.wrap.scale.y *= gy;
+      m.wrap.scale.z *= gz;
+    }
+    ghostRoot.scale.set(1, 1, 1);
+    ghostRoot.updateMatrixWorld(true);
+  }
+
   function bakeMemberWorld(m) {
+    // scale — локальный wrap (перед циклом commit — foldGhostRootScaleIntoMembers).
     m.wrap.updateMatrixWorld(true);
-    m.wrap.matrixWorld.decompose(_groupPos, _groupQuat, _groupScale);
-    _groupEuler.setFromQuaternion(_groupQuat, "YXZ");
+    m.wrap.getWorldPosition(_groupPos);
+    // группа: wrap.yaw + ghostRoot.yaw (Home/End); mirror в знаке scale, не в угле
+    const yaw = m.wrap.rotation.y + ghostRoot.rotation.y;
+    const sx = m.wrap.scale.x;
+    const sy = m.wrap.scale.y;
+    const sz = m.wrap.scale.z;
     return {
       pos: _groupPos.clone(),
-      yaw: _groupEuler.y,
-      sx: Math.max(0.05, Math.abs(_groupScale.x)),
-      sy: Math.max(0.05, Math.abs(_groupScale.y)),
-      sz: Math.max(0.05, Math.abs(_groupScale.z)),
-      mirror: _groupScale.x < 0,
-      mirrorZ: _groupScale.z < 0,
+      yaw,
+      sx: Math.max(0.05, Math.abs(sx)),
+      sy: Math.max(0.05, Math.abs(sy)),
+      sz: Math.max(0.05, Math.abs(sz)),
+      mirror: sx < 0,
+      mirrorZ: sz < 0,
     };
   }
 
   async function commitGroup() {
     if (!groupMembers?.length || !canEditFurniture()) return;
+    foldGhostRootScaleIntoMembers();
     ghostRoot.updateMatrixWorld(true);
     const editing = placeIntent === "edit";
     const undoBefore = editing
@@ -3827,8 +4135,6 @@ export function createTourFurniturePlace(opts) {
           mirrorZ: !!baked.mirrorZ,
           wall: !!m.data0.wall,
         };
-        undoAfter.push(cloneFurnData(data));
-        rememberPoseForId(data.id, data);
         if (editing && m.rec) {
           const wrap = m.wrap;
           const holder = m.rec.holder;
@@ -3846,6 +4152,11 @@ export function createTourFurniturePlace(opts) {
           holder.rotation.set(0, baked.yaw, 0);
           holder.userData.furnId = data.uid;
           holder.visible = true;
+          // как при load: напольные — низ на пол, иначе после H/reload высоты «расходятся»
+          if (!data.wall) {
+            snapRootFeetToFloor(holder, { stickToFloor: true });
+            data.z = Math.round(holder.position.y * 1000) / 1000;
+          }
           m.rec.data = data;
           m.rec.itemId = data.id;
           placed.add(holder);
@@ -3855,6 +4166,8 @@ export function createTourFurniturePlace(opts) {
           disposeGhostTree(m.wrap);
           await spawnRecord(data, m.item);
         }
+        rememberPoseForId(data.id, data);
+        undoAfter.push(cloneFurnData(data));
       }
       groupMembers = null;
       editingRec = null;
@@ -4080,18 +4393,24 @@ export function createTourFurniturePlace(opts) {
         }
         if (code === "Minus" || code === "NumpadSubtract") {
           ghostRoot.scale.y = clampScale(ghostRoot.scale.y - 0.05);
+          liftGhostOutOfFloor();
           updateProjections();
           status(`Высота группы ×${ghostRoot.scale.y.toFixed(2)}`);
           return true;
         }
         if (code === "Equal" || code === "NumpadAdd") {
           ghostRoot.scale.y = clampScale(ghostRoot.scale.y + 0.05);
+          liftGhostOutOfFloor();
           updateProjections();
           status(`Высота группы ×${ghostRoot.scale.y.toFixed(2)}`);
           return true;
         }
         if (code === "KeyH") {
           equalizeGroupHeight();
+          return true;
+        }
+        if (code === "KeyJ") {
+          equalizeGroupWidth();
           return true;
         }
         if (code === "Escape") {
@@ -4160,6 +4479,10 @@ export function createTourFurniturePlace(opts) {
         status("H — равная высота: только для группы");
         return true;
       }
+      if (code === "KeyJ") {
+        status("J — равная ширина: только для группы");
+        return true;
+      }
       if (code === "Escape") {
         const wasEdit = placeIntent === "edit" || !!editingRec;
         clearGhost();
@@ -4171,11 +4494,12 @@ export function createTourFurniturePlace(opts) {
 
     if (!down) return false;
 
-    // E / C / X / H — по текущему выделению
+    // E / C / X / H / J — по текущему выделению
     if (code === "KeyE") { editSelection(); return true; }
     if (code === "KeyC") { copySelection(); return true; }
     if (code === "KeyX") { deleteSelection(); return true; }
     if (code === "KeyH") { equalHeightSelection(); return true; }
+    if (code === "KeyJ") { equalWidthSelection(); return true; }
 
     if (code === "Tab" && event?.shiftKey) { cycleSelect(-1); return true; }
     if (code === "Tab") { cycleSelect(1); return true; }
@@ -4190,14 +4514,7 @@ export function createTourFurniturePlace(opts) {
 
   /** Масштаб «вширь» — ось предмета, ближе к горизонтали взгляда. Рост → в свободную сторону / стоп по проёму. */
   function scaleViewWidth(delta) {
-    cameraFlatAxes();
-    const lx = Math.cos(yaw);
-    const lz = -Math.sin(yaw);
-    const alignX = Math.abs(lx * _right.x + lz * _right.z);
-    const zx = Math.sin(yaw);
-    const zz = Math.cos(yaw);
-    const alignZ = Math.abs(zx * _right.x + zz * _right.z);
-    const axis = alignX >= alignZ ? "x" : "z";
+    const axis = bracketViewAxis(yaw);
     const growing = delta > 0;
     if (!wallPassActive && growing) pushOutOfNearbyWalls();
     const rooms = growing ? [captureAxisRoom(localAxisWorld(axis))] : [];
@@ -4210,18 +4527,13 @@ export function createTourFurniturePlace(opts) {
     applySurface({ throughWalls: true });
   }
 
-  /** Группа: [ ] меняют только ширину (ось влево-вправо на экране), не равномерный scale. */
+  /**
+   * Группа [ ]: ghostRoot.scale по локальной оси (один объект).
+   * Yaw на root (alignGroupYawToRoot) → нет shear/ромбов.
+   */
   function scaleGroupViewWidth(delta) {
     if (!groupMembers?.length) return;
-    cameraFlatAxes();
-    const gy = ghostRoot.rotation.y;
-    const lx = Math.cos(gy);
-    const lz = -Math.sin(gy);
-    const alignX = Math.abs(lx * _right.x + lz * _right.z);
-    const zx = Math.sin(gy);
-    const zz = Math.cos(gy);
-    const alignZ = Math.abs(zx * _right.x + zz * _right.z);
-    const axis = alignX >= alignZ ? "x" : "z";
+    const axis = bracketViewAxis(ghostRoot.rotation.y);
     const growing = delta > 0;
     if (!wallPassActive && growing) pushOutOfNearbyWalls();
     const rooms = growing ? [captureAxisRoom(localAxisWorld(axis))] : [];
@@ -4388,20 +4700,30 @@ export function createTourFurniturePlace(opts) {
         wallAnchor.y += Math.sign(dy) * LIFT_STEP * dt;
       }
       if (move.lengthSq() > 1e-8) {
-        // Любая заметная составляющая «в комнату» — отрыв на пол.
+        // Любая заметная составляющая «в комнату» — отрыв на пол (не во время прохода).
         const intoRoom = move.dot(wallNormal);
-        if (intoRoom > 0.2) {
+        if (intoRoom > 0.2 && !wallPassActive) {
           detachToFloor();
           ghostRoot.position.x += move.x * STEP * dt;
           ghostRoot.position.z += move.z * STEP * dt;
           applySurface();
           return;
         }
+        // скольжение по стене: упор в боковые стены + 3 нажатия / удержание → проход
+        // (как resolveMoveAgainstWalls на полу)
         _tangent.copy(move).addScaledVector(wallNormal, -move.dot(wallNormal));
         if (_tangent.lengthSq() > 1e-8) {
           _tangent.normalize();
-          wallAnchor.addScaledVector(_tangent, STEP * dt);
+          const keepY = ghostRoot.position.y;
+          resolveMoveAgainstWalls(_tangent, dt);
+          ghostRoot.position.y = keepY;
+          wallAnchor.copy(ghostRoot.position);
+          if (!wallPassActive) keepFlushToWall();
+          wallAnchor.copy(ghostRoot.position);
         }
+      } else if (!wallPassActive) {
+        wallBumpTapArmed = true;
+        wallBumpHold = 0;
       }
       // подтянуть плоскость рядом; чужую грань / разворот нормали — игнор
       const probe = wallAnchor.clone().addScaledVector(wallNormal, 0.25);

@@ -3,6 +3,7 @@ import { OrbitControls } from "./vendor/OrbitControls.js";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { mergeVertices } from "./vendor/utils/BufferGeometryUtils.js";
+import { ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=2";
 import geo from "./geometry.js?v=21";
 import { FURNITURE_LINES } from "./furniture-sketch.js?v=4";
 import { FURNITURE_D } from "./furniture-d.js?v=7";
@@ -18,11 +19,12 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=37";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=141";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=120";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=27";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=31";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=20";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=101";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=38";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=141";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=100";
+import { prepareCarModel } from "./car-prepare.js?v=6";
 
 const panel = document.getElementById("panel");
 const dateInput = document.getElementById("date");
@@ -96,6 +98,9 @@ const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(-2, 0.4, -6);
 controls.maxPolarAngle = Math.PI * 0.49;
 controls.update();
+
+// Env-карта только для зеркальных материалов мебели (не scene.environment).
+ensureMirrorEnvMap(renderer);
 
 const FILL_LIGHT = 0.38;
 const SKY_LIGHT = 0.28;
@@ -2019,256 +2024,7 @@ function addParkedModel({ url, length, centerE, centerN, heading = "west", planY
     const box = new THREE.Box3().setFromObject(fit);
     const center = box.getCenter(new THREE.Vector3());
     fit.position.set(-center.x, ground - box.min.y, -center.z);
-    let mazdaBody = null;
-    let coolrayBody = null;
-    model.traverse((obj) => {
-      if (!obj.isMesh) return;
-      if (url.includes("mazda")) {
-        let node = obj;
-        while (node) {
-          const name = node.name || "";
-          if (name.includes("Component_101") || name.includes("Component_102")) {
-            obj.visible = false;
-            return;
-          }
-          // Плоская пластина под задним значком. Сам значок — хромовая деталь Component_117, как спереди.
-          if (name.includes("Component_118")) {
-            obj.visible = false;
-            return;
-          }
-          // Левая задняя фара пришла со светлой текстурой и выглядит включённой.
-          if (name.includes("Component_119")) {
-            const src = obj.material;
-            const m = (Array.isArray(src) ? src[0] : src).clone();
-            m.map = null;
-            m.color.set(0x3a1816);
-            m.metalness = 0.08;
-            m.roughness = 0.62;
-            if (m.emissive) m.emissive.set(0x000000);
-            obj.material = m;
-          }
-          node = node.parent;
-        }
-      }
-      obj.castShadow = true;
-      obj.receiveShadow = true;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      for (const mat of mats) {
-        if (!mat) continue;
-        mat.side = THREE.DoubleSide;
-        const paint = mat.name || "";
-        const chrome = paint.includes("chrome") || paint.includes("Material_04");
-        if (chrome) {
-          mat.color.set(0xe6e8ec);
-          mat.map = null;
-          mat.metalness = 0.72;
-          mat.roughness = 0.16;
-          if (mat.specular) mat.specular.set(0xffffff);
-        }
-        // Кузов CX-5 одним металликом: лак ловит солнце, базы слева и справа совпадают.
-        if (url.includes("mazda") && (paint.includes("Material_01") || paint.includes("Material_03"))) {
-          if (!mazdaBody) {
-            mazdaBody = new THREE.MeshPhysicalMaterial({
-              name: "Mazda_Material_03",
-              color: 0x6e675e,
-              metalness: 0.62,
-              roughness: 0.22,
-              clearcoat: 1,
-              clearcoatRoughness: 0.06,
-              side: THREE.DoubleSide,
-              transparent: false,
-              opacity: 1,
-              depthWrite: true,
-            });
-          }
-          obj.material = mazdaBody;
-        }
-        // Решётка пришла оранжевой текстурой; значок — отдельный хром поверх неё.
-        if (url.includes("mazda") && paint.includes("Material_11")) {
-          mat.color.set(0x24262a);
-          mat.map = null;
-          mat.metalness = 0.45;
-          mat.roughness = 0.38;
-        }
-        // Белая и красная соты внутри фонарей выглядят как включённая лампа.
-        if (url.includes("mazda") && (paint.includes("Material_10") || paint.includes("Material_12"))) {
-          mat.map = null;
-          mat.color.set(0x4a1e1c);
-          mat.metalness = 0;
-          mat.roughness = 0.8;
-          if (mat.emissive) mat.emissive.set(0x000000);
-        }
-        if (url.includes("mazda") && paint.includes("Material_07")) {
-          mat.color.set(0x6a2824);
-          mat.metalness = 0;
-          mat.roughness = 0.78;
-        }
-        if (url.includes("coolray") && paint.includes("carpaint") && !paint.includes("second")) {
-          if (!coolrayBody) {
-            coolrayBody = new THREE.MeshPhysicalMaterial({
-              name: "CoolrayBody",
-              color: 0x6a7078,
-              metalness: 0.62,
-              roughness: 0.22,
-              clearcoat: 1,
-              clearcoatRoughness: 0.06,
-            });
-          }
-          obj.material = coolrayBody;
-        }
-      }
-    });
-    if (url.includes("mazda") && mazdaBody) {
-      model.traverse((obj) => {
-        if (!obj.isMesh) return;
-        let node = obj;
-        while (node) {
-          if ((node.name || "").includes("Component_06")) {
-            obj.material = mazdaBody;
-            return;
-          }
-          node = node.parent;
-        }
-      });
-    }
-    if (url.includes("mazda")) {
-      // Правая половина собрана зеркалом. Нормали смотрят внутрь, и крыло с дверями читаются другим цветом.
-      model.updateWorldMatrix(true, true);
-      model.traverse((obj) => {
-        if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes.normal) return;
-        const paint = (Array.isArray(obj.material) ? obj.material[0] : obj.material);
-        const paintName = (paint && paint.name) || "";
-        if (!paintName.includes("Material_01") && !paintName.includes("Material_03")) return;
-        const e = obj.matrixWorld.elements;
-        const det = e[0] * (e[5] * e[10] - e[6] * e[9]) - e[1] * (e[4] * e[10] - e[6] * e[8]) + e[2] * (e[4] * e[9] - e[5] * e[8]);
-        if (det >= 0) return;
-        const geom = obj.geometry.clone();
-        const nor = geom.attributes.normal;
-        for (let i = 0; i < nor.count; i++) nor.setXYZ(i, -nor.getX(i), -nor.getY(i), -nor.getZ(i));
-        nor.needsUpdate = true;
-        obj.geometry = geom;
-        const m = paint.clone();
-        m.side = THREE.DoubleSide;
-        m.transparent = false;
-        m.opacity = 1;
-        m.depthWrite = true;
-        obj.material = m;
-      });
-    }
-    if (url.includes("mazda")) {
-      // Дыру люка затягиваем по высоте соседнего листа, с заходом на кромку.
-      let bodyMat = null;
-      model.traverse((obj) => {
-        if (bodyMat || !obj.isMesh) return;
-        const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-        if (mat && (mat.name || "").includes("Material_03")) bodyMat = mat;
-      });
-      model.updateWorldMatrix(true, true);
-      const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
-      const toLocal = new THREE.Matrix4();
-      const roof = [];
-      model.traverse((obj) => {
-        if (!obj.isMesh || !obj.visible || !obj.geometry || !obj.geometry.attributes.position) return;
-        const pos = obj.geometry.attributes.position;
-        toLocal.multiplyMatrices(inv, obj.matrixWorld);
-        const e = toLocal.elements;
-        const step = Math.max(1, Math.floor(pos.count / 2500));
-        for (let i = 0; i < pos.count; i += step) {
-          const vx = pos.getX(i);
-          const vy = pos.getY(i);
-          const vz = pos.getZ(i);
-          const x = e[0] * vx + e[4] * vy + e[8] * vz + e[12];
-          const y = e[1] * vx + e[5] * vy + e[9] * vz + e[13];
-          const z = e[2] * vx + e[6] * vy + e[10] * vz + e[14];
-          if (y < 1.58 || y > 1.76) continue;
-          if (Math.abs(x) > 0.62 || z < -0.72 || z > 0.12) continue;
-          if (Math.abs(x) < 0.34 && z > -0.40 && z < -0.07) continue;
-          roof.push(x, y, z);
-        }
-      });
-      const skinY = (x, z) => {
-        const near = [];
-        for (let i = 0; i < roof.length; i += 3) {
-          const dx = roof[i] - x;
-          const dz = roof[i + 2] - z;
-          const d2 = dx * dx + dz * dz;
-          if (d2 > 0.006) continue;
-          near.push(d2, roof[i + 1]);
-        }
-        if (!near.length) {
-          for (let i = 0; i < roof.length; i += 3) {
-            const dx = roof[i] - x;
-            const dz = roof[i + 2] - z;
-            const d2 = dx * dx + dz * dz;
-            if (d2 > 0.02) continue;
-            near.push(d2, roof[i + 1]);
-          }
-        }
-        if (!near.length) return 1.67;
-        let ymax = near[1];
-        for (let i = 3; i < near.length; i += 2) if (near[i] > ymax) ymax = near[i];
-        let wsum = 0;
-        let ysum = 0;
-        for (let i = 0; i < near.length; i += 2) {
-          if (near[i + 1] < ymax - 0.005) continue;
-          const w = 1 / (near[i] + 0.0002);
-          wsum += w;
-          ysum += w * near[i + 1];
-        }
-        return ysum / wsum;
-      };
-      const x0 = -0.43;
-      const x1 = 0.43;
-      const z0 = -0.47;
-      const z1 = -0.02;
-      const seg = 8;
-      const row = seg + 1;
-      const edgeY = [];
-      for (let iz = 0; iz <= seg; iz++) {
-        const z = z0 + ((z1 - z0) * iz) / seg;
-        edgeY.push(skinY(x0, z), skinY(x1, z));
-      }
-      const endY = [];
-      for (let ix = 0; ix <= seg; ix++) {
-        const x = x0 + ((x1 - x0) * ix) / seg;
-        endY.push(skinY(x, z0), skinY(x, z1));
-      }
-      const y00 = edgeY[0];
-      const y10 = edgeY[1];
-      const y01 = edgeY[seg * 2];
-      const y11 = edgeY[seg * 2 + 1];
-      const positions = [];
-      const indices = [];
-      for (let iz = 0; iz <= seg; iz++) {
-        const v = iz / seg;
-        const z = z0 + ((z1 - z0) * iz) / seg;
-        const yL = edgeY[iz * 2];
-        const yR = edgeY[iz * 2 + 1];
-        for (let ix = 0; ix <= seg; ix++) {
-          const u = ix / seg;
-          const x = x0 + ((x1 - x0) * ix) / seg;
-          const yB = endY[ix * 2];
-          const yF = endY[ix * 2 + 1];
-          const y = yL * (1 - u) + yR * u + yB * (1 - v) + yF * v
-            - (y00 * (1 - u) * (1 - v) + y10 * u * (1 - v) + y01 * (1 - u) * v + y11 * u * v);
-          positions.push(x, y + 0.002, z);
-        }
-      }
-      for (let iz = 0; iz < seg; iz++) {
-        for (let ix = 0; ix < seg; ix++) {
-          const a = iz * row + ix;
-          indices.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
-        }
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-      geo.setIndex(indices);
-      geo.computeVertexNormals();
-      const skin = new THREE.Mesh(geo, bodyMat || new THREE.MeshLambertMaterial({ color: 0x6e675e }));
-      skin.castShadow = true;
-      skin.receiveShadow = true;
-      model.add(skin);
-    }
+    prepareCarModel(model, url);
     holder.add(fit);
     holder.userData.carFoot = carFootprint(holder);
   });
@@ -5837,6 +5593,57 @@ let tourFurniturePlace = null;
 let tourUiPause = false; // каталог открыт — не крутить взгляд и не стопать экскурсию
 let furnitureCatalogApi = null;
 
+/** Экскурсия: FOV. Больше ° = шире кадр. − сужает, = расширяет.
+ * Старт всегда TOUR_FOV_DEFAULT (не из localStorage — иначе после «−» залипает 28°). */
+const TOUR_FOV_ORBIT = 42;
+const TOUR_FOV_DEFAULT = 50;
+const TOUR_FOV_MIN = 28;
+const TOUR_FOV_MAX = 95;
+const TOUR_FOV_STEP = 3;
+let tourFov = TOUR_FOV_DEFAULT;
+try {
+  // сбросить старые ключи, чтобы больше не подтягивали 28°
+  for (const k of [
+    "house-light-tour-fov",
+    "house-light-tour-fov-v2",
+    "house-light-tour-fov-v3",
+    "house-light-tour-fov-v4",
+  ]) localStorage.removeItem(k);
+} catch {
+  /* ignore */
+}
+
+const tourHud = document.getElementById("tour-hud");
+let tourFpsEMA = 60;
+let tourFpsLast = performance.now();
+
+function applyCameraFov(fov) {
+  camera.fov = fov;
+  camera.updateProjectionMatrix();
+}
+
+function syncTourHud(dt = 0.016) {
+  if (!tourHud) return;
+  if (!tourActive) {
+    tourHud.hidden = true;
+    return;
+  }
+  const inst = dt > 1e-4 ? (1 / dt) : 60;
+  tourFpsEMA = tourFpsEMA * 0.9 + inst * 0.1;
+  tourHud.hidden = false;
+  tourHud.textContent = `FOV ${Math.round(camera.fov)}° · ${Math.round(tourFpsEMA)} FPS`;
+}
+
+function nudgeTourFov(widen) {
+  // widen>0 → шире (больше FOV), widen<0 → уже
+  tourFov = Math.min(
+    TOUR_FOV_MAX,
+    Math.max(TOUR_FOV_MIN, tourFov + widen * TOUR_FOV_STEP),
+  );
+  applyCameraFov(tourFov);
+  syncTourHud(0.016);
+}
+
 function roundView(n) {
   return Math.round(n * 100) / 100;
 }
@@ -6530,10 +6337,10 @@ function syncTourButton() {
   tourButton.classList.toggle("active", tourActive);
   tourButton.textContent = tourActive ? "Стоп" : "Экскурсия";
   tourButton.title = tourActive
-    ? "Остановить и вернуть прежний вид"
+    ? "Остановить · − уже · = шире (FOV)"
     : roofToggle.checked
-      ? "Стрелки и W A S D — ход, мышь — взгляд, ПКМ — прыжок, цифры 1–9 — скорость"
-      : "Стартует с включением крыши · W A S D — ход, мышь — взгляд";
+      ? "Стрелки и W A S D — ход, мышь — взгляд, ПКМ — прыжок, цифры 1–9 — скорость, −/= — фокус"
+      : "Стартует с включением крыши · W A S D — ход, мышь — взгляд · −/= — фокус";
 }
 
 function hideDoorLeaves() {
@@ -6615,10 +6422,13 @@ function startTour() {
   };
   controls.enabled = false;
   tourActive = true;
+  document.body.classList.add("tour-active");
   // near < GAP (0.20), иначе у стены клип и «смотрю сквозь стену»
   if (camera.userData._orbitNear == null) camera.userData._orbitNear = camera.near;
+  if (camera.userData._orbitFov == null) camera.userData._orbitFov = camera.fov;
   camera.near = 0.05;
-  camera.updateProjectionMatrix();
+  tourFov = TOUR_FOV_DEFAULT;
+  applyCameraFov(tourFov);
   tourStamp = performance.now();
   tourSpeed = 5;
   activeTour().setSpeed(5);
@@ -6643,6 +6453,7 @@ function startTour() {
   tourLookIgnoreUntil = performance.now() + 180; // отсечь рывок pointerlock
   if (renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
   syncTourButton();
+  syncTourHud(0.016);
   if (tourFurniturePlace) tourFurniturePlace.onTourStart();
 }
 
@@ -6650,9 +6461,15 @@ function stopTour(restore) {
   if (!tourActive && !activeTour().active) return;
   activeTour().stop();
   tourActive = false;
+  document.body.classList.remove("tour-active");
   if (camera.userData._orbitNear != null) {
     camera.near = camera.userData._orbitNear;
     delete camera.userData._orbitNear;
+  }
+  if (camera.userData._orbitFov != null) {
+    applyCameraFov(camera.userData._orbitFov);
+    delete camera.userData._orbitFov;
+  } else {
     camera.updateProjectionMatrix();
   }
   controls.enabled = true;
@@ -6672,6 +6489,7 @@ function stopTour(restore) {
   tourPointerLocked = false;
   if (document.pointerLockElement) document.exitPointerLock();
   syncTourButton();
+  if (tourHud) tourHud.hidden = true;
   if (restore) saveView();
   if (tourFurniturePlace) tourFurniturePlace.onTourStop();
   syncFurnitureOrbitLock();
@@ -6769,6 +6587,17 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     tourSpeed = Number(event.key);
     activeTour().setSpeed(tourSpeed);
+    return;
+  }
+  // −/= : узкий / широкий фокус (FOV). Не трогаем, если мебель в правке перехватила клавишу.
+  if (event.code === "Minus" || event.code === "NumpadSubtract") {
+    event.preventDefault();
+    nudgeTourFov(-1); // уже
+    return;
+  }
+  if (event.code === "Equal" || event.code === "NumpadAdd") {
+    event.preventDefault();
+    nudgeTourFov(1); // шире
     return;
   }
   if (tourMoveCode(event.code)) {
@@ -6962,8 +6791,10 @@ function frame() {
   if (tourActive) {
     activeDaylight().setElevation(sunElevation);
     if (!activeTour().step(dt)) stopTour(true);
+    else syncTourHud(dt);
     if (tourFurniturePlace) tourFurniturePlace.tick(dt);
   } else {
+    if (tourHud && !tourHud.hidden) tourHud.hidden = true;
     if (tourFurniturePlace) tourFurniturePlace.tick(dt);
     if (controls.enabled) controls.update();
   }

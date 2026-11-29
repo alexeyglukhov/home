@@ -1,6 +1,9 @@
 /**
  * Подготовка машин (Coolray / CX-5) после GLTFLoader: материалы, скрытие мусора.
  * Общая для addParkedModel и расстановки из каталога (Y01/Y02).
+ *
+ * Цвета кузова ЗАФИКСИРОВАНЫ (не из GLB/SpecGloss — там синий Coolray и бурая карта Mazda):
+ *   Coolray → 0x3a3e44 (тёмно-серый), Mazda → 0x6e675e. Не «восстанавливать» цвет из файла.
  */
 import * as THREE from "three";
 
@@ -13,6 +16,147 @@ export function carKindFromIdOrUrl(idOrUrl = "") {
   if (s.includes("Y02") || s.includes("mazda")) return "mazda";
   if (s.includes("Y01") || s.includes("coolray") || s.includes("geely")) return "coolray";
   return null;
+}
+
+function upgradeBodyPaint(src, name) {
+  const m = new THREE.MeshPhysicalMaterial({
+    name: name || src.name || "CarBody",
+    color: src.color ? src.color.clone() : new THREE.Color(0xffffff),
+    map: src.map || null,
+    metalness: typeof src.metalness === "number" ? src.metalness : 0.35,
+    roughness: typeof src.roughness === "number" ? Math.min(0.55, Math.max(0.18, src.roughness)) : 0.32,
+    clearcoat: 1,
+    clearcoatRoughness: 0.06,
+    side: THREE.DoubleSide,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+    envMapIntensity: src.envMapIntensity ?? 1,
+  });
+  if (src.normalMap) m.normalMap = src.normalMap;
+  if (src.roughnessMap) m.roughnessMap = src.roughnessMap;
+  if (src.metalnessMap) m.metalnessMap = src.metalnessMap;
+  if (src.aoMap) m.aoMap = src.aoMap;
+  return m;
+}
+
+/** Люк и рама: Component_100/101/102; пластина под значком — 118. */
+function isMazdaSunroofPart(name) {
+  return /Component_10[012](?!\d)/.test(name) || /Component_118(?!\d)/.test(name);
+}
+
+/**
+ * После скрытия стекла люка — затянуть дыру сеткой по соседнему листу крыши.
+ * Нужно и для addParkedModel, и для каталога Y02.
+ */
+function patchMazdaSunroofHole(model, bodyMat) {
+  if (model.getObjectByName("MazdaSunroofPatch")) return;
+  model.updateWorldMatrix(true, true);
+  const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+  const toLocal = new THREE.Matrix4();
+  const roof = [];
+  model.traverse((obj) => {
+    if (!obj.isMesh || !obj.visible || !obj.geometry?.attributes?.position) return;
+    const pos = obj.geometry.attributes.position;
+    toLocal.multiplyMatrices(inv, obj.matrixWorld);
+    const e = toLocal.elements;
+    const step = Math.max(1, Math.floor(pos.count / 2500));
+    for (let i = 0; i < pos.count; i += step) {
+      const vx = pos.getX(i);
+      const vy = pos.getY(i);
+      const vz = pos.getZ(i);
+      const x = e[0] * vx + e[4] * vy + e[8] * vz + e[12];
+      const y = e[1] * vx + e[5] * vy + e[9] * vz + e[13];
+      const z = e[2] * vx + e[6] * vy + e[10] * vz + e[14];
+      if (y < 1.58 || y > 1.76) continue;
+      if (Math.abs(x) > 0.62 || z < -0.72 || z > 0.12) continue;
+      if (Math.abs(x) < 0.34 && z > -0.40 && z < -0.07) continue;
+      roof.push(x, y, z);
+    }
+  });
+  const skinY = (x, z) => {
+    const near = [];
+    for (let i = 0; i < roof.length; i += 3) {
+      const dx = roof[i] - x;
+      const dz = roof[i + 2] - z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 > 0.006) continue;
+      near.push(d2, roof[i + 1]);
+    }
+    if (!near.length) {
+      for (let i = 0; i < roof.length; i += 3) {
+        const dx = roof[i] - x;
+        const dz = roof[i + 2] - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 > 0.02) continue;
+        near.push(d2, roof[i + 1]);
+      }
+    }
+    if (!near.length) return 1.67;
+    let ymax = near[1];
+    for (let i = 3; i < near.length; i += 2) if (near[i] > ymax) ymax = near[i];
+    let wsum = 0;
+    let ysum = 0;
+    for (let i = 0; i < near.length; i += 2) {
+      if (near[i + 1] < ymax - 0.005) continue;
+      const w = 1 / (near[i] + 0.0002);
+      wsum += w;
+      ysum += w * near[i + 1];
+    }
+    return ysum / wsum;
+  };
+  const x0 = -0.43;
+  const x1 = 0.43;
+  const z0 = -0.47;
+  const z1 = -0.02;
+  const seg = 8;
+  const row = seg + 1;
+  const edgeY = [];
+  for (let iz = 0; iz <= seg; iz++) {
+    const z = z0 + ((z1 - z0) * iz) / seg;
+    edgeY.push(skinY(x0, z), skinY(x1, z));
+  }
+  const endY = [];
+  for (let ix = 0; ix <= seg; ix++) {
+    const x = x0 + ((x1 - x0) * ix) / seg;
+    endY.push(skinY(x, z0), skinY(x, z1));
+  }
+  const y00 = edgeY[0];
+  const y10 = edgeY[1];
+  const y01 = edgeY[seg * 2];
+  const y11 = edgeY[seg * 2 + 1];
+  const positions = [];
+  const indices = [];
+  for (let iz = 0; iz <= seg; iz++) {
+    const v = iz / seg;
+    const z = z0 + ((z1 - z0) * iz) / seg;
+    const yL = edgeY[iz * 2];
+    const yR = edgeY[iz * 2 + 1];
+    for (let ix = 0; ix <= seg; ix++) {
+      const u = ix / seg;
+      const x = x0 + ((x1 - x0) * ix) / seg;
+      const yB = endY[ix * 2];
+      const yF = endY[ix * 2 + 1];
+      const y = yL * (1 - u) + yR * u + yB * (1 - v) + yF * v
+        - (y00 * (1 - u) * (1 - v) + y10 * u * (1 - v) + y01 * (1 - u) * v + y11 * u * v);
+      positions.push(x, y + 0.002, z);
+    }
+  }
+  for (let iz = 0; iz < seg; iz++) {
+    for (let ix = 0; ix < seg; ix++) {
+      const a = iz * row + ix;
+      indices.push(a, a + row, a + 1, a + 1, a + row, a + row + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  const skin = new THREE.Mesh(geo, bodyMat || new THREE.MeshLambertMaterial({ color: 0x6e675e }));
+  skin.name = "MazdaSunroofPatch";
+  skin.castShadow = true;
+  skin.receiveShadow = true;
+  model.add(skin);
 }
 
 /** Применить фиксы материалов; мутировать model на месте. */
@@ -29,11 +173,11 @@ export function prepareCarModel(model, idOrUrl) {
       let node = obj;
       while (node) {
         const name = node.name || "";
-        if (name.includes("Component_101") || name.includes("Component_102") || name.includes("Component_118")) {
+        if (isMazdaSunroofPart(name)) {
           obj.visible = false;
           return;
         }
-        if (name.includes("Component_119")) {
+        if (/Component_119(?!\d)/.test(name)) {
           const src = obj.material;
           const m = (Array.isArray(src) ? src[0] : src).clone();
           m.map = null;
@@ -49,7 +193,8 @@ export function prepareCarModel(model, idOrUrl) {
     obj.castShadow = true;
     obj.receiveShadow = true;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const mat of mats) {
+    for (let mi = 0; mi < mats.length; mi++) {
+      const mat = mats[mi];
       if (!mat) continue;
       mat.side = THREE.DoubleSide;
       const paint = mat.name || "";
@@ -62,6 +207,7 @@ export function prepareCarModel(model, idOrUrl) {
         if (mat.specular) mat.specular.set(0xffffff);
       }
       if (kind === "mazda" && (paint.includes("Material_01") || paint.includes("Material_03"))) {
+        // Карта в GLB даёт бурый оттенок — рабочий цвет без него: 0x6e675e, без map.
         if (!mazdaBody) {
           mazdaBody = new THREE.MeshPhysicalMaterial({
             name: "Mazda_Material_03",
@@ -96,15 +242,20 @@ export function prepareCarModel(model, idOrUrl) {
         mat.metalness = 0;
         mat.roughness = 0.78;
       }
-      if (kind === "coolray" && paint.includes("carpaint") && !paint.includes("second")) {
+      if (kind === "coolray" && paint.includes("carpaint")) {
+        // carpaint + carpaint_second (крыша) — один тёмно-серый; в GLB кузов синий, крыша другой серый.
         if (!coolrayBody) {
           coolrayBody = new THREE.MeshPhysicalMaterial({
             name: "CoolrayBody",
-            color: 0x6a7078,
+            color: 0x3a3e44,
             metalness: 0.62,
             roughness: 0.22,
             clearcoat: 1,
             clearcoatRoughness: 0.06,
+            side: THREE.DoubleSide,
+            transparent: false,
+            opacity: 1,
+            depthWrite: true,
           });
         }
         obj.material = coolrayBody;
@@ -129,7 +280,9 @@ export function prepareCarModel(model, idOrUrl) {
       if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes.normal) return;
       const paint = Array.isArray(obj.material) ? obj.material[0] : obj.material;
       const paintName = (paint && paint.name) || "";
-      if (!paintName.includes("Material_01") && !paintName.includes("Material_03")) return;
+      if (!paintName.includes("Material_01") && !paintName.includes("Material_03") && paintName !== "Mazda_Material_03") {
+        return;
+      }
       const e = obj.matrixWorld.elements;
       const det =
         e[0] * (e[5] * e[10] - e[6] * e[9])
@@ -148,6 +301,8 @@ export function prepareCarModel(model, idOrUrl) {
       m.depthWrite = true;
       obj.material = m;
     });
+    // Дыру люка затягиваем (каталог Y02 и addParkedModel).
+    patchMazdaSunroofHole(model, mazdaBody);
   }
   return model;
 }

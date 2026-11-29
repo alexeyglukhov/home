@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
+import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=6";
+import { prepareMirrorFurniture, needsMirrorPrep, ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=2";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -48,6 +50,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     renderer.domElement.style.cssText = "position:fixed;left:-2000px;top:0;width:400px;height:280px;pointer-events:none";
     document.body.appendChild(renderer.domElement);
     stage = new THREE.Scene();
+    ensureMirrorEnvMap(renderer);
     stage.add(new THREE.HemisphereLight(0xfff6ea, 0x9aa3aa, 1.15));
     const key = new THREE.DirectionalLight(0xfffaf2, 1.7);
     key.position.set(2.4, 3.6, 2.1);
@@ -99,14 +102,35 @@ export function mountFurnitureCatalog(hooks = {}) {
     ctx.fillText(label, canvas.width / 2, canvas.height / 2);
   }
 
-  function loadScene(file) {
+  function loadScene(file, itemId = "") {
     const hit = modelCache.get(file);
-    if (hit) return hit.then((scene) => scene.clone(true));
+    const after = (scene) => {
+      const clone = scene.clone(true);
+      if (isCarCatalogId(itemId) || /Y01|Y02|geely|coolray|mazda/i.test(file + itemId)) {
+        prepareCarModel(clone, itemId || file);
+      }
+      if (needsMirrorPrep(itemId || file)) prepareMirrorFurniture(clone, renderer);
+      return clone;
+    };
+    if (hit) return hit.then(after);
     const job = new Promise((resolve, reject) => {
       loader.load(fileUrl(file), (gltf) => resolve(gltf.scene), undefined, reject);
     });
     modelCache.set(file, job);
-    return job.then((scene) => scene.clone(true));
+    return job.then(after);
+  }
+
+  /** Карточка в фильтре группы: поле group или префикс id (H04 → H). */
+  function itemInGroup(item, groupId) {
+    if (!groupId || groupId === "all") return true;
+    const g = String(item.group || "").trim();
+    if (g === groupId) return true;
+    const id = String(item.id || "");
+    return id.length > 1 && id.startsWith(groupId) && /[0-9]/.test(id[groupId.length]);
+  }
+
+  function groupItemCount(items, groupId) {
+    return items.filter((item) => itemInGroup(item, groupId)).length;
   }
 
   function build(data) {
@@ -114,6 +138,10 @@ export function mountFurnitureCatalog(hooks = {}) {
     itemsRef = data.items || [];
     if (typeof onReady === "function") onReady(itemsRef);
     filters.replaceChildren();
+    cards.length = 0;
+    readyCount = 0;
+    warmIndex = 0;
+    queue.length = 0;
     const all = document.createElement("button");
     all.type = "button";
     all.textContent = "Все";
@@ -124,13 +152,21 @@ export function mountFurnitureCatalog(hooks = {}) {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.group = group.id;
-      const count = data.items.filter((item) => item.group === group.id).length;
+      const count = groupItemCount(data.items, group.id);
       button.textContent = `${group.title} ${group.id}`;
       button.title = `${count}`;
       filters.append(button);
     }
     grid.replaceChildren();
-    for (const item of data.items) {
+    // Сортировка: группа как в catalog.groups, внутри — по id (H01…H21).
+    const groupOrder = new Map(data.groups.map((g, i) => [g.id, i]));
+    const sorted = data.items.slice().sort((a, b) => {
+      const ga = groupOrder.has(a.group) ? groupOrder.get(a.group) : 999;
+      const gb = groupOrder.has(b.group) ? groupOrder.get(b.group) : 999;
+      if (ga !== gb) return ga - gb;
+      return String(a.id).localeCompare(String(b.id), "en", { numeric: true });
+    });
+    for (const item of sorted) {
       const card = document.createElement("button");
       card.type = "button";
       card.className = "catalog-card";
@@ -156,17 +192,27 @@ export function mountFurnitureCatalog(hooks = {}) {
       paintPlaceholder(entry);
       cards.push(entry);
     }
+    activeGroup = "all";
     // Фоновый прогрев после первого idle — не на старте страницы.
     idle(() => startWarm(), 2000);
   }
 
   function applyFilter() {
     const q = query.trim().toLowerCase();
+    let shown = 0;
     for (const entry of cards) {
-      const groupOk = activeGroup === "all" || entry.item.group === activeGroup;
+      const groupOk = itemInGroup(entry.item, activeGroup);
       const text = `${entry.item.id} ${entry.item.name}`.toLowerCase();
       const textOk = !q || text.includes(q);
-      entry.card.hidden = !(groupOk && textOk);
+      const ok = groupOk && textOk;
+      entry.card.hidden = !ok;
+      if (ok) shown += 1;
+    }
+    if (status && open) {
+      const gLabel = activeGroup === "all" ? "Все" : activeGroup;
+      status.textContent = q
+        ? `Фильтр ${gLabel}: ${shown} шт. (поиск «${query.trim()}»)`
+        : `Фильтр ${gLabel}: ${shown} шт.`;
     }
     pump();
   }
@@ -223,7 +269,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     entry.queued = true;
     loading += 1;
     if (!entry.failed) paintPlaceholder(entry, "…");
-    loadScene(entry.item.file)
+    loadScene(entry.item.file, entry.item.id)
       .then((scene) => {
         entry.loading = false;
         finishLoad(entry, true, scene);
@@ -371,10 +417,17 @@ export function mountFurnitureCatalog(hooks = {}) {
   }
 
   filters.addEventListener("click", (event) => {
-    const button = event.target.closest("button");
-    if (!button) return;
+    const button = event.target.closest("button[data-group]");
+    if (!button || !filters.contains(button)) return;
     activeGroup = button.dataset.group || "all";
-    for (const node of filters.querySelectorAll("button")) node.classList.toggle("active", node === button);
+    // Сброс поиска при смене группы — иначе старый текст прячет карточки.
+    if (search && search.value) {
+      search.value = "";
+      query = "";
+    }
+    for (const node of filters.querySelectorAll("button[data-group]")) {
+      node.classList.toggle("active", node === button);
+    }
     applyFilter();
   });
   search.addEventListener("input", () => {
@@ -416,7 +469,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     }
   }, true);
 
-  fetch(fileUrl("catalog.json") + "?v=18")
+  fetch(fileUrl("catalog.json") + "?v=22")
     .then((response) => response.json())
     .then(build)
     .catch(() => {
