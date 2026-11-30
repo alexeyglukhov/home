@@ -571,6 +571,26 @@ export function buildVariant31c(api) {
 
   addVar31FurnitureFloor(api, FLOOR);
 
+  if (typeof api.addRoomCeilingLights === "function") {
+    api.addRoomCeilingLights([
+      { name: "Кухня", x: -3.09, y: 16.19, distance: 5.8, intensity: 30 },
+      { name: "Гостиная", x: -1.01, y: 10.42, distance: 7.5, intensity: 28 },
+      { name: "Ванная", x: 7.16, y: 10.78, distance: 4.5 },
+      { name: "Коридор-1", x: 9.35, y: 9.21, distance: 5.0 },
+      { name: "Коридор-2", x: 5.68, y: 12.48, distance: 5.0 },
+      { name: "Кабинет", x: 10.37, y: 2.85, distance: 5.2 },
+      { name: "Спальня-1", x: 11.49, y: 4.83, distance: 5.5 },
+      { name: "Спальня-2", x: 11.46, y: 9.42, distance: 5.5 },
+      { name: "Мастер-спальня", x: 12.32, y: 15.20, distance: 6.0 },
+      { name: "Гардеробная", x: 12.10, y: 12.77, distance: 4.5 },
+      { name: "Гардероб-1", x: 13.18, y: 7.34, distance: 4.2 },
+      { name: "Гардероб-2", x: 11.13, y: 7.37, distance: 4.2 },
+      { name: "Гардероб-3", x: 6.36, y: 14.90, distance: 4.2 },
+      { name: "Постирочная", x: 6.89, y: 17.01, distance: 4.5 },
+      { name: "Тамбур", x: 4.11, y: 16.32, distance: 4.2 },
+    ], { floorY: FLOOR, ceilY: CEIL_BOT });
+  }
+
   const world = (x, y, z) => {
     const [e, n] = planToWorld(x, y);
     return [e, z, n];

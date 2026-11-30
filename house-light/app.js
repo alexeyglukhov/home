@@ -14,15 +14,15 @@ import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=
 import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=15";
 import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=29";
 import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=39";
-import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=52";
-import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=24";
-import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=38";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=142";
-import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=121";
+import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=53";
+import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=25";
+import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=39";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=143";
+import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=122";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=36";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=40";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=144";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=42";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=146";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=100";
 import { prepareCarModel } from "./car-prepare.js?v=6";
 
@@ -1317,6 +1317,110 @@ function addFloorNotes(rooms) {
     label.receiveShadow = false;
     bucket.add(label);
   }
+  addRoomCeilingLights(rooms);
+}
+
+/** Слабые потолочные точки по центрам комнат (равномерный свет внутри). */
+const ROOM_LIGHT_SKIP = /терраса|крыльцо|парков|навес|двор|отмостк|улиц|газон|заезд/i;
+
+function addRoomCeilingLights(rooms, opts = {}) {
+  if (!rooms?.length || !bucket) return;
+  const floorFallback = opts.floorY;
+  const ceilFallback = opts.ceilY;
+  const roomH = opts.roomH ?? 2.95;
+  const group = new THREE.Group();
+  group.name = "room-ceiling-lights";
+  for (const room of rooms) {
+    let name;
+    let cx;
+    let cy;
+    let floorY;
+    let lightY;
+    if (Array.isArray(room)) {
+      name = String(room[0] || "");
+      if (ROOM_LIGHT_SKIP.test(name)) continue;
+      const x0 = room[1];
+      const y0 = room[2];
+      const x1 = room[3];
+      const y1 = room[4];
+      floorY = room[5] ?? floorFallback ?? 0.5;
+      const boxes = room[8] || [[x0, y0, x1, y1]];
+      let bestA = 0;
+      let bx0 = x0;
+      let by0 = y0;
+      let bx1 = x1;
+      let by1 = y1;
+      for (const [a, b, c, d] of boxes) {
+        const aa = Math.abs(c - a) * Math.abs(d - b);
+        if (aa >= bestA) {
+          bestA = aa;
+          bx0 = Math.min(a, c);
+          by0 = Math.min(b, d);
+          bx1 = Math.max(a, c);
+          by1 = Math.max(b, d);
+        }
+      }
+      if (bestA < 1.2) continue; // крошечные кладовки без своей точки
+      cx = room[6] ?? (bx0 + bx1) / 2;
+      cy = room[7] ?? (by0 + by1) / 2;
+      const span = Math.hypot(bx1 - bx0, by1 - by0);
+      lightY = ceilFallback != null
+        ? ceilFallback - 0.12
+        : floorY + Math.min(roomH, 3.05) - 0.08;
+      const dist = THREE.MathUtils.clamp(span * 0.85, 4.2, 8.5);
+      const [e, n] = planToWorld(cx, cy);
+      const boost = /кухн|гостин|зал/i.test(name) ? 1.25 : 1;
+      const lamp = new THREE.PointLight(0xfff1de, 22 * boost, dist, 2);
+      lamp.position.set(e, lightY, n);
+      lamp.castShadow = false;
+      lamp.userData.roomLight = true;
+      lamp.name = `room-light:${name || "room"}`;
+      group.add(lamp);
+    } else if (room && Number.isFinite(room.x) && Number.isFinite(room.y)) {
+      name = String(room.name || "");
+      if (ROOM_LIGHT_SKIP.test(name)) continue;
+      floorY = room.floorY ?? floorFallback ?? 0.57;
+      lightY = room.lightY ?? (ceilFallback != null ? ceilFallback - 0.12 : floorY + roomH - 0.08);
+      const dist = room.distance ?? 6.2;
+      const [e, n] = planToWorld(room.x, room.y);
+      const lamp = new THREE.PointLight(0xfff1de, room.intensity ?? 24, dist, 2);
+      lamp.position.set(e, lightY, n);
+      lamp.castShadow = false;
+      lamp.userData.roomLight = true;
+      lamp.name = `room-light:${name || "room"}`;
+      group.add(lamp);
+    }
+  }
+  if (group.children.length) bucket.add(group);
+}
+
+/** Сетка слабых точек по прямоугольникам пола (если нет списка комнат). */
+function addCeilingLightsOnFloorRects(rects, opts = {}) {
+  const spacing = opts.spacing ?? 3.4;
+  const lights = [];
+  for (const box of rects || []) {
+    const x0 = Math.min(box[0], box[2]);
+    const y0 = Math.min(box[1], box[3]);
+    const x1 = Math.max(box[0], box[2]);
+    const y1 = Math.max(box[1], box[3]);
+    const w = x1 - x0;
+    const d = y1 - y0;
+    if (w < 1.2 || d < 1.2) continue;
+    const nx = Math.max(1, Math.round(w / spacing));
+    const ny = Math.max(1, Math.round(d / spacing));
+    for (let i = 0; i < nx; i++) {
+      for (let j = 0; j < ny; j++) {
+        lights.push({
+          name: `zone-${lights.length + 1}`,
+          x: x0 + (i + 0.5) * w / nx,
+          y: y0 + (j + 0.5) * d / ny,
+          distance: spacing * 1.75,
+          intensity: opts.intensity ?? 24,
+        });
+      }
+    }
+  }
+  addRoomCeilingLights(lights, opts);
 }
 
 function addGroundLabel(text, east, north, y) {
@@ -5214,7 +5318,7 @@ addVariantC();
 function addVariantD2Scene() {
   bucket = variantD2Group;
   buildVariantD2({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5241,7 +5345,7 @@ addVariantD2Scene();
 function addVariantD3Scene() {
   bucket = variantD3Group;
   buildVariantD3({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5268,7 +5372,7 @@ function addVariantD3Scene() {
 function addVariantD4Scene() {
   bucket = variantD4Group;
   buildVariantD4({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5293,7 +5397,7 @@ function addVariantD4Scene() {
 function addVariantD6Scene() {
   bucket = variantD6Group;
   buildVariantD6({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5318,7 +5422,7 @@ function addVariantD6Scene() {
 function addVariant31Scene() {
   bucket = variant31Group;
   buildVariant31({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5344,7 +5448,7 @@ function addVariant31Scene() {
 function addVariant31aScene() {
   bucket = variant31aGroup;
   buildVariant31a({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5370,7 +5474,7 @@ function addVariant31aScene() {
 function addVariant31bScene() {
   bucket = variant31bGroup;
   buildVariant31b({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5396,7 +5500,7 @@ function addVariant31bScene() {
 function addVariant31dScene() {
   bucket = variant31dGroup;
   buildVariant31d({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5460,7 +5564,7 @@ function addVariant31dScene() {
 function addVariant31cScene() {
   bucket = variant31cGroup;
   buildVariant31c({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {

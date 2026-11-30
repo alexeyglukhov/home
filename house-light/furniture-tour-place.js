@@ -6,6 +6,7 @@ import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=2";
 import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=6";
 import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=2";
+import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=2";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -57,6 +58,9 @@ function loadModel(file, itemId = null) {
     const id = itemId || "";
     if (isCarCatalogId(id) || /Y01|Y02|geely|coolray|mazda/i.test(file + id)) {
       prepareCarModel(clone, id || file);
+    }
+    if (isTvCatalogId(id) || /E0[123]|flat-screen-tv/i.test(file + id)) {
+      prepareTvModel(clone, id || file);
     }
     if (needsMirrorPrep(id || file)) prepareMirrorFurniture(clone, null);
     return clone;
@@ -4779,6 +4783,7 @@ export function createTourFurniturePlace(opts) {
   }
 
   function tick(dt = 0.016) {
+    tickTvCartoon(dt);
     if (!canEditFurniture()) {
       if (ghostRoot.visible) clearGhost();
       if (selectedUids.size) exitSelectMode();

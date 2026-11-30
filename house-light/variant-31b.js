@@ -483,6 +483,14 @@ export function buildVariant31b(api) {
 
   addVar31FurnitureFloor(api, FLOOR);
 
+  if (typeof api.addCeilingLightsOnFloorRects === "function") {
+    api.addCeilingLightsOnFloorRects(
+      [V31_FLOOR_WEST, V31_FLOOR_EAST],
+      { floorY: FLOOR, ceilY: CEIL_BOT, spacing: 3.3, intensity: 26 },
+    );
+  }
+
+
   const world = (x, y, z) => {
     const [e, n] = planToWorld(x, y);
     return [e, z, n];

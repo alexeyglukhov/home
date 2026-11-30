@@ -3,6 +3,7 @@ import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=6";
 import { prepareMirrorFurniture, needsMirrorPrep, ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=2";
+import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=2";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -108,6 +109,9 @@ export function mountFurnitureCatalog(hooks = {}) {
       const clone = scene.clone(true);
       if (isCarCatalogId(itemId) || /Y01|Y02|geely|coolray|mazda/i.test(file + itemId)) {
         prepareCarModel(clone, itemId || file);
+      }
+      if (isTvCatalogId(itemId) || /E0[123]|flat-screen-tv/i.test(file + itemId)) {
+        prepareTvModel(clone, itemId || file);
       }
       if (needsMirrorPrep(itemId || file)) prepareMirrorFurniture(clone, renderer);
       return clone;
@@ -368,6 +372,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     if (!running) return;
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
+    tickTvCartoon(dt);
     const shown = visibleEntries().filter((entry) => entry.ready && entry.pivot);
     if (shown.length) {
       const budget = Math.min(RENDER_BUDGET, shown.length);
