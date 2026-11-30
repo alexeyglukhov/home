@@ -422,7 +422,7 @@
   <p id="blurb">Вариант A. Терраса и гостиная на юг, вход на север, детские на восток. Потолок 3,5 м. Жёлтые окна от 0,80 м, белые панорамные от 0,10 м. Крыша над крыльцом как над террасой.</p>
   <label>Дата <input id="date" type="date" value="2026-06-21"></label>
   <label>Время <span id="clock">09:00</span>
-    <input id="time" type="range" min="240" max="1320" value="540" step="10">
+    <input id="time" type="range" min="0" max="1440" value="540" step="10">
   </label>
   <div class="row">
     <button type="button" data-date="2026-03-21">21 марта</button>
@@ -431,9 +431,11 @@
     <button type="button" data-date="2026-12-21">21 декабря</button>
   </div>
   <div class="row">
+    <button type="button" data-min="0">0:00</button>
     <button type="button" data-min="540">9:00</button>
     <button type="button" data-min="790">13:10</button>
     <button type="button" data-min="1020">17:00</button>
+    <button type="button" data-min="1440">24:00</button>
   </div>
   <p id="sun"></p>
   <label><input id="roof" type="checkbox" checked> Крыша</label>
@@ -719,7 +721,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=1379");
+if (!window.__houseOpenStyles) import("./app.js?v=1425");
 </script>
 </body>
 </html>

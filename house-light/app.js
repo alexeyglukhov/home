@@ -91,7 +91,7 @@ renderer.domElement.addEventListener("webglcontextrestored", () => {
 });
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.35, 400);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.35, 900);
 camera.position.set(24, 36, -52);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -123,61 +123,450 @@ sun.shadow.normalBias = 0.04;
 scene.add(sun);
 scene.add(sun.target);
 
-/** Луна: холодный свет ночью (экскурсия / низкое солнце). */
+/** Луна: направление + диск с фазами (астрономические az/el как у солнца). */
 const moon = new THREE.DirectionalLight(0xc8d6ff, 0);
 moon.castShadow = false;
 scene.add(moon);
 scene.add(moon.target);
+
+const MOON_TEX_SIZE = 256;
+const moonPhaseCanvas = document.createElement("canvas");
+moonPhaseCanvas.width = MOON_TEX_SIZE;
+moonPhaseCanvas.height = MOON_TEX_SIZE;
+const moonPhaseCtx = moonPhaseCanvas.getContext("2d", { willReadFrequently: true });
+const moonPhaseTex = new THREE.CanvasTexture(moonPhaseCanvas);
+moonPhaseTex.colorSpace = THREE.SRGBColorSpace;
+moonPhaseTex.needsUpdate = true;
+let moonPhasePaintKey = "";
+
 const moonDisk = new THREE.Mesh(
-  new THREE.SphereGeometry(3.2, 20, 20),
-  new THREE.MeshBasicMaterial({ color: 0xeef2ff, fog: false }),
+  new THREE.PlaneGeometry(5.2, 5.2),
+  new THREE.MeshBasicMaterial({
+    map: moonPhaseTex,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+    toneMapped: false,
+  }),
 );
 moonDisk.visible = false;
 moonDisk.renderOrder = -5;
+moonDisk.frustumCulled = false;
 scene.add(moonDisk);
 
-/** Звёзды — верхняя полусфера, видны только ночью. */
-function createStarField() {
-  const N = 1800;
-  const R = 420;
-  const pos = new Float32Array(N * 3);
-  for (let i = 0; i < N; i++) {
-    const y = 0.08 + 0.92 * Math.random();
-    const rH = Math.sqrt(Math.max(0, 1 - y * y));
-    const a = Math.random() * Math.PI * 2;
-    pos[i * 3] = Math.cos(a) * rH * R;
-    pos[i * 3 + 1] = y * R;
-    pos[i * 3 + 2] = Math.sin(a) * rH * R;
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  const m = new THREE.PointsMaterial({
-    color: 0xffffff,
-    size: 1.35,
-    sizeAttenuation: true,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    fog: false,
-  });
-  const pts = new THREE.Points(g, m);
-  pts.frustumCulled = false;
-  pts.visible = false;
-  pts.renderOrder = -20;
-  scene.add(pts);
-  return pts;
+/**
+ * Небесный купол: фото Poly Haven CC0 на сфере.
+ * День → закат (синий→красный у горизонта, солнце краснеет) → ночь со звёздами;
+ * утро обратно: звёзды блекнут → жёлтый рассвет → голубой день.
+ */
+const skyDomeCenter = new THREE.Vector3(0, 0, 0);
+let skyDomeRadius = 150;
+const _domeDir = new THREE.Vector3();
+const _domePos = new THREE.Vector3();
+const _skyPole = new THREE.Vector3();
+const _skyQ = new THREE.Quaternion();
+const _skyQ2 = new THREE.Quaternion();
+const _skyM4 = new THREE.Matrix4();
+const _skyEast = new THREE.Vector3();
+const _skyNorth = new THREE.Vector3();
+const _skyUp = new THREE.Vector3(0, 1, 0);
+
+const SKY_NIGHT_URL = "./textures/sky/night-milkyway-4k.jpg?v=27";
+/** День: исходное фото на полусферу (верх → зенит, низ → горизонт). */
+const SKY_DAY_URL = "./textures/sky/little-clouds.jpg?v=2";
+const SKY_SUNSET_URL = "./textures/sky/sunset-4k.jpg?v=1";
+const SKY_SUNRISE_URL = "./textures/sky/sunrise-4k.jpg?v=1";
+/** Доля U яркого солнца на equirect-панорамах. */
+const SKY_DAY_SUN_U = 0.5;
+const SKY_SUNSET_SUN_U = 0.6045;
+const SKY_SUNRISE_SUN_U = 0.6006;
+/** Сдвиг ночной панорамы (рад): подгонка шва/севера кадра к кадастровому северу. */
+const SKY_NIGHT_AZ0 = 0.35;
+/** Фаза LST, при которой снимок «совпадает» с местным небом (подстройка). */
+const SKY_NIGHT_LST0 = 4.2;
+
+function skySmoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
 }
-let starField = null;
-function ensureStarField() {
-  if (!starField) starField = createStarField();
-  return starField;
+
+/** Веса слоёв неба по высоте солнца (°). morning=true → рассветные цвета. */
+function skyPhaseWeights(elDeg, morning) {
+  // день: полный выше ~14°, гаснет к горизонту и ниже
+  const day = skySmoothstep(-2, 14, elDeg);
+  // ночь/звёзды: после заката чернеет, звёзды проступают
+  const night = 1 - skySmoothstep(-10, 1, elDeg);
+  // сумерки (фото заката/рассвета): колокол вокруг горизонта
+  const twRaw = Math.exp(-0.5 * Math.pow((elDeg - 1.5) / 6.5, 2));
+  const twilight = twRaw * (1 - night * 0.35);
+  const sunrise = morning ? twilight : 0;
+  const sunset = morning ? 0 : twilight;
+  // нормализация, чтобы сумма ≈ 1 (без пересвета)
+  let s = day + night + sunrise + sunset;
+  if (s < 1e-6) s = 1;
+  return {
+    day: day / s,
+    night: night / s,
+    sunrise: sunrise / s,
+    sunset: sunset / s,
+    // отдельный множитель «насколько уже темно» для clear/освещения
+    darkness: Math.max(0, Math.min(1, (4 - elDeg) / 12)),
+    morning,
+  };
+}
+
+/** az/el → точка на внутренней сфере купола (только выше горизонта). */
+function azElOnDome(azDeg, elDeg, out = _domePos) {
+  const el = Math.max(0.02, elDeg) * (Math.PI / 180);
+  const az = azDeg * (Math.PI / 180);
+  _domeDir
+    .copy(cadastralEast)
+    .multiplyScalar(Math.sin(az) * Math.cos(el))
+    .addScaledVector(cadastralNorth, Math.cos(az) * Math.cos(el));
+  _domeDir.y = Math.sin(el);
+  _domeDir.normalize();
+  return out.copy(skyDomeCenter).addScaledVector(_domeDir, skyDomeRadius * 0.995);
+}
+
+function clampInsideSkyDome(x, z, margin = 4) {
+  const dx = x - skyDomeCenter.x;
+  const dz = z - skyDomeCenter.z;
+  const maxR = Math.max(8, skyDomeRadius - margin);
+  const d = Math.hypot(dx, dz);
+  if (d <= maxR) return [x, z];
+  const s = maxR / d;
+  return [skyDomeCenter.x + dx * s, skyDomeCenter.z + dz * s];
+}
+
+function skyDomeHeightAt(x, z) {
+  const dx = x - skyDomeCenter.x;
+  const dz = z - skyDomeCenter.z;
+  const r2 = dx * dx + dz * dz;
+  const R2 = skyDomeRadius * skyDomeRadius;
+  if (r2 >= R2) return skyDomeCenter.y + 0.5;
+  return skyDomeCenter.y + Math.sqrt(R2 - r2);
+}
+
+function localSiderealRad(n, lonDeg) {
+  let gmst = (280.46061837 + 360.98564736629 * n) % 360;
+  if (gmst < 0) gmst += 360;
+  let lst = (gmst + lonDeg) % 360;
+  if (lst < 0) lst += 360;
+  return (lst * Math.PI) / 180;
+}
+
+let skyDomeRoot = null;
+let skyDayMesh = null;
+let skyNightMesh = null;
+let skySunriseMesh = null;
+let skySunsetMesh = null;
+let skyTwilightMesh = null;
+let skyDayMat = null;
+let skyNightMat = null;
+let skySunriseMat = null;
+let skySunsetMat = null;
+let skyTwilightMat = null;
+let skyTwilightCanvas = null;
+let skyTwilightCtx = null;
+let skyTwilightTex = null;
+let skySunDisc = null;
+let skyTexLoader = null;
+let skyTexturesReady = false;
+let lastTwilightPaintKey = "";
+
+function makeSkySphereMat(map, opacity = 1) {
+  return new THREE.MeshBasicMaterial({
+    map,
+    side: THREE.BackSide,
+    transparent: true,
+    opacity,
+    // depthTest=true: купол только «за» домом, не перекрывает сцену
+    depthWrite: false,
+    depthTest: true,
+    fog: false,
+    toneMapped: false,
+  });
+}
+
+function loadSkyMap(url, mat, mesh) {
+  skyTexLoader.load(
+    url,
+    (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy || 4);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      mat.map = tex;
+      mat.needsUpdate = true;
+      if (mesh) mesh.visible = mat.opacity > 0.01;
+    },
+    undefined,
+    () => {},
+  );
+}
+
+/** Процедурный градиент зенит→горизонт (синий→красный / синий→жёлтый). */
+function paintTwilightGradient(elDeg, morning, strength) {
+  if (!skyTwilightCtx) return;
+  const key = `${morning ? 1 : 0}|${elDeg.toFixed(1)}|${strength.toFixed(2)}`;
+  if (key === lastTwilightPaintKey) return;
+  lastTwilightPaintKey = key;
+  const w = skyTwilightCanvas.width;
+  const h = skyTwilightCanvas.height;
+  const ctx = skyTwilightCtx;
+  // сила заката/рассвета у горизонта
+  const warm = Math.max(0, Math.min(1, strength));
+  const dark = Math.max(0, Math.min(1, (2 - elDeg) / 10));
+  let zenith;
+  let mid;
+  let horiz;
+  if (morning) {
+    // рассвет: желтеет у горизонта, зенит синеет/светлеет
+    zenith = `rgb(${Math.round(30 + 40 * (1 - dark))},${Math.round(50 + 70 * (1 - dark))},${Math.round(90 + 90 * (1 - dark))})`;
+    mid = `rgb(${Math.round(70 + 90 * warm)},${Math.round(100 + 70 * warm)},${Math.round(140 - 40 * warm)})`;
+    horiz = `rgb(${Math.round(255)},${Math.round(190 + 40 * (1 - dark))},${Math.round(90 + 40 * (1 - warm))})`;
+  } else {
+    // закат: краснеет у горизонта
+    zenith = `rgb(${Math.round(20 + 30 * (1 - dark))},${Math.round(35 + 50 * (1 - dark))},${Math.round(70 + 80 * (1 - dark))})`;
+    mid = `rgb(${Math.round(90 + 80 * warm)},${Math.round(50 + 30 * (1 - dark))},${Math.round(70 + 20 * (1 - warm))})`;
+    horiz = `rgb(${Math.round(220 + 35 * warm)},${Math.round(60 + 40 * (1 - dark))},${Math.round(40 + 20 * (1 - warm))})`;
+  }
+  // v=1 зенит (верх canvas при flipY), v=0.5 горизонт
+  const g = ctx.createLinearGradient(0, 0, 0, h * 0.55);
+  g.addColorStop(0, zenith);
+  g.addColorStop(0.45, mid);
+  g.addColorStop(1, horiz);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h * 0.55);
+  // низ (надир) — чёрный
+  ctx.fillStyle = `rgb(${Math.round(8 * (1 - dark))},${Math.round(6 * (1 - dark))},${Math.round(10 * (1 - dark))})`;
+  ctx.fillRect(0, h * 0.55, w, h * 0.45);
+  // мягкая засветка вокруг азимута солнца (центр кадра ≈ шов; реальный поворот мешем)
+  if (warm > 0.05) {
+    const cx = w * 0.5;
+    const cy = h * 0.48;
+    const rg = ctx.createRadialGradient(cx, cy, 0, cx, cy, w * 0.35);
+    if (morning) {
+      rg.addColorStop(0, `rgba(255,230,140,${0.55 * warm})`);
+      rg.addColorStop(0.4, `rgba(255,180,80,${0.25 * warm})`);
+      rg.addColorStop(1, "rgba(255,140,40,0)");
+    } else {
+      rg.addColorStop(0, `rgba(255,120,40,${0.55 * warm})`);
+      rg.addColorStop(0.35, `rgba(220,40,30,${0.3 * warm})`);
+      rg.addColorStop(1, "rgba(120,20,60,0)");
+    }
+    ctx.fillStyle = rg;
+    ctx.fillRect(0, 0, w, h * 0.55);
+  }
+  skyTwilightTex.needsUpdate = true;
+}
+
+function createSkyDome() {
+  const root = new THREE.Group();
+  root.name = "sky-dome";
+
+  // Ночь/сумерки: полная сфера. День: только верхняя полусфера —
+  // фото little-clouds.jpg натягивается целиком (верх сходится в зенит).
+  const geo = new THREE.SphereGeometry(1, 96, 64);
+  const geoDay = new THREE.SphereGeometry(1, 96, 48, 0, Math.PI * 2, 0, Math.PI / 2);
+  skyDayMat = makeSkySphereMat(null, 1);
+  skyNightMat = makeSkySphereMat(null, 0);
+  skySunriseMat = makeSkySphereMat(null, 0);
+  skySunsetMat = makeSkySphereMat(null, 0);
+  skyNightMat.color.setRGB(1, 1, 1);
+
+  skyTwilightCanvas = document.createElement("canvas");
+  skyTwilightCanvas.width = 1024;
+  skyTwilightCanvas.height = 512;
+  skyTwilightCtx = skyTwilightCanvas.getContext("2d");
+  skyTwilightTex = new THREE.CanvasTexture(skyTwilightCanvas);
+  skyTwilightTex.colorSpace = THREE.SRGBColorSpace;
+  skyTwilightTex.wrapS = THREE.RepeatWrapping;
+  skyTwilightTex.wrapT = THREE.ClampToEdgeWrapping;
+  skyTwilightMat = makeSkySphereMat(skyTwilightTex, 0);
+
+  skyDayMesh = new THREE.Mesh(geoDay, skyDayMat);
+  skySunriseMesh = new THREE.Mesh(geo, skySunriseMat);
+  skySunsetMesh = new THREE.Mesh(geo, skySunsetMat);
+  skyTwilightMesh = new THREE.Mesh(geo, skyTwilightMat);
+  skyNightMesh = new THREE.Mesh(geo, skyNightMat);
+  const layers = [skyDayMesh, skySunriseMesh, skySunsetMesh, skyTwilightMesh, skyNightMesh];
+  layers.forEach((m, i) => {
+    m.frustumCulled = false;
+    m.renderOrder = -45 + i;
+    m.visible = false;
+    root.add(m);
+  });
+  skyDayMesh.visible = true;
+
+  // диск солнца не рисуем — только DirectionalLight
+  skySunDisc = null;
+
+  scene.add(root);
+  skyDomeRoot = root;
+
+  skyTexLoader = new THREE.TextureLoader();
+  loadSkyMap(SKY_DAY_URL, skyDayMat, skyDayMesh);
+  loadSkyMap(SKY_NIGHT_URL, skyNightMat, skyNightMesh);
+  loadSkyMap(SKY_SUNRISE_URL, skySunriseMat, skySunriseMesh);
+  loadSkyMap(SKY_SUNSET_URL, skySunsetMat, skySunsetMesh);
+  skyTexturesReady = true;
+
+  layoutSkyDome();
+  return root;
+}
+
+function layoutSkyDome() {
+  if (!skyDomeRoot) return;
+  skyDomeRoot.position.copy(skyDomeCenter);
+  const R = skyDomeRadius;
+  // чуть разные радиусы — меньше z-fight при прозрачности
+  if (skyDayMesh) skyDayMesh.scale.setScalar(R);
+  if (skySunriseMesh) skySunriseMesh.scale.setScalar(R * 0.999);
+  if (skySunsetMesh) skySunsetMesh.scale.setScalar(R * 0.9985);
+  if (skyTwilightMesh) skyTwilightMesh.scale.setScalar(R * 0.998);
+  if (skyNightMesh) skyNightMesh.scale.setScalar(R * 0.997);
+}
+
+/** +Z меша (шов/«север» equirect) → кадастровый север в XZ. */
+function skyHorizonBasisQuat(out = _skyQ) {
+  _skyUp.set(0, 1, 0);
+  const yaw = Math.atan2(cadastralNorth.x, cadastralNorth.z);
+  return out.setFromAxisAngle(_skyUp, yaw);
+}
+
+function orientSkyMeshToSun(mesh, sunDir, texSunU) {
+  if (!mesh || !sunDir) return;
+  skyHorizonBasisQuat(_skyQ);
+  const sx = sunDir.dot(cadastralEast);
+  const sz = sunDir.dot(cadastralNorth);
+  const sunAz = Math.atan2(sx, sz);
+  const texSunAz = texSunU * Math.PI * 2;
+  _skyQ2.setFromAxisAngle(_skyUp.set(0, 1, 0), sunAz - texSunAz);
+  _skyQ.multiply(_skyQ2);
+  mesh.quaternion.copy(_skyQ);
+}
+
+function orientNightSkyDome(skyEpoch) {
+  if (!skyNightMesh) return;
+  const lonDeg = skyEpoch?.lon ?? 27.5;
+  const lst = skyEpoch && Number.isFinite(skyEpoch.n) ? localSiderealRad(skyEpoch.n, lonDeg) : 0;
+  skyHorizonBasisQuat(_skyQ);
+  _skyQ2.setFromAxisAngle(_skyUp.set(0, 1, 0), SKY_NIGHT_AZ0 - (lst - SKY_NIGHT_LST0));
+  _skyQ.multiply(_skyQ2);
+  skyNightMesh.quaternion.copy(_skyQ);
+}
+
+function syncSkyDome(elDeg, sunAzDeg, skyEpoch, sunDir = null) {
+  if (viewVariant === "topo3") {
+    if (skyDomeRoot) skyDomeRoot.visible = false;
+    return;
+  }
+  if (!skyDomeRoot) createSkyDome();
+  layoutSkyDome();
+  skyDomeRoot.visible = true;
+
+  const morning = sunAzDeg < 180;
+  const w = skyPhaseWeights(elDeg, morning);
+
+  const applyLayer = (mat, mesh, op) => {
+    if (!mat || !mesh) return;
+    mat.opacity = op;
+    mesh.visible = op > 0.012 && (!!mat.map || mat === skyTwilightMat);
+  };
+  // Скрыть все фото-слои, затем показать 1–2 сильнейших (корректный кроссфейд).
+  for (const [mat, mesh] of [
+    [skyDayMat, skyDayMesh],
+    [skySunriseMat, skySunriseMesh],
+    [skySunsetMat, skySunsetMesh],
+    [skyNightMat, skyNightMesh],
+  ]) {
+    applyLayer(mat, mesh, 0);
+  }
+  const ranked = [
+    [w.day, skyDayMat, skyDayMesh],
+    [w.sunrise, skySunriseMat, skySunriseMesh],
+    [w.sunset, skySunsetMat, skySunsetMesh],
+    [w.night, skyNightMat, skyNightMesh],
+  ]
+    .filter((e) => e[0] > 0.02 && e[1] && e[2])
+    .sort((a, b) => b[0] - a[0]);
+  if (ranked.length === 1) {
+    applyLayer(ranked[0][1], ranked[0][2], 1);
+  } else if (ranked.length >= 2) {
+    const sum = ranked[0][0] + ranked[1][0];
+    applyLayer(ranked[0][1], ranked[0][2], 1);
+    applyLayer(ranked[1][1], ranked[1][2], ranked[1][0] / sum);
+  }
+
+  // процедурный градиент поверх фото сумерек (синий→красный / синий→жёлтый)
+  const twStr = Math.max(w.sunrise, w.sunset);
+  paintTwilightGradient(elDeg, morning, twStr);
+  applyLayer(skyTwilightMat, skyTwilightMesh, twStr * 0.42);
+
+  // лёгкий тёплый тинт дневного неба у горизонта солнца
+  if (skyDayMat) {
+    const warm = skySmoothstep(16, 2, elDeg);
+    if (morning) skyDayMat.color.setRGB(1, 1 - 0.08 * warm, 1 - 0.18 * warm);
+    else skyDayMat.color.setRGB(1, 1 - 0.22 * warm, 1 - 0.28 * warm);
+  }
+
+  if (w.night > 0.01) orientNightSkyDome(skyEpoch);
+  if (w.day > 0.01) orientSkyMeshToSun(skyDayMesh, sunDir, SKY_DAY_SUN_U);
+  if (w.sunrise > 0.01) orientSkyMeshToSun(skySunriseMesh, sunDir, SKY_SUNRISE_SUN_U);
+  if (w.sunset > 0.01) orientSkyMeshToSun(skySunsetMesh, sunDir, SKY_SUNSET_SUN_U);
+  if (twStr > 0.01) orientSkyMeshToSun(skyTwilightMesh, sunDir, 0.5);
+
+  return w;
+}
+
+function ensureSkyDomeMetrics() {
+  // контур участка (план) → центр и R ≈ 3× радиуса описанной окружности
+  const plot = [
+    [-18.0, 22.877],
+    [32.835, 22.877],
+    [39.044, -10.647],
+    [-12.963, -4.345],
+  ];
+  let sx = 0;
+  let sy = 0;
+  for (const [x, y] of plot) {
+    sx += x;
+    sy += y;
+  }
+  sx /= plot.length;
+  sy /= plot.length;
+  const [ce, cn] = planToWorld(sx, sy);
+  skyDomeCenter.set(ce, 0, cn);
+  let siteR = 0;
+  for (const [x, y] of plot) {
+    const [e, n] = planToWorld(x, y);
+    siteR = Math.max(siteR, Math.hypot(e - ce, n - cn));
+  }
+  skyDomeRadius = Math.max(80, siteR * 3);
+  if (camera) {
+    camera.far = Math.max(camera.far, skyDomeRadius * 2.2);
+    camera.updateProjectionMatrix();
+  }
+  if (controls) {
+    controls.maxDistance = skyDomeRadius * 0.92;
+  }
+  layoutSkyDome();
 }
 
 const DAY_CLEAR = 0xd5e2ef;
-const NIGHT_CLEAR = 0x04070f;
-const TOUR_TIME_SCALE = 30; // 1 с реального ≈ 30 с суток
+const NIGHT_CLEAR = 0x000000;
+const SUNRISE_CLEAR = 0xffd89a;
+const SUNSET_CLEAR = 0xff7a4a;
+const TOUR_TIME_SCALE = 120; // 1 с реального ≈ 2 мин суток (полный цикл ~12 мин)
 /** Минуты суток 0…1440 в экскурсии (полный день/ночь); null вне тура. */
 let tourClockMin = null;
+
+function minutesFromTimeInput() {
+  const v = Number(timeInput.value);
+  return Number.isFinite(v) ? v : 540;
+}
 /** Накопитель для редкого обновления shadow-map в экскурсии. */
 let tourShadowAge = 0;
 const TOUR_SHADOW_PERIOD = 0.12;
@@ -200,49 +589,55 @@ function nightFactorFromEl(el) {
   return Math.max(0, Math.min(1, (4 - el) / 10));
 }
 
-function syncNightSky(el, sunDir) {
+function syncNightSky(el, sunDir, moonState = null, skyEpoch = null, sunAzDeg = 180) {
   if (viewVariant === "topo3") {
-    if (starField) starField.visible = false;
+    if (skyDomeRoot) skyDomeRoot.visible = false;
     moonDisk.visible = false;
     moon.intensity = 0;
     return;
   }
-  const night = nightFactorFromEl(el);
-  renderer.setClearColor(lerpHex(DAY_CLEAR, NIGHT_CLEAR, night));
+  const morning = sunAzDeg < 180;
+  const phase = syncSkyDome(el, sunAzDeg, skyEpoch, sunDir) || skyPhaseWeights(el, morning);
+  const night = phase.darkness;
+  const tw = Math.max(phase.sunrise || 0, phase.sunset || 0);
+  const twClear = morning ? SUNRISE_CLEAR : SUNSET_CLEAR;
+  let clear = lerpHex(DAY_CLEAR, NIGHT_CLEAR, night);
+  if (tw > 0.02) clear = lerpHex(clear, twClear, tw * 0.65);
+  renderer.setClearColor(clear);
 
   const dayFill = tourActive ? 0.26 : FILL_LIGHT;
   const daySky = tourActive ? 0.18 : SKY_LIGHT;
   fillLight.intensity = dayFill * (1 - night * 0.72) + 0.06 * night;
   skyLight.intensity = daySky * (1 - night * 0.75) + 0.05 * night;
-  skyLight.color.setHex(lerpHex(0xd5e2ef, 0x1a2438, night));
+  let skyCol = lerpHex(0xd5e2ef, 0x1a2438, night);
+  if (tw > 0.02) skyCol = lerpHex(skyCol, morning ? 0xffe2a8 : 0xff8a5c, tw * 0.7);
+  skyLight.color.setHex(skyCol);
   skyLight.groundColor.setHex(lerpHex(0x8aa86a, 0x1a1814, night));
 
-  if (night > 0.12) {
-    const stars = ensureStarField();
-    stars.visible = true;
-    stars.material.opacity = Math.max(0, Math.min(1, (night - 0.1) / 0.55));
-  } else if (starField) {
-    starField.visible = false;
-    starField.material.opacity = 0;
-  }
-
-  // Луна: напротив солнца по азимуту, над горизонтом ночью
-  const moonAmt = night;
-  moon.intensity = moonAmt * 0.62;
-  moonDisk.visible = moonAmt > 0.18;
-  if (moonAmt > 0.01 && sunDir) {
-    const mdir = sunDir.clone();
-    mdir.x *= -1;
-    mdir.z *= -1;
-    mdir.y = Math.max(0.12, -sunDir.y * 0.55 + 0.25 * night);
-    mdir.normalize();
-    moon.position.copy(mdir).multiplyScalar(90);
-    moon.target.position.set(0, 1, 0);
-    moon.target.updateMatrixWorld();
-    moonDisk.position.copy(mdir).multiplyScalar(380);
+  // Луна: только свет, без диска на куполе.
+  moonDisk.visible = false;
+  if (moonState && Number.isFinite(moonState.el)) {
+    const mEl = moonState.el;
+    const mAz = moonState.az;
+    const frac = Math.max(0, Math.min(1, moonState.fraction ?? 0));
+    const up = mEl > 0.3;
+    const elev = Math.max(0, Math.sin((mEl * Math.PI) / 180));
+    const lit = frac * elev;
+    moon.intensity = up ? lit * (0.22 + 0.55 * night) : 0;
+    if (up) {
+      const azR = (mAz * Math.PI) / 180;
+      const elR = (Math.max(0.5, mEl) * Math.PI) / 180;
+      const mdir = new THREE.Vector3()
+        .addScaledVector(cadastralEast, Math.sin(azR) * Math.cos(elR))
+        .addScaledVector(cadastralNorth, Math.cos(azR) * Math.cos(elR));
+      mdir.y = Math.sin(elR);
+      mdir.normalize();
+      moon.position.copy(skyDomeCenter).addScaledVector(mdir, 90);
+      moon.target.position.copy(skyDomeCenter).setY(1);
+      moon.target.updateMatrixWorld();
+    }
   } else {
     moon.intensity = 0;
-    moonDisk.visible = false;
   }
 }
 
@@ -552,21 +947,24 @@ function addBeam(a, b, size, color, cast = true) {
   return addMesh(geometryFromTriangles(tris), color, cast);
 }
 
-/** hour/minute могут быть дробными (плавное солнце в экскурсии ×30). */
-function sunPosition(year, month, day, hour, minute, lat, lon) {
+/** Дни от J2000.0 (UTC), час Минск = UTC+3. */
+function daysSinceJ2000(year, month, day, hour, minute) {
   const totalSec = (Number(hour) || 0) * 3600 + (Number(minute) || 0) * 60;
   const h = Math.floor(totalSec / 3600) % 24;
   const m = Math.floor((totalSec % 3600) / 60);
   const s = totalSec % 60;
   const utc = Date.UTC(year, month - 1, day, h, m, s) - 3 * 3600 * 1000;
-  const n = utc / 86400000 + 2440587.5 - 2451545.0;
+  return utc / 86400000 + 2440587.5 - 2451545.0;
+}
+
+function wrap360(x) {
+  let t = x % 360;
+  if (t < 0) t += 360;
+  return t;
+}
+
+function equatorialToAzEl(ra, dec, n, lat, lon) {
   const rad = Math.PI / 180;
-  const g = ((357.528 + 0.9856003 * n) % 360) * rad;
-  let lam = ((280.460 + 0.9856474 * n) % 360) * rad;
-  lam += rad * (1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g));
-  const eps = (23.439 - 0.0000004 * n) * rad;
-  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
-  const dec = Math.asin(Math.sin(eps) * Math.sin(lam));
   let gmst = (280.46061837 + 360.98564736629 * n) % 360;
   if (gmst < 0) gmst += 360;
   const ha = gmst * rad + lon * rad - ra;
@@ -581,6 +979,136 @@ function sunPosition(year, month, day, hour, minute, lat, lon) {
   return { az: azDeg, el: (el * 180) / Math.PI };
 }
 
+/** hour/minute могут быть дробными (плавное солнце в экскурсии ×30). */
+function sunPosition(year, month, day, hour, minute, lat, lon) {
+  const n = daysSinceJ2000(year, month, day, hour, minute);
+  const rad = Math.PI / 180;
+  const g = wrap360(357.528 + 0.9856003 * n) * rad;
+  let lam = wrap360(280.460 + 0.9856474 * n) * rad;
+  lam += rad * (1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g));
+  const eps = (23.439 - 0.0000004 * n) * rad;
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam));
+  const dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  return equatorialToAzEl(ra, dec, n, lat, lon);
+}
+
+/** Луна: az/el + фаза (доля освещённости, угол лимба). Низкая точность Meeus, для визуализации. */
+function moonPosition(year, month, day, hour, minute, lat, lon) {
+  const n = daysSinceJ2000(year, month, day, hour, minute);
+  const rad = Math.PI / 180;
+  const L = wrap360(218.316 + 13.176396 * n) * rad;
+  const M = wrap360(134.963 + 13.064993 * n) * rad;
+  const F = wrap360(93.272 + 13.229350 * n) * rad;
+  const lonE = L + 6.289 * rad * Math.sin(M);
+  const latE = 5.128 * rad * Math.sin(F);
+  const dist = 385001 - 20905 * Math.cos(M); // км
+  const eps = (23.439 - 0.0000004 * n) * rad;
+  const cosEps = Math.cos(eps);
+  const sinEps = Math.sin(eps);
+  const ra = Math.atan2(
+    Math.sin(lonE) * cosEps - Math.tan(latE) * sinEps,
+    Math.cos(lonE),
+  );
+  const dec = Math.asin(
+    Math.sin(latE) * cosEps + Math.cos(latE) * sinEps * Math.sin(lonE),
+  );
+  const { az, el } = equatorialToAzEl(ra, dec, n, lat, lon);
+
+  // Солнце (эклиптика) для фазы
+  const g = wrap360(357.528 + 0.9856003 * n) * rad;
+  let sLam = wrap360(280.460 + 0.9856474 * n) * rad;
+  sLam += rad * (1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g));
+  const sRa = Math.atan2(Math.cos(eps) * Math.sin(sLam), Math.cos(sLam));
+  const sDec = Math.asin(Math.sin(eps) * Math.sin(sLam));
+  const phi = Math.acos(
+    Math.max(
+      -1,
+      Math.min(
+        1,
+        Math.sin(sDec) * Math.sin(dec)
+          + Math.cos(sDec) * Math.cos(dec) * Math.cos(sRa - ra),
+      ),
+    ),
+  );
+  const sdist = 149598000;
+  const inc = Math.atan2(sdist * Math.sin(phi), dist - sdist * Math.cos(phi));
+  const angle = Math.atan2(
+    Math.cos(sDec) * Math.sin(sRa - ra),
+    Math.sin(sDec) * Math.cos(dec)
+      - Math.cos(sDec) * Math.sin(dec) * Math.cos(sRa - ra),
+  );
+  const fraction = (1 + Math.cos(inc)) / 2;
+  const phase = 0.5 + (0.5 * inc * (angle < 0 ? -1 : 1)) / Math.PI;
+  return { az, el, fraction, phase, angle, waxing: angle < 0 };
+}
+
+function moonPhaseNameRu(phase) {
+  const p = ((phase % 1) + 1) % 1;
+  if (p < 0.03 || p >= 0.97) return "новолуние";
+  if (p < 0.22) return "растущий серп";
+  if (p < 0.28) return "первая четверть";
+  if (p < 0.47) return "растущая";
+  if (p < 0.53) return "полнолуние";
+  if (p < 0.72) return "убывающая";
+  if (p < 0.78) return "последняя четверть";
+  return "старый серп";
+}
+
+/** Реалистичный диск: сфера + терминатор по фазе (CanvasTexture). */
+function paintMoonPhaseDisk(fraction, limbAngle) {
+  const key = `${fraction.toFixed(3)}:${limbAngle.toFixed(2)}`;
+  if (key === moonPhasePaintKey) return;
+  moonPhasePaintKey = key;
+  const s = MOON_TEX_SIZE;
+  const ctx = moonPhaseCtx;
+  const img = ctx.createImageData(s, s);
+  const data = img.data;
+  const iPhase = Math.acos(Math.max(-1, Math.min(1, 2 * fraction - 1)));
+  const ca = Math.cos(limbAngle);
+  const sa = Math.sin(limbAngle);
+  // Свет: i=0 полнолуние (к камере), i=π новолуние
+  let lx = Math.sin(iPhase);
+  let ly = 0;
+  let lz = Math.cos(iPhase);
+  const rx = lx * ca - ly * sa;
+  const ry = lx * sa + ly * ca;
+  lx = rx;
+  ly = ry;
+  const r = (s - 2) * 0.5;
+  const cx = s * 0.5;
+  const cy = s * 0.5;
+  for (let py = 0; py < s; py++) {
+    for (let px = 0; px < s; px++) {
+      const o = (py * s + px) * 4;
+      const nx = (px - cx) / r;
+      const ny = (cy - py) / r;
+      const rr = nx * nx + ny * ny;
+      if (rr > 1) {
+        data[o + 3] = 0;
+        continue;
+      }
+      const nz = Math.sqrt(Math.max(0, 1 - rr));
+      // лёгкий рельеф «морей»
+      const mare = 0.82 + 0.18 * Math.sin(nx * 7.1 + ny * 3.3) * Math.sin(nx * 2.4 - ny * 5.1);
+      const ndotl = nx * lx + ny * ly + nz * lz;
+      const lit = Math.max(0, ndotl);
+      // пепельный свет на тёмной стороне
+      const amb = 0.07 + 0.04 * nz;
+      const shade = amb + (1 - amb) * Math.pow(lit, 0.92);
+      const baseR = 220 * mare;
+      const baseG = 214 * mare;
+      const baseB = 198 * mare;
+      data[o] = Math.round(baseR * shade);
+      data[o + 1] = Math.round(baseG * shade);
+      data[o + 2] = Math.round(baseB * shade);
+      const edge = Math.max(0, Math.min(1, (1 - Math.sqrt(rr)) * r * 0.35));
+      data[o + 3] = Math.round(255 * Math.min(1, edge + 0.85));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  moonPhaseTex.needsUpdate = true;
+}
+
 let sunElevation = 24;
 
 function applySun(geo) {
@@ -590,10 +1118,17 @@ function applySun(geo) {
   // дробные минуты → непрерывный азимут/высота (не рывки раз в сим-минуту)
   const hour = dayMin / 60;
   const minute = 0;
-  const clockH = Math.floor(dayMin / 60) % 24;
-  const clockM = Math.floor(dayMin % 60);
-  clock.textContent = `${String(clockH).padStart(2, "0")}:${String(clockM).padStart(2, "0")}`;
+  // Ползунок 0…1440: на 1440 показываем 24:00, солнце как в 0:00.
+  if (Number(timeInput.value) >= 1440 && tourClockMin == null) {
+    clock.textContent = "24:00";
+  } else {
+    const clockH = Math.floor(dayMin / 60) % 24;
+    const clockM = Math.floor(dayMin % 60);
+    clock.textContent = `${String(clockH).padStart(2, "0")}:${String(clockM).padStart(2, "0")}`;
+  }
+  const skyN = daysSinceJ2000(year, month, day, hour, minute);
   const { az, el } = sunPosition(year, month, day, hour, minute, geo.lat, geo.lon);
+  const moonState = moonPosition(year, month, day, hour, minute, geo.lat, geo.lon);
   sunElevation = el;
   const azR = (az * Math.PI) / 180;
   const elR = (el * Math.PI) / 180;
@@ -607,19 +1142,38 @@ function applySun(geo) {
   sun.position.copy(dir).multiplyScalar(90);
   sun.target.position.set(0, 1, 0);
   sun.target.updateMatrixWorld();
-  const above = el > 0.4;
-  // На закате/рассвете чуть гасим, ночью — 0
-  const dusk = Math.max(0, Math.min(1, (el + 2) / 8));
-  sun.intensity = above ? 3.3 * Math.max(0.15, dusk) : 0;
-  sun.castShadow = above && el > 2;
+  const above = el > -0.8;
+  const morning = az < 180;
+  // Закат/рассвет: свет теплее и слабее; ночью — 0
+  const elevFactor = Math.max(0, Math.min(1, (el + 1.5) / 10));
+  sun.intensity = above ? (morning ? 3.8 : 4.2) * Math.max(0.12, elevFactor) : 0;
+  if (el > 18) {
+    sun.color.setHex(0xfff5e6);
+  } else if (morning) {
+    // восход: желтеет
+    sun.color.setHex(el > 8 ? 0xffe6a8 : el > 2 ? 0xffd060 : 0xffb030);
+  } else {
+    // закат: краснеет
+    sun.color.setHex(el > 8 ? 0xffd0a0 : el > 2 ? 0xff8a40 : 0xff4a20);
+  }
+  sun.castShadow = above && el > 1.5;
   const side = az < 179.5 ? "восточная половина" : az > 180.5 ? "западная половина" : "юг";
   const night = nightFactorFromEl(el);
-  sunInfo.textContent = above
-    ? `Солнце: высота ${el.toFixed(0)}°, азимут ${az.toFixed(0)}° от севера, ${side}.`
+  const moonPct = Math.round((moonState.fraction || 0) * 100);
+  const moonBit = `Луна: ${moonPhaseNameRu(moonState.phase)}, ${moonPct}% · h ${moonState.el.toFixed(0)}° · az ${moonState.az.toFixed(0)}°.`;
+  sunInfo.textContent = above && el > 0.4
+    ? `Солнце: высота ${el.toFixed(0)}°, азимут ${az.toFixed(0)}° от севера, ${side}. ${moonBit}`
     : night > 0.5
-      ? `Ночь (солнце ${el.toFixed(0)}°). Луна и звёзды.`
-      : `Солнце под горизонтом (высота ${el.toFixed(0)}°).`;
-  syncNightSky(el, dir);
+      ? `Ночь (солнце ${el.toFixed(0)}°). ${moonBit}`
+      : morning
+        ? `Рассвет (солнце ${el.toFixed(0)}°). ${moonBit}`
+        : `Закат (солнце ${el.toFixed(0)}°). ${moonBit}`;
+  syncNightSky(el, dir, moonState, {
+    n: skyN,
+    lat: geo.lat,
+    lon: geo.lon,
+    dayMin,
+  }, az);
 }
 
 const PLINTH = 0.3;
@@ -741,6 +1295,10 @@ function planDeltaToWorld(dx, dy) {
 // Север — вверх листа, восток — вправо. Азимут солнца от севера по часовой.
 const cadastralEast = new THREE.Vector3(-0.7872695095567074, 0, -0.6166090490110745);
 const cadastralNorth = new THREE.Vector3(-0.6166090490110745, 0, 0.7872695095567074);
+
+ensureSkyDomeMetrics();
+createSkyDome();
+layoutSkyDome();
 
 addHouseHip();
 
@@ -1322,6 +1880,8 @@ function addFloorNotes(rooms) {
 
 /** Слабые потолочные точки по центрам комнат (равномерный свет внутри). */
 const ROOM_LIGHT_SKIP = /терраса|крыльцо|парков|навес|двор|отмостк|улиц|газон|заезд/i;
+/** Множитель яркости потолочных точек (экскурсия). */
+const ROOM_LIGHT_DIM = 0.55;
 
 function addRoomCeilingLights(rooms, opts = {}) {
   if (!rooms?.length || !bucket) return;
@@ -1370,7 +1930,7 @@ function addRoomCeilingLights(rooms, opts = {}) {
       const dist = THREE.MathUtils.clamp(span * 0.85, 4.2, 8.5);
       const [e, n] = planToWorld(cx, cy);
       const boost = /кухн|гостин|зал/i.test(name) ? 1.25 : 1;
-      const lamp = new THREE.PointLight(0xfff1de, 22 * boost, dist, 2);
+      const lamp = new THREE.PointLight(0xfff1de, 22 * boost * ROOM_LIGHT_DIM, dist, 2);
       lamp.position.set(e, lightY, n);
       lamp.castShadow = false;
       lamp.userData.roomLight = true;
@@ -1383,7 +1943,7 @@ function addRoomCeilingLights(rooms, opts = {}) {
       lightY = room.lightY ?? (ceilFallback != null ? ceilFallback - 0.12 : floorY + roomH - 0.08);
       const dist = room.distance ?? 6.2;
       const [e, n] = planToWorld(room.x, room.y);
-      const lamp = new THREE.PointLight(0xfff1de, room.intensity ?? 24, dist, 2);
+      const lamp = new THREE.PointLight(0xfff1de, (room.intensity ?? 24) * ROOM_LIGHT_DIM, dist, 2);
       lamp.position.set(e, lightY, n);
       lamp.castShadow = false;
       lamp.userData.roomLight = true;
@@ -6044,6 +6604,7 @@ function applyCamQuery(cam, scale) {
 
 function timeToken() {
   const minutes = Number(timeInput.value);
+  if (minutes >= 1440) return "24:00";
   const hour = Math.floor(minutes / 60);
   const minute = minutes % 60;
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
@@ -6055,8 +6616,9 @@ function parseTime(raw) {
   if (!match) return null;
   const hour = Number(match[1]);
   const minute = Number(match[2]);
-  if (hour > 23 || minute > 59) return null;
-  const total = Math.min(1320, Math.max(240, Math.round((hour * 60 + minute) / 10) * 10));
+  if (hour > 24 || minute > 59) return null;
+  if (hour === 24 && minute !== 0) return null;
+  const total = Math.min(1440, Math.max(0, Math.round((hour * 60 + minute) / 10) * 10));
   return total;
 }
 
@@ -6209,7 +6771,9 @@ function loadView() {
         showCanopies(saved.canopy);
       }
       if (/^\d{4}-\d{2}-\d{2}$/.test(saved.date)) dateInput.value = saved.date;
-      if (Number.isFinite(saved.minutes)) timeInput.value = String(saved.minutes);
+      if (Number.isFinite(saved.minutes)) {
+        timeInput.value = String(Math.min(1440, Math.max(0, saved.minutes)));
+      }
       if (saved.style && FACADE_CHOICES.some((s) => s.id === saved.style)) styleFromStore = saved.style;
     }
   } catch {
@@ -6883,8 +7447,8 @@ function startTour() {
   tourSpeed = 5;
   activeTour().setSpeed(5);
   lookPtr = null;
-  tourClockMin = Number(timeInput.value) || 540;
-  // Тени есть; shadow-map при ×30 — раз в ~120 мс (не каждый кадр).
+  tourClockMin = minutesFromTimeInput();
+  // Тени есть; shadow-map при ускоренных сутках — раз в ~120 мс (не каждый кадр).
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   tourShadowAge = 0;
@@ -6939,7 +7503,7 @@ function stopTour(restore) {
   }
   // оставить время экскурсии на слайдере (в его диапазоне)
   if (tourClockMin != null) {
-    const clamped = Math.min(1320, Math.max(240, Math.round(tourClockMin / 10) * 10));
+    const clamped = Math.min(1440, Math.max(0, Math.round(tourClockMin / 10) * 10));
     timeInput.value = String(clamped);
   }
   tourClockMin = null;
@@ -7165,6 +7729,7 @@ dateInput.addEventListener("input", () => {
   saveView();
 });
 timeInput.addEventListener("input", () => {
+  if (tourActive) tourClockMin = minutesFromTimeInput();
   applySun(geo);
   saveView();
 });
@@ -7174,6 +7739,7 @@ panel.addEventListener("click", (event) => {
   if (!button.dataset.date && !button.dataset.min) return;
   if (button.dataset.date) dateInput.value = button.dataset.date;
   if (button.dataset.min) timeInput.value = button.dataset.min;
+  if (tourActive) tourClockMin = minutesFromTimeInput();
   applySun(geo);
   saveView();
 });
@@ -7256,9 +7822,11 @@ function frame() {
   const dt = tourStamp ? Math.min(0.05, (now - tourStamp) / 1000) : 0;
   tourStamp = now;
   if (tourActive) {
-    // сутки ×30: полные день→ночь за ~48 мин реального времени
-    if (tourClockMin == null) tourClockMin = Number(timeInput.value) || 540;
+    // сутки ×120: полные день→ночь за ~12 мин реального времени
+    if (tourClockMin == null) tourClockMin = minutesFromTimeInput();
     tourClockMin = (tourClockMin + dt * (TOUR_TIME_SCALE / 60)) % 1440;
+    // слайдер отражает ускоренные сутки (чтобы было видно смену дня/ночи)
+    timeInput.value = String(Math.round(tourClockMin));
     applySun(geo);
     tourShadowAge += dt;
     if (tourShadowAge >= TOUR_SHADOW_PERIOD) {
@@ -7273,6 +7841,19 @@ function frame() {
     if (tourHud && !tourHud.hidden) tourHud.hidden = true;
     if (tourFurniturePlace) tourFurniturePlace.tick(dt);
     if (controls.enabled) controls.update();
+  }
+  // Не выходить за небесный купол (осмотр и экскурсия).
+  {
+    const [cx, cz] = clampInsideSkyDome(camera.position.x, camera.position.z, 6);
+    camera.position.x = cx;
+    camera.position.z = cz;
+    const roofY = skyDomeHeightAt(cx, cz) - 2.5;
+    if (camera.position.y > roofY) camera.position.y = roofY;
+    if (!tourActive) {
+      const [tx, tz] = clampInsideSkyDome(controls.target.x, controls.target.z, 10);
+      controls.target.x = tx;
+      controls.target.z = tz;
+    }
   }
   try {
     renderer.render(scene, camera);

@@ -1,0 +1,15 @@
+{
+  "night": "night-milkyway-4k.jpg",
+  "day": "little-clouds.jpg",
+  "sunset": "sunset-4k.jpg",
+  "sunrise": "sunrise-4k.jpg",
+  "license": "mixed",
+  "credit": "ESO/S. Brunier (night); little-clouds (day)",
+  "source": {
+    "night": "/home/gao/work/home5/sky/01-eso-brunier-milky-way.tif",
+    "day": "/home/gao/work/home5/sky/little-clouds.jpg",
+    "sunset": "https://polyhaven.com/a/qwantani_sunset_puresky",
+    "sunrise": "https://polyhaven.com/a/qwantani_sunrise_puresky"
+  },
+  "note": "Day: little-clouds.jpg stretched on upper hemisphere mesh (no bake). Night: zenith azimuthal equirect bake."
+}
