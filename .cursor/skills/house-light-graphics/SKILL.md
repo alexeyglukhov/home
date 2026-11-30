@@ -25,20 +25,23 @@ node house-light/scripts/optimize-glb-assets.mjs
 
 - Мебель/топочная: `optimize` (meshopt + webp; **`--join false --simplify false --instance false`** — иначе полки сливаются (G03) или unit-меши ±1 ломают посадку (G01)).
 - **Машины — только gentle** (dedup/prune/meshopt, без simplify и webp): иначе ломается `KHR_materials_pbrSpecularGlossiness` (пятна на кузове, пропавший блеск). Исходники машин: `house-plot/models/` или git `b1e4dc3`.
-- В конце optimize **всегда** вызывается `bake-furniture-meta.mjs` → обновляет `furniture/model-meta.json`.
+- В конце optimize **всегда** вызываются `bake-furniture-meta.mjs` → `furniture/model-meta.json` и `pack-furniture-glb.mjs` → `furniture/furn-pack.bin` + `furn-pack.json` (HLFP v1).
 
 3. В GLB должны быть (после bake): `EXT_meshopt_compression`, обычно `EXT_texture_webp`, `KHR_mesh_quantization`.
 4. Рантайм без MeshoptDecoder **не откроет** сжатые модели.
 
-Ожидаемый порядок размера: стул/стол ~0.2–1 MB, машина ~1–3 MB. Каталог целиком ~20 MB после bake (не ~200 MB сырых).
+Ожидаемый порядок размера: стул/стол ~0.2–1 MB, машина ~1–3 MB. Каталог целиком ~20 MB после bake (не ~200 MB сырых). Pack ≈ сумма GLB (~35 MB) — один HTTP вместо N.
 
-**Старт / экскурсия (perf):** тяжёлые варианты D3+/3.1* — `ensureHeavyVariant` (лениво). Коллизии/двери/hit-цели экскурсии — реестры при сборке (`footByGroup`, `tourHitMeshes`, `tourDoorLeaves`), walk-снимок в `localStorage` (`house-light-walk-v1:*`). Не `scene.traverse` на вход в тур. Тени в экскурсии **вкл.**; `shadowMap.needsUpdate` раз в ~120 мс при ×30. Мебель: Cache Storage GLB (`house-furn-glb-v1`) + `warmModelFiles` concurrency 4 + yield каждые 4 spawn.
+**HLFP pack (быстрый кэш):** контейнер сырых meshopt-GLB из `catalog.json`. Рантайм: `ensureFurnPack()` → один fetch `furn-pack.bin` → Cache Storage (`house-furn-glb-v1` по `fileUrl`) + `packBufMap`; `warmEntireCatalog` парсит все модели. `FURN_GLB_V` в `furniture-tour-place.js` и `GLB_V` в `pack-furniture-glb.mjs` держать синхронно. Поштучные `.glb` — источник правды; pack — доставка. Без pack — fallback на per-file fetch.
+
+**Старт / экскурсия (perf):** тяжёлые варианты D3+/3.1* — `ensureHeavyVariant` (лениво). Коллизии/двери/hit-цели экскурсии — реестры при сборке (`footByGroup`, `tourHitMeshes`, `tourDoorLeaves`), walk-снимок в `localStorage` (`house-light-walk-v1:*`). Не `scene.traverse` на вход в тур. Тени в экскурсии **вкл.**; `shadowMap.needsUpdate` раз в ~120 мс при ×30. Мебель: HLFP pack + Cache Storage + `warmModelFiles` concurrency 4 + yield каждые 4 spawn.
 
 ## Куда класть файлы
 
 | Тип | Путь | Регистрация |
 | --- | --- | --- |
-| Мебель | `house-light/furniture/models/{ID}.glb` | запись в `furniture/catalog.json` + **пересчёт `model-meta.json`** |
+| Мебель | `house-light/furniture/models/{ID}.glb` | запись в `furniture/catalog.json` + **пересчёт `model-meta.json`** + **pack** |
+| HLFP pack | `furniture/furn-pack.bin` + `furn-pack.json` | `scripts/pack-furniture-glb.mjs` (после optimize/bake) |
 | Метагабариты / lastPose | `house-light/furniture/model-meta.json` | `scripts/bake-furniture-meta.mjs`; API `/api/furniture-meta` |
 | Машина | `house-light/models/{name}.glb` | `addParkedModel({ url: "./models/…" })` в варианте / `app.js`; добавить путь в `CARS` в `scripts/optimize-glb-assets.mjs` |
 | Топочная (детали) | `house-light/topochnaya/models/*.glb` | `topochnaya-v3.js` + bake в `optimize-glb-assets.mjs` |

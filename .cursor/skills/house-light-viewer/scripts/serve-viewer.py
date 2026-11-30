@@ -32,6 +32,36 @@ LIKES_PATH = ROOT / "data" / "style-likes.json"
 FURNITURE_DIR = ROOT / "data" / "furniture"
 FURNITURE_META_PATH = ROOT / "furniture" / "model-meta.json"
 THUMBS_DIR = ROOT / "style-thumbs"
+TV_EXTS = {".gif", ".mp4", ".webm", ".mov", ".m4v"}
+
+
+def resolve_tv_dir() -> Path | None:
+    for cand in (ROOT / "tv", ROOT.parent / "tv"):
+        try:
+            if cand.is_dir():
+                return cand.resolve()
+        except OSError:
+            continue
+    return None
+
+
+def list_tv_files() -> list[str]:
+    tv_dir = resolve_tv_dir()
+    if tv_dir is None:
+        return []
+    out = []
+    try:
+        for p in sorted(tv_dir.iterdir()):
+            if not p.is_file():
+                continue
+            if p.suffix.lower() not in TV_EXTS:
+                continue
+            if p.name.startswith("."):
+                continue
+            out.append(p.name)
+    except OSError:
+        return []
+    return out
 SECRET = hashlib.sha256(f"house-author:{PASSWORD}".encode("utf-8")).digest()
 SAFE_THUMB = __import__("re").compile(r"^[A-Za-z0-9._-]{1,64}$")
 SAFE_VARIANT = __import__("re").compile(r"^[A-Za-z0-9._-]{1,32}$")
@@ -398,6 +428,9 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": "bad_variant"})
                 return
             self.send_json(HTTPStatus.OK, read_furniture(variant))
+            return
+        if path == "/api/tv":
+            self.send_json(HTTPStatus.OK, {"files": list_tv_files()})
             return
         if path.startswith("/api/"):
             self.send_error(HTTPStatus.NOT_FOUND)

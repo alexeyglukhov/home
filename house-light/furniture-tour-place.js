@@ -6,7 +6,7 @@ import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=2";
 import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=6";
 import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=2";
-import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=2";
+import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -39,8 +39,8 @@ const STEP = 1.35; // м/с
 const LIFT_STEP = 0.9; // м/с вдоль стены
 const WALL_MAX_H = 2.55;
 
-/** bump при strip/optimize GLB — иначе браузер держит старый хелпер ±1 м (W08). */
-const FURN_GLB_V = 5;
+/** bump при strip/optimize/pack GLB — иначе браузер держит старый хелпер ±1 м (W08). */
+const FURN_GLB_V = 6;
 
 function fileUrl(file) {
   const u = new URL("./furniture/" + file, import.meta.url);
@@ -49,8 +49,114 @@ function fileUrl(file) {
 }
 
 const GLB_CACHE = "house-furn-glb-v1";
+const PACK_CACHE = "house-furn-pack-v1";
+/** path → ArrayBuffer из HLFP-пакета (без сети). */
+const packBufMap = new Map();
+let packEnsure = null;
 
-/** GLB из Cache Storage (промежуточный бинарник) → parse; иначе fetch и положить в кэш. */
+function parseGlbBuffer(buf) {
+  const basePath = new URL("./furniture/", import.meta.url).href;
+  return new Promise((resolve, reject) => {
+    loader.parse(buf, basePath, (gltf) => resolve(gltf.scene), reject);
+  });
+}
+
+/**
+ * Разобрать HLFP v1 → packBufMap сразу.
+ * Per-file Cache Storage — в фоне (не ждать 114 put на refresh).
+ */
+function hydrateFurnPack(buf, { mirrorToCache = true } = {}) {
+  const u8 = new Uint8Array(buf);
+  if (u8.byteLength < 12) throw new Error("furn-pack too small");
+  const magic = String.fromCharCode(u8[0], u8[1], u8[2], u8[3]);
+  if (magic !== "HLFP") throw new Error(`furn-pack magic ${magic}`);
+  const view = new DataView(buf);
+  const ver = view.getUint32(4, true);
+  if (ver !== 1) throw new Error(`furn-pack ver ${ver}`);
+  const count = view.getUint32(8, true);
+  let o = 12;
+  const index = [];
+  for (let i = 0; i < count; i++) {
+    const pathLen = view.getUint16(o, true); o += 2;
+    const pathBytes = u8.subarray(o, o + pathLen); o += pathLen;
+    const file = new TextDecoder().decode(pathBytes);
+    const size = view.getUint32(o, true); o += 4;
+    index.push({ file, size });
+  }
+  for (const { file, size } of index) {
+    const slice = buf.slice(o, o + size);
+    o += size;
+    packBufMap.set(file, slice);
+  }
+  if (mirrorToCache && typeof caches !== "undefined") {
+    // не блокируем parse/spawn
+    (async () => {
+      try {
+        const store = await caches.open(GLB_CACHE);
+        for (const { file } of index) {
+          const slice = packBufMap.get(file);
+          if (!slice) continue;
+          const url = fileUrl(file);
+          const hit = await store.match(url);
+          if (hit) continue;
+          await store.put(
+            url,
+            new Response(slice, { headers: { "Content-Type": "model/gltf-binary" } }),
+          );
+        }
+      } catch (err) {
+        console.warn("furn pack mirror", err);
+      }
+    })();
+  }
+  return count;
+}
+
+/**
+ * Один fetch furn-pack.bin → Cache Storage + packBufMap.
+ * Без пакета — false, дальше per-file fetch.
+ */
+function ensureFurnPack() {
+  if (packEnsure) return packEnsure;
+  packEnsure = (async () => {
+    try {
+      const manUrl = new URL("./furniture/furn-pack.json", import.meta.url);
+      manUrl.searchParams.set("v", String(FURN_GLB_V));
+      const manRes = await fetch(manUrl.href);
+      if (!manRes.ok) return false;
+      const man = await manRes.json();
+      const packUrl = new URL("./furniture/furn-pack.bin", import.meta.url);
+      packUrl.searchParams.set("v", String(man.sha256 || man.glbV || FURN_GLB_V));
+      let buf = null;
+      if (typeof caches !== "undefined") {
+        const pstore = await caches.open(PACK_CACHE);
+        let cres = await pstore.match(packUrl.href);
+        if (!cres) {
+          const res = await fetch(packUrl.href);
+          if (!res.ok) return false;
+          await pstore.put(packUrl.href, res.clone());
+          buf = await res.arrayBuffer();
+        } else {
+          buf = await cres.arrayBuffer();
+        }
+      } else {
+        const res = await fetch(packUrl.href);
+        if (!res.ok) return false;
+        buf = await res.arrayBuffer();
+      }
+      const fromPackCache = typeof caches !== "undefined";
+      const n = hydrateFurnPack(buf, { mirrorToCache: true });
+      console.info(`furn-pack: ${n} models ready${fromPackCache ? " (pack cache)" : ""}`);
+      return true;
+    } catch (err) {
+      console.warn("furn pack", err);
+      return false;
+    }
+  })();
+  return packEnsure;
+}
+
+/** GLB из packBufMap / Cache Storage → parse; иначе fetch. */
 function loadModel(file, itemId = null) {
   const hit = cache.get(file);
   const after = (s) => {
@@ -67,8 +173,10 @@ function loadModel(file, itemId = null) {
   };
   if (hit) return hit.then(after);
   const url = fileUrl(file);
-  const basePath = new URL("./furniture/", import.meta.url).href;
   const job = (async () => {
+    await ensureFurnPack();
+    const packed = packBufMap.get(file);
+    if (packed) return parseGlbBuffer(packed);
     let buf = null;
     try {
       if (typeof caches !== "undefined") {
@@ -84,11 +192,7 @@ function loadModel(file, itemId = null) {
     } catch (err) {
       console.warn("furn cache", file, err);
     }
-    if (buf) {
-      return new Promise((resolve, reject) => {
-        loader.parse(buf, basePath, (gltf) => resolve(gltf.scene), reject);
-      });
-    }
+    if (buf) return parseGlbBuffer(buf);
     return new Promise((resolve, reject) => {
       loader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
     });
@@ -97,11 +201,12 @@ function loadModel(file, itemId = null) {
   return job.then(after);
 }
 
-/** Параллельно прогреть уникальные GLB (лимит одновременных — не глушить главный поток). */
+/** Параллельно прогреть уникальные GLB (после pack — выше параллелизм parse). */
 async function warmModelFiles(files) {
+  await ensureFurnPack();
   const unique = [...new Set(files.filter(Boolean))];
   if (!unique.length) return;
-  const CONCURRENCY = 4;
+  const CONCURRENCY = 10;
   let cursor = 0;
   async function worker() {
     while (cursor < unique.length) {
@@ -216,6 +321,8 @@ export function createTourFurniturePlace(opts) {
     isTourActive = () => false,
     camera, scene, bucket, domElement = null, hitTargets,
     getWallObstacles = () => [],
+    waitInteriorExtras = async () => {},
+    revealInteriorExtras = () => {},
     setStatus = () => {},
     setHint = () => {},
     onModeChange = () => {},
@@ -4352,28 +4459,59 @@ export function createTourFurniturePlace(opts) {
       if (!item.file) continue;
       spawnJobs.push({ data, item });
     }
-    await warmModelFiles(spawnJobs.map((j) => j.item.file));
-    if (seq !== loadSeq) return;
-    const yieldFrame = () => new Promise((r) => requestAnimationFrame(r));
-    for (let i = 0; i < spawnJobs.length; i++) {
-      if (seq !== loadSeq) return;
-      const { data, item } = spawnJobs[i];
-      try {
-        await spawnRecord(data, item);
-        rememberPoseForId(data.id, data);
-      } catch (err) {
-        console.warn("furn load", data.id, err);
-      }
-      // отдать кадр каждые 4 предмета — первая отрисовка раньше
-      if ((i + 1) % 4 === 0) await yieldFrame();
+    // Мебель + топочная (и прочий interior extra) — одним кадром.
+    placed.visible = false;
+    const warmFurn = warmModelFiles(spawnJobs.map((j) => j.item.file));
+    const warmExtra = Promise.resolve().then(() => waitInteriorExtras());
+    await Promise.all([warmFurn, warmExtra]);
+    if (seq !== loadSeq) {
+      placed.visible = true;
+      revealInteriorExtras();
+      return;
     }
+    const built = await Promise.all(
+      spawnJobs.map(async ({ data, item }) => {
+        try {
+          const model = await loadModel(item.file, item.id || data.id);
+          return { data, item, model };
+        } catch (err) {
+          console.warn("furn load", data.id, err);
+          return null;
+        }
+      }),
+    );
+    if (seq !== loadSeq) {
+      placed.visible = true;
+      revealInteriorExtras();
+      return;
+    }
+    for (const row of built) {
+      if (!row) continue;
+      const holder = makeHolder(row.data, row.model);
+      placed.add(holder);
+      records.push({ uuid: holder.uuid, data: row.data, holder, itemId: row.item.id });
+      rememberPoseForId(row.data.id, row.data);
+    }
+    placed.visible = true;
+    revealInteriorExtras();
     if (seq !== loadSeq) return;
     // зазоры 1 см применяются в makeHolder каждый load; сохранить только если убрали дубли
     if (items.length < rawItems.length) await saveAll();
   }
 
+  /** Весь каталог: pack уже в bufMap; parse в фоне для каталога/вставки. */
+  async function warmEntireCatalog() {
+    const files = [...catalogById.values()].map((it) => it.file).filter(Boolean);
+    await warmModelFiles(files);
+  }
+
   function setCatalog(items) {
     catalogById = new Map(items.map((it) => [it.id, it]));
+    // сразу байты пакета; полный parse — позже, чтобы не тормозить расстановку варианта
+    ensureFurnPack().catch((err) => console.warn("furn pack", err));
+    setTimeout(() => {
+      warmEntireCatalog().catch((err) => console.warn("furn warm catalog", err));
+    }, 2800);
   }
 
   function onKey(code, down, event) {
@@ -4861,8 +4999,12 @@ export function createTourFurniturePlace(opts) {
     await loadVariant();
   }
 
+  // Ранний прогрев пакета (ещё до catalog onReady).
+  ensureFurnPack().catch(() => {});
+
   return {
     setCatalog,
+    warmEntireCatalog,
     beginPlace,
     tick,
     onKey,

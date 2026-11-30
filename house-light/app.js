@@ -21,8 +21,8 @@ import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_B
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=122";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=36";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=42";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=146";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=48";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=155";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=100";
 import { prepareCarModel } from "./car-prepare.js?v=6";
 
@@ -1391,7 +1391,18 @@ function addRoomCeilingLights(rooms, opts = {}) {
       group.add(lamp);
     }
   }
+  // По умолчанию выкл.; syncRoomCeilingLights включает в экскурсии.
+  group.visible = false;
   if (group.children.length) bucket.add(group);
+}
+
+/** Потолочные PointLight комнат — on только при tourActive. */
+function syncRoomCeilingLights() {
+  if (!bucket) return;
+  const on = !!tourActive;
+  bucket.traverse((obj) => {
+    if (obj.name === "room-ceiling-lights") obj.visible = on;
+  });
 }
 
 /** Сетка слабых точек по прямоугольникам пола (если нет списка комнат). */
@@ -5556,8 +5567,15 @@ function addVariant31dScene() {
     const yawPlanX = Math.atan2(-dirX.z, dirX.x); // Three.js: +X → (cos θ, −sin θ)
     embedded.group.position.set(e, FLOOR_Y, n);
     embedded.group.rotation.y = yawPlanX + Math.PI;
+    // Скрыть до совместного reveal с мебелью (иначе топочная «всплывает» раньше).
+    embedded.group.visible = false;
     variant31dGroup.add(embedded.group);
-    embedded.ready?.catch?.((err) => console.warn("topo embed", err));
+    pendingTopoEmbed = {
+      group: embedded.group,
+      ready: Promise.resolve(embedded.ready).catch((err) => {
+        console.warn("topo embed", err);
+      }),
+    };
   }
 }
 
@@ -5587,6 +5605,18 @@ function addVariant31cScene() {
   });
 }
 
+/** Embed топочной 3.1d: ждём ready и показываем вместе с мебелью. */
+let pendingTopoEmbed = null;
+
+async function waitInteriorExtras() {
+  if (!pendingTopoEmbed?.ready) return;
+  await pendingTopoEmbed.ready;
+}
+
+function revealInteriorExtras() {
+  if (pendingTopoEmbed?.group) pendingTopoEmbed.group.visible = true;
+}
+
 const heavyBuilt = Object.create(null);
 function ensureHeavyVariant(id) {
   if (!id || heavyBuilt[id]) return;
@@ -5605,6 +5635,7 @@ function ensureHeavyVariant(id) {
   }
   tourHitTargetsLive = null;
   walkCacheByVariant.clear();
+  syncRoomCeilingLights();
   // Новые меши без отделки — докрасить текущим стилем.
   if (typeof applyFacadeStyle === "function" && facadeSelect) {
     applyFacadeStyle(scene, facadeSelect.value);
@@ -6643,6 +6674,8 @@ tourFurniturePlace = createTourFurniturePlace({
   bucket: tourFurnitureBucket,
   domElement: renderer.domElement,
   hitTargets: tourFurnitureHitTargets,
+  waitInteriorExtras,
+  revealInteriorExtras,
   // стены для упора мебели — и при снятой крыше (не зависеть от visible сечений)
   getWallObstacles: () => collectFurnitureWallPolys(),
   setStatus: (msg) => {
@@ -6876,6 +6909,7 @@ function startTour() {
   lookPtr = null;
   tourLookIgnoreUntil = performance.now() + 180; // отсечь рывок pointerlock
   if (renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
+  syncRoomCeilingLights();
   syncTourButton();
   syncTourHud(0.016);
   if (tourFurniturePlace) tourFurniturePlace.onTourStart();
@@ -6885,6 +6919,7 @@ function stopTour(restore) {
   if (!tourActive && !activeTour().active) return;
   activeTour().stop();
   tourActive = false;
+  syncRoomCeilingLights();
   document.body.classList.remove("tour-active");
   if (camera.userData._orbitNear != null) {
     camera.near = camera.userData._orbitNear;

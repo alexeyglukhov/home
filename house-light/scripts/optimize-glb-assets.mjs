@@ -251,6 +251,17 @@ function main() {
     console.log("[dry-run] skip bake-furniture-meta.mjs");
   }
 
+  console.log("=== furniture HLFP pack (быстрый кэш) ===");
+  if (!dryRun) {
+    const pack = spawnSync(process.execPath, [path.join(__dirname, "pack-furniture-glb.mjs")], {
+      stdio: "inherit",
+      shell: false,
+    });
+    if (pack.status !== 0) fail += 1;
+  } else {
+    console.log("[dry-run] skip pack-furniture-glb.mjs");
+  }
+
   if (fail) process.exitCode = 1;
 }
 

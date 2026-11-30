@@ -1,14 +1,26 @@
 /**
- * Мультяшный «кот и мышь» на экране ТВ (E01–E03).
- * Оригинальные персонажи, не чужой бренд. Общая CanvasTexture на все ТВ.
+ * Экран ТВ (E01–E03): ролики из ./tv/ (GIF/видео).
+ * Cover-crop 16:9; алфавитный круг; GIF через ImageDecoder.
+ * Повтор: только если длина < 4 с — дважды.
  */
 import * as THREE from "three";
 
 const W = 640;
 const H = 360;
-const FRAME = 6; // тонкая внутренняя рамка экрана, px
+const FRAME = 6;
+const INNER_W = W - FRAME * 2;
+const INNER_H = H - FRAME * 2;
+/** Без ImageDecoder длительность GIF неизвестна — запасной слот. */
+const GIF_STATIC_FALLBACK_SEC = 12;
 
 const TV_IDS = new Set(["E01", "E02", "E03"]);
+const MEDIA_RE = /\.(gif|mp4|webm|mov|m4v)$/i;
+
+/** <4с → 2 прохода, иначе 1. */
+function playPassesForDuration(sec) {
+  if (!Number.isFinite(sec) || sec <= 0) return 1;
+  return sec < 4 ? 2 : 1;
+}
 
 export function isTvCatalogId(id) {
   return TV_IDS.has(String(id || ""));
@@ -17,17 +29,26 @@ export function isTvCatalogId(id) {
 let canvas = null;
 let ctx = null;
 let texture = null;
-let tSec = 0;
 let started = false;
+let playlist = [];
+let playlistReady = null;
+let playlistIndex = -1;
+let mediaKind = ""; // gif | video | gif-static
+let mediaEl = null;
+let gifPlayer = null;
+let mediaStartedAt = 0;
+let fallbackT = 0;
+let clipGen = 0;
+/** name → ArrayBuffer | Promise<ArrayBuffer> */
+const bufCache = new Map();
 
-function ensure() {
+function ensureTexture() {
   if (texture) return texture;
   canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
   ctx = canvas.getContext("2d", { alpha: false });
   texture = new THREE.CanvasTexture(canvas);
-  // Screen из GLB: UV как у glTF (flipY=false). Иначе canvas вверх ногами.
   texture.flipY = false;
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
@@ -36,334 +57,20 @@ function ensure() {
   texture.magFilter = THREE.LinearFilter;
   texture.wrapS = THREE.ClampToEdgeWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
-  drawFrame(0);
+  paintLetterbox();
   texture.needsUpdate = true;
   return texture;
 }
 
-function roundRect(x, y, w, h, r) {
-  const rr = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
-  ctx.moveTo(x + rr, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rr);
-  ctx.arcTo(x + w, y + h, x, y + h, rr);
-  ctx.arcTo(x, y + h, x, y, rr);
-  ctx.arcTo(x, y, x + w, y, rr);
-  ctx.closePath();
+function paintLetterbox() {
+  ctx.fillStyle = "#050505";
+  ctx.fillRect(0, 0, W, H);
 }
 
-function drawBg(phase) {
-  const g = ctx.createLinearGradient(0, FRAME, 0, H - FRAME);
-  // комнатка / коридор — тёплый фон
-  const flash = phase > 0.72 && phase < 0.78 ? 1 : 0;
-  g.addColorStop(0, flash ? "#fff6d0" : "#9fd6ff");
-  g.addColorStop(0.55, flash ? "#ffe08a" : "#c8eef0");
-  g.addColorStop(1, "#8bc27a");
-  ctx.fillStyle = g;
-  ctx.fillRect(FRAME, FRAME, W - FRAME * 2, H - FRAME * 2);
-
-  // плинтус / пол
-  ctx.fillStyle = "#c4a574";
-  ctx.fillRect(FRAME, H * 0.72, W - FRAME * 2, H * 0.28 - FRAME);
-  ctx.fillStyle = "#a88855";
-  ctx.fillRect(FRAME, H * 0.72, W - FRAME * 2, 6);
-
-  // дверь / стена
-  ctx.fillStyle = "#f2e6d4";
-  ctx.fillRect(FRAME, FRAME, W - FRAME * 2, H * 0.72 - FRAME);
-  ctx.strokeStyle = "#d8c4a8";
-  ctx.lineWidth = 3;
-  for (let x = 80; x < W - FRAME; x += 90) {
-    ctx.beginPath();
-    ctx.moveTo(x, FRAME);
-    ctx.lineTo(x, H * 0.72);
-    ctx.stroke();
-  }
-}
-
-function drawCheese(x, y, s = 1) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(s, s);
-  ctx.fillStyle = "#f5d547";
-  ctx.beginPath();
-  ctx.moveTo(-18, 10);
-  ctx.lineTo(18, 10);
-  ctx.lineTo(8, -14);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = "#c49a20";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.fillStyle = "#e0b030";
-  for (const [cx, cy, r] of [[-4, 2, 3], [6, 0, 2.5], [0, -6, 2]]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawMouse(x, y, face = 1, run = 0) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(face, 1);
-  const leg = Math.sin(run * 14) * 6;
-  // хвост
-  ctx.strokeStyle = "#8a5a3a";
-  ctx.lineWidth = 3;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(-16, 4);
-  ctx.quadraticCurveTo(-34, -10 + Math.sin(run * 10) * 4, -46, 2);
-  ctx.stroke();
-  // тело
-  ctx.fillStyle = "#b87848";
-  roundRect(-14, -10, 28, 20, 9);
-  ctx.fill();
-  // голова
-  ctx.beginPath();
-  ctx.ellipse(12, -6, 11, 10, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // уши
-  ctx.fillStyle = "#d4a070";
-  ctx.beginPath();
-  ctx.ellipse(8, -18, 6, 7, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.ellipse(16, -17, 5.5, 6.5, 0.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#f0c0a0";
-  ctx.beginPath();
-  ctx.ellipse(8, -18, 3, 3.5, -0.3, 0, Math.PI * 2);
-  ctx.fill();
-  // глаз / нос
-  ctx.fillStyle = "#1a120c";
-  ctx.beginPath();
-  ctx.arc(16, -7, 2.2, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#fff";
-  ctx.beginPath();
-  ctx.arc(16.6, -7.5, 0.7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#2a1810";
-  ctx.beginPath();
-  ctx.ellipse(21, -4, 2.2, 1.6, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // лапы
-  ctx.fillStyle = "#a06838";
-  ctx.fillRect(-8, 8, 6, 8 + leg);
-  ctx.fillRect(2, 8, 6, 8 - leg);
-  ctx.restore();
-}
-
-function drawCat(x, y, face = 1, run = 0, mad = false) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.scale(face, 1);
-  const leg = Math.sin(run * 12) * 8;
-  // хвост
-  ctx.strokeStyle = "#6a6e74";
-  ctx.lineWidth = 5;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(-28, 0);
-  ctx.quadraticCurveTo(-48, -18 + Math.sin(run * 8) * 6, -58, 6);
-  ctx.stroke();
-  // тело
-  ctx.fillStyle = "#8a9098";
-  roundRect(-28, -18, 50, 34, 14);
-  ctx.fill();
-  // полоски
-  ctx.strokeStyle = "#6e747c";
-  ctx.lineWidth = 3;
-  for (const ox of [-10, 0, 10]) {
-    ctx.beginPath();
-    ctx.moveTo(ox, -14);
-    ctx.lineTo(ox - 4, 12);
-    ctx.stroke();
-  }
-  // голова
-  ctx.fillStyle = "#949aa2";
-  ctx.beginPath();
-  ctx.ellipse(22, -22, 18, 16, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // уши
-  ctx.fillStyle = "#7a8088";
-  ctx.beginPath();
-  ctx.moveTo(8, -34);
-  ctx.lineTo(14, -52);
-  ctx.lineTo(22, -34);
-  ctx.closePath();
-  ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(24, -34);
-  ctx.lineTo(32, -52);
-  ctx.lineTo(38, -32);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "#e8a090";
-  ctx.beginPath();
-  ctx.moveTo(12, -36);
-  ctx.lineTo(15, -46);
-  ctx.lineTo(20, -36);
-  ctx.fill();
-  // глаза
-  if (mad) {
-    ctx.strokeStyle = "#1a1010";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(18, -26);
-    ctx.lineTo(26, -20);
-    ctx.moveTo(18, -20);
-    ctx.lineTo(26, -26);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(28, -26);
-    ctx.lineTo(36, -20);
-    ctx.moveTo(28, -20);
-    ctx.lineTo(36, -26);
-    ctx.stroke();
-  } else {
-    ctx.fillStyle = "#f5e070";
-    ctx.beginPath();
-    ctx.ellipse(22, -24, 5, 6, 0, 0, Math.PI * 2);
-    ctx.ellipse(32, -24, 5, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#1a1010";
-    ctx.beginPath();
-    ctx.ellipse(23, -24, 1.6, 4, 0, 0, Math.PI * 2);
-    ctx.ellipse(33, -24, 1.6, 4, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // нос / пасть
-  ctx.fillStyle = "#e09090";
-  ctx.beginPath();
-  ctx.moveTo(28, -16);
-  ctx.lineTo(32, -16);
-  ctx.lineTo(30, -13);
-  ctx.fill();
-  ctx.strokeStyle = "#3a3030";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.arc(30, -10, 5, 0.15 * Math.PI, 0.85 * Math.PI);
-  ctx.stroke();
-  // лапы
-  ctx.fillStyle = "#7a8088";
-  ctx.fillRect(-18, 14, 10, 12 + leg);
-  ctx.fillRect(2, 14, 10, 12 - leg);
-  ctx.restore();
-}
-
-function drawMallet(x, y, ang) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang);
-  ctx.fillStyle = "#8b5a2b";
-  ctx.fillRect(-4, 0, 8, 42);
-  ctx.fillStyle = "#c0392b";
-  roundRect(-18, -18, 36, 22, 4);
-  ctx.fill();
-  ctx.restore();
-}
-
-function drawBucket(x, y, spill = false) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.fillStyle = "#3a7bd5";
-  roundRect(-16, -8, 32, 28, 4);
-  ctx.fill();
-  ctx.fillStyle = "#2a5a9a";
-  ctx.fillRect(-18, -12, 36, 8);
-  if (spill) {
-    ctx.fillStyle = "#4a90e8";
-    ctx.beginPath();
-    ctx.ellipse(0, 28, 28, 10, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawTitle(alpha) {
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.fillStyle = "rgba(0,0,0,0.35)";
-  ctx.fillRect(FRAME, H * 0.38, W - FRAME * 2, 56);
-  ctx.fillStyle = "#fff8e0";
-  ctx.font = "bold 34px Georgia, serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("Кот и Мышь", W / 2, H * 0.38 + 28);
-  ctx.restore();
-}
-
-function drawFrame(t) {
-  const cycle = 8.5;
-  const phase = (t % cycle) / cycle;
-
-  drawBg(phase);
-
-  // сцена по фазам
-  if (phase < 0.18) {
-    // мышь ест сыр
-    const p = phase / 0.18;
-    drawCheese(W * 0.55, H * 0.62, 1.2);
-    drawMouse(W * 0.42 + p * 40, H * 0.64, 1, p * 3);
-    drawTitle(Math.max(0, 1 - p * 2));
-  } else if (phase < 0.38) {
-    // кот подкрадывается
-    const p = (phase - 0.18) / 0.2;
-    drawCheese(W * 0.62, H * 0.62, 1.1);
-    drawMouse(W * 0.55, H * 0.64, 1, 0.2);
-    drawCat(W * 0.12 + p * 180, H * 0.58, 1, p * 2, false);
-  } else if (phase < 0.55) {
-    // погоня вправо
-    const p = (phase - 0.38) / 0.17;
-    const mx = W * 0.2 + p * 420;
-    const cx = mx - 90;
-    drawMouse(mx, H * 0.64, 1, p * 8);
-    drawCat(cx, H * 0.58, 1, p * 8, true);
-  } else if (phase < 0.68) {
-    // кувалда / кот под потолком
-    const p = (phase - 0.55) / 0.13;
-    drawMouse(W * 0.72, H * 0.64, -1, 0);
-    drawCat(W * 0.48, H * 0.55, 1, 0, true);
-    drawMallet(W * 0.48, H * 0.22 + p * 120, -0.4 + p * 0.9);
-  } else if (phase < 0.82) {
-    // ведро краски
-    const p = (phase - 0.68) / 0.14;
-    const tip = p > 0.45;
-    drawMouse(W * 0.28, H * 0.64, 1, tip ? 4 : 0);
-    drawCat(W * 0.55, H * 0.58, -1, 0, tip);
-    drawBucket(W * 0.55, H * 0.18 + Math.min(p, 0.5) * 160, tip);
-    if (tip) {
-      ctx.fillStyle = "rgba(58,123,213,0.55)";
-      ctx.beginPath();
-      ctx.ellipse(W * 0.55, H * 0.7, 70, 18, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else {
-    // финал: мышь машет, кот в синяках уходит
-    const p = (phase - 0.82) / 0.18;
-    drawMouse(W * 0.35, H * 0.64, 1, 1);
-    drawCheese(W * 0.42, H * 0.5, 0.9);
-    drawCat(W * 0.75 + p * 80, H * 0.6, -1, p * 2, true);
-    // звёздочки над котом
-    ctx.fillStyle = "#ffd24a";
-    for (let i = 0; i < 3; i++) {
-      const a = t * 6 + i * 2.1;
-      const sx = W * 0.75 + p * 80 + Math.cos(a) * 22;
-      const sy = H * 0.42 + Math.sin(a * 1.3) * 10;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 3, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // тонкая рамка экрана (поверх картинки)
+function drawFrameBorder() {
   ctx.strokeStyle = "#0a0a0a";
   ctx.lineWidth = FRAME * 2;
-  ctx.strokeRect(FRAME, FRAME, W - FRAME * 2, H - FRAME * 2);
+  ctx.strokeRect(FRAME, FRAME, INNER_W, INNER_H);
   ctx.fillStyle = "#050505";
   ctx.fillRect(0, 0, W, FRAME);
   ctx.fillRect(0, H - FRAME, W, FRAME);
@@ -371,12 +78,355 @@ function drawFrame(t) {
   ctx.fillRect(W - FRAME, 0, FRAME, H);
 }
 
+/** Обрезка по центру (cover), без растягивания пропорций. */
+function drawCover(src, iw, ih) {
+  if (!src || !iw || !ih) return false;
+  const scale = Math.max(INNER_W / iw, INNER_H / ih);
+  const sw = INNER_W / scale;
+  const sh = INNER_H / scale;
+  const sx = (iw - sw) * 0.5;
+  const sy = (ih - sh) * 0.5;
+  paintLetterbox();
+  ctx.drawImage(src, sx, sy, sw, sh, FRAME, FRAME, INNER_W, INNER_H);
+  drawFrameBorder();
+  return true;
+}
+
+function drawFallback(t) {
+  paintLetterbox();
+  const g = ctx.createLinearGradient(0, FRAME, 0, H - FRAME);
+  g.addColorStop(0, "#1a2230");
+  g.addColorStop(1, "#0d1218");
+  ctx.fillStyle = g;
+  ctx.fillRect(FRAME, FRAME, INNER_W, INNER_H);
+  ctx.fillStyle = "#c8d4e0";
+  ctx.font = "600 28px system-ui,sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("TV", W * 0.5, H * 0.48);
+  ctx.fillStyle = "#6a7a8a";
+  ctx.font = "14px system-ui,sans-serif";
+  ctx.fillText("нет роликов в /tv", W * 0.5, H * 0.58 + Math.sin(t * 2) * 2);
+  drawFrameBorder();
+}
+
+async function loadPlaylist() {
+  if (playlistReady) return playlistReady;
+  playlistReady = (async () => {
+    const files = [];
+    try {
+      const res = await fetch("/api/tv");
+      if (res.ok) {
+        const data = await res.json();
+        for (const f of data.files || []) {
+          if (MEDIA_RE.test(f)) files.push(f);
+        }
+      }
+    } catch {
+      /* ignore */
+    }
+    if (!files.length) {
+      try {
+        const res = await fetch(new URL("./tv/manifest.json", import.meta.url).href);
+        if (res.ok) {
+          const data = await res.json();
+          for (const f of data.files || []) {
+            if (MEDIA_RE.test(f)) files.push(f);
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+    files.sort((a, b) => a.localeCompare(b, "en", { sensitivity: "base" }));
+    playlist = files;
+    playlistIndex = -1;
+    return files;
+  })();
+  return playlistReady;
+}
+
+function mediaUrl(name) {
+  return new URL(`./tv/${encodeURIComponent(name)}`, import.meta.url).href;
+}
+
+function pickNext() {
+  if (!playlist.length) return null;
+  playlistIndex = (playlistIndex + 1) % playlist.length;
+  return playlist[playlistIndex];
+}
+
+function peekNextName() {
+  if (!playlist.length) return null;
+  return playlist[(playlistIndex + 1) % playlist.length];
+}
+
+function fetchBuf(name) {
+  const hit = bufCache.get(name);
+  if (hit) return Promise.resolve(hit).then((b) => b);
+  const job = fetch(mediaUrl(name))
+    .then((res) => {
+      if (!res.ok) throw new Error(`tv ${res.status}`);
+      return res.arrayBuffer();
+    })
+    .then((buf) => {
+      bufCache.set(name, buf);
+      return buf;
+    })
+    .catch((err) => {
+      bufCache.delete(name);
+      throw err;
+    });
+  bufCache.set(name, job);
+  return job;
+}
+
+function prefetchUpcoming() {
+  const name = peekNextName();
+  if (!name || !/\.gif$/i.test(name)) return;
+  fetchBuf(name).catch(() => {});
+}
+
+function closeFrame(frame) {
+  try {
+    frame?.close?.();
+  } catch {
+    /* ignore */
+  }
+}
+
+function disposeMedia() {
+  clipGen += 1;
+  // Канвас не чистим — последний кадр до готовности следующего.
+  if (gifPlayer) {
+    closeFrame(gifPlayer.frame);
+    try {
+      gifPlayer.decoder?.close?.();
+    } catch {
+      /* ignore */
+    }
+    gifPlayer = null;
+  }
+  if (mediaEl) {
+    try {
+      if (mediaEl.tagName === "VIDEO") {
+        mediaEl.pause();
+        mediaEl.removeAttribute("src");
+        mediaEl.load();
+      } else {
+        mediaEl.src = "";
+      }
+    } catch {
+      /* ignore */
+    }
+    mediaEl = null;
+  }
+  mediaKind = "";
+}
+
+async function advanceGif(player, gen) {
+  if (!player || gen !== clipGen) return;
+  const track = player.decoder.tracks.selectedTrack;
+  if (!track) return;
+  const count = Math.max(1, player.frameCount || track.frameCount || 1);
+  const idx = player.frameIndex;
+  if (idx >= count) {
+    // После 1-го прохода решаем, нужен ли повтор (<4 с).
+    if (player.pass === 0) {
+      player.passes = playPassesForDuration(player.elapsedUs / 1_000_000);
+    }
+    player.pass += 1;
+    if (player.pass >= player.passes) {
+      player.busy = false;
+      playNext();
+      return;
+    }
+    player.frameIndex = 0;
+  }
+  const frameIdx = player.frameIndex;
+  try {
+    const result = await player.decoder.decode({
+      frameIndex: frameIdx,
+      completeFramesOnly: true,
+    });
+    if (gen !== clipGen || gifPlayer !== player) {
+      closeFrame(result.image);
+      return;
+    }
+    closeFrame(player.frame);
+    player.frame = result.image;
+    player.w = result.image.displayWidth || result.image.codedWidth;
+    player.h = result.image.displayHeight || result.image.codedHeight;
+    const durUs = result.image.duration || 80_000;
+    if (player.pass === 0) player.elapsedUs += durUs;
+    player.dueAt = performance.now() + Math.max(40, durUs / 1000);
+    player.frameIndex = frameIdx + 1;
+    player.busy = false;
+  } catch (err) {
+    if (gen !== clipGen) return;
+    if (err instanceof RangeError) {
+      player.dueAt = performance.now() + 50;
+      player.busy = false;
+      return;
+    }
+    console.warn("tv gif frame", err);
+    player.busy = false;
+    player.dueAt = performance.now() + 200;
+  }
+}
+
+async function startGif(name, gen) {
+  if (typeof ImageDecoder === "undefined") {
+    console.warn("tv: ImageDecoder недоступен — GIF будет статичным");
+    const img = new Image();
+    img.decoding = "async";
+    img.src = mediaUrl(name);
+    await img.decode().catch(() => {});
+    if (gen !== clipGen) return;
+    mediaEl = img;
+    mediaKind = "gif-static";
+    return;
+  }
+  const buf = await fetchBuf(name);
+  if (gen !== clipGen) return;
+  const decoder = new ImageDecoder({ data: buf.slice(0), type: "image/gif" });
+  await decoder.tracks.ready;
+  try {
+    await decoder.completed;
+  } catch {
+    /* partial ok */
+  }
+  if (gen !== clipGen) {
+    decoder.close();
+    return;
+  }
+  const track = decoder.tracks.selectedTrack;
+  const player = {
+    decoder,
+    frameIndex: 0,
+    frameCount: Math.max(1, track?.frameCount || 1),
+    pass: 0,
+    passes: 1,
+    elapsedUs: 0,
+    dueAt: 0,
+    frame: null,
+    w: 0,
+    h: 0,
+    busy: false,
+  };
+  gifPlayer = player;
+  mediaKind = "gif";
+  prefetchUpcoming();
+  player.busy = true;
+  await advanceGif(player, gen);
+}
+
+async function startClip(name) {
+  if (!name) return;
+  const isVid = /\.(mp4|webm|mov|m4v)$/i.test(name);
+  // GIF: байты заранее (prefetch) — смена без паузы на fetch+замер.
+  if (!isVid) {
+    try {
+      await fetchBuf(name);
+    } catch (err) {
+      console.warn("tv gif prefetch", err);
+    }
+  }
+  disposeMedia();
+  mediaStartedAt = performance.now() / 1000;
+  const gen = clipGen;
+  if (isVid) {
+    const v = document.createElement("video");
+    v.muted = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    v.crossOrigin = "anonymous";
+    v.src = mediaUrl(name);
+    let passes = 1;
+    let pass = 0;
+    const armPasses = () => {
+      passes = playPassesForDuration(v.duration);
+    };
+    if (v.readyState >= 1) armPasses();
+    else v.addEventListener("loadedmetadata", armPasses, { once: true });
+    v.addEventListener("ended", () => {
+      if (gen !== clipGen) return;
+      pass += 1;
+      if (pass >= passes) {
+        playNext();
+        return;
+      }
+      v.currentTime = 0;
+      v.play().catch(() => playNext());
+    });
+    v.play().catch(() => {});
+    mediaEl = v;
+    mediaKind = "video";
+    prefetchUpcoming();
+  } else {
+    startGif(name, gen).catch((err) => {
+      console.warn("tv gif", err);
+      if (gen === clipGen) playNext();
+    });
+  }
+}
+
+async function playNext() {
+  const files = await loadPlaylist();
+  if (!files.length) {
+    disposeMedia();
+    return;
+  }
+  await startClip(pickNext());
+}
+
+function ensure() {
+  ensureTexture();
+  if (!started) {
+    started = true;
+    playNext().catch((err) => console.warn("tv playlist", err));
+  }
+  return texture;
+}
+
 /** Вызвать из игрового цикла (~каждый кадр). */
 export function tickTvCartoon(dt = 0.016) {
   if (!started) return;
-  tSec += Math.min(0.05, Math.max(0, dt));
-  drawFrame(tSec);
-  if (texture) texture.needsUpdate = true;
+  ensureTexture();
+  if (mediaKind === "gif-static" && performance.now() / 1000 - mediaStartedAt >= GIF_STATIC_FALLBACK_SEC) {
+    playNext();
+  }
+
+  if (gifPlayer && mediaKind === "gif") {
+    const now = performance.now();
+    if (!gifPlayer.busy && now >= gifPlayer.dueAt) {
+      gifPlayer.busy = true;
+      advanceGif(gifPlayer, clipGen);
+    }
+  }
+
+  let ok = false;
+  if (mediaKind === "gif" && gifPlayer?.frame) {
+    ok = drawCover(gifPlayer.frame, gifPlayer.w, gifPlayer.h);
+  } else if (mediaKind === "video" && mediaEl) {
+    ok = drawCover(
+      mediaEl,
+      mediaEl.videoWidth || 0,
+      mediaEl.videoHeight || 0,
+    );
+  } else if (mediaKind === "gif-static" && mediaEl) {
+    ok = drawCover(
+      mediaEl,
+      mediaEl.naturalWidth || 0,
+      mediaEl.naturalHeight || 0,
+    );
+  }
+  if (ok) {
+    if (texture) texture.needsUpdate = true;
+  } else if (!playlist.length) {
+    fallbackT += Math.min(0.05, Math.max(0, dt));
+    drawFallback(fallbackT);
+    if (texture) texture.needsUpdate = true;
+  }
 }
 
 function isScreenMesh(obj) {
@@ -388,7 +438,7 @@ function isScreenMesh(obj) {
 }
 
 /**
- * Повесить мульт на Screen-меш ТВ (клон сцены после loadModel).
+ * Повесить картинку на Screen-меш ТВ (клон сцены после loadModel).
  */
 export function prepareTvModel(root, idOrFile = "") {
   if (!root) return;
@@ -396,7 +446,6 @@ export function prepareTvModel(root, idOrFile = "") {
   if (id && !isTvCatalogId(id) && !/E0[123]|flat-screen-tv/i.test(id)) return;
 
   const tex = ensure();
-  started = true;
   root.traverse((obj) => {
     if (!isScreenMesh(obj)) return;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
