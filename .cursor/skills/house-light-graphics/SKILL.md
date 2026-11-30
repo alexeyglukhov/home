@@ -32,6 +32,8 @@ node house-light/scripts/optimize-glb-assets.mjs
 
 Ожидаемый порядок размера: стул/стол ~0.2–1 MB, машина ~1–3 MB. Каталог целиком ~20 MB после bake (не ~200 MB сырых).
 
+**Старт / экскурсия (perf):** тяжёлые варианты D3+/3.1* — `ensureHeavyVariant` (лениво). Коллизии/двери/hit-цели экскурсии — реестры при сборке (`footByGroup`, `tourHitMeshes`, `tourDoorLeaves`), walk-снимок в `localStorage` (`house-light-walk-v1:*`). Не `scene.traverse` на вход в тур. Тени в экскурсии **вкл.**; `shadowMap.needsUpdate` раз в ~120 мс при ×30. Мебель: Cache Storage GLB (`house-furn-glb-v1`) + `warmModelFiles` concurrency 4 + yield каждые 4 spawn.
+
 ## Куда класть файлы
 
 | Тип | Путь | Регистрация |

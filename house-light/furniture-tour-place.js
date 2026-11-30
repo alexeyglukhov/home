@@ -47,6 +47,9 @@ function fileUrl(file) {
   return u.href;
 }
 
+const GLB_CACHE = "house-furn-glb-v1";
+
+/** GLB из Cache Storage (промежуточный бинарник) → parse; иначе fetch и положить в кэш. */
 function loadModel(file, itemId = null) {
   const hit = cache.get(file);
   const after = (s) => {
@@ -59,25 +62,55 @@ function loadModel(file, itemId = null) {
     return clone;
   };
   if (hit) return hit.then(after);
-  const job = new Promise((resolve, reject) => {
-    loader.load(fileUrl(file), (gltf) => resolve(gltf.scene), undefined, reject);
-  });
+  const url = fileUrl(file);
+  const basePath = new URL("./furniture/", import.meta.url).href;
+  const job = (async () => {
+    let buf = null;
+    try {
+      if (typeof caches !== "undefined") {
+        const store = await caches.open(GLB_CACHE);
+        let res = await store.match(url);
+        if (!res) {
+          res = await fetch(url);
+          if (res.ok) await store.put(url, res.clone());
+          else throw new Error(`furn ${res.status}`);
+        }
+        buf = await res.arrayBuffer();
+      }
+    } catch (err) {
+      console.warn("furn cache", file, err);
+    }
+    if (buf) {
+      return new Promise((resolve, reject) => {
+        loader.parse(buf, basePath, (gltf) => resolve(gltf.scene), reject);
+      });
+    }
+    return new Promise((resolve, reject) => {
+      loader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
+    });
+  })();
   cache.set(file, job);
   return job.then(after);
 }
 
-/** Параллельно прогреть уникальные GLB (сеть + decode), потом клоны дешёвые. */
+/** Параллельно прогреть уникальные GLB (лимит одновременных — не глушить главный поток). */
 async function warmModelFiles(files) {
   const unique = [...new Set(files.filter(Boolean))];
   if (!unique.length) return;
-  await Promise.all(
-    unique.map((file) =>
-      loadModel(file).catch((err) => {
+  const CONCURRENCY = 4;
+  let cursor = 0;
+  async function worker() {
+    while (cursor < unique.length) {
+      const file = unique[cursor++];
+      try {
+        await loadModel(file);
+      } catch (err) {
         console.warn("furn warm", file, err);
-        return null;
-      }),
-    ),
-  );
+      }
+    }
+  }
+  const n = Math.min(CONCURRENCY, unique.length);
+  await Promise.all(Array.from({ length: n }, () => worker()));
 }
 
 function ghostify(root) {
@@ -4317,14 +4350,18 @@ export function createTourFurniturePlace(opts) {
     }
     await warmModelFiles(spawnJobs.map((j) => j.item.file));
     if (seq !== loadSeq) return;
-    for (const { data, item } of spawnJobs) {
+    const yieldFrame = () => new Promise((r) => requestAnimationFrame(r));
+    for (let i = 0; i < spawnJobs.length; i++) {
       if (seq !== loadSeq) return;
+      const { data, item } = spawnJobs[i];
       try {
         await spawnRecord(data, item);
         rememberPoseForId(data.id, data);
       } catch (err) {
         console.warn("furn load", data.id, err);
       }
+      // отдать кадр каждые 4 предмета — первая отрисовка раньше
+      if ((i + 1) % 4 === 0) await yieldFrame();
     }
     if (seq !== loadSeq) return;
     // зазоры 1 см применяются в makeHolder каждый load; сохранить только если убрали дубли
@@ -4754,6 +4791,54 @@ export function createTourFurniturePlace(opts) {
     }
   }
 
+  /** Ориентированный прямоугольник мебели в мире [e,n] для коллизий экскурсии. */
+  function furnitureWalkPoly(rec) {
+    const data = rec?.data;
+    const holder = rec?.holder;
+    if (!data || !holder || data.wall) return null;
+    const w = Math.max(0.15, (data.cmW || 0.8) * Math.abs(data.sx || 1));
+    const d = Math.max(0.15, (data.cmD || 0.8) * Math.abs(data.sz || 1));
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    const yaw = holder.rotation.y || 0;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const cx = holder.position.x;
+    const cz = holder.position.z;
+    const corners = [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd],
+      [-hw, hd],
+    ].map(([lx, lz]) => [
+      cx + lx * c + lz * s,
+      cz - lx * s + lz * c,
+    ]);
+    let minEdge = Infinity;
+    let maxEdge = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i];
+      const b = corners[(i + 1) % 4];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < minEdge) minEdge = len;
+      if (len > maxEdge) maxEdge = len;
+    }
+    corners.minEdge = minEdge;
+    corners.maxEdge = maxEdge;
+    corners.kind = "furn";
+    return corners;
+  }
+
+  /** Пятна мебели для экскурсии (не проходить насквозь). */
+  function collectWalkPolys() {
+    const out = [];
+    for (const rec of records) {
+      const poly = furnitureWalkPoly(rec);
+      if (poly) out.push(poly);
+    }
+    return out;
+  }
+
   function onTourStart() {
     clearGhost();
     exitSelectMode();
@@ -4781,6 +4866,7 @@ export function createTourFurniturePlace(opts) {
     onTourStart,
     onTourStop,
     onVariantChange,
+    collectWalkPolys,
     loadVariant,
     isPlacing: () => mode === "place",
     blocksOrbit,

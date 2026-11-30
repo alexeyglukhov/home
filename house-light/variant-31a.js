@@ -153,8 +153,13 @@ function hit(wall, op) {
   return across > (y1 - y0) * 0.35 && along > 0.2;
 }
 
-export function v31aWalkBoxes() {
-  const doors = OPENINGS.filter((op) => op[4] === "d" || op[4] === "i");
+export function v31aWalkBoxes(forJump = false) {
+  const doors = OPENINGS.filter((op) => {
+    const k = op[4];
+    if (k === "d" || k === "i") return true;
+    if (forJump && (k === "y" || k === "p")) return true;
+    return false;
+  });
   const boxes = [];
   const norm = (box) => {
     let [x0, y0, x1, y1] = box;
@@ -240,8 +245,7 @@ export function v31aFenceSegments(houseShift = null) {
     [plot[2], plot[3], 0.06],
     [along(0), plot[3], 0.06],
     [[g.ped0 + 0.05, g.y], [g.ped1 - 0.05, g.y], 0.025],
-    [[g.x0 - 3.90, g.y - 0.20], [g.x0 - 0.10, g.y - 0.20], 0.04],
-    [[g.x0 - 3.90, g.y - 0.38], [g.x0 - 0.10, g.y - 0.38], 0.04],
+    [[g.x0 - 3.90, g.y - 0.25], [g.x0 - 0.10, g.y - 0.25], 0.05],
   ];
   const mx = houseShift ? houseShift.x : 0;
   const my = houseShift ? houseShift.y : 0;
@@ -696,10 +700,9 @@ export function buildVariant31a(api) {
     const leaf0 = g.x0 - 3.90;
     const leaf1 = g.x0 - 0.10;
     api.addWallRun([leaf0, g.y - 0.01], [g.x1 + 0.05, g.y - 0.01], 0.015, 0, 0.025, 0x2c3038);
-    api.addWallRun([leaf0, g.y - 0.16], [leaf1, g.y - 0.16], 0.04, 0.11, 1.48, 0x8a7358);
-    api.addWallRun([leaf0, g.y - 0.34], [leaf1, g.y - 0.34], 0.04, 0.11, 1.48, 0x8a7358);
+    api.addWallRun([leaf0, g.y - 0.25], [leaf1, g.y - 0.25], 0.05, 0.11, 1.48, 0x8a7358);
     for (const x of [leaf0 + 0.35, leaf1 - 0.35]) {
-      api.addWallRun([x, g.y - 0.13], [x, g.y - 0.37], 0.045, 0.025, 0.105, 0x1a1c20);
+      api.addWallRun([x, g.y - 0.20], [x, g.y - 0.30], 0.045, 0.025, 0.105, 0x1a1c20);
     }
     api.addWallRun([g.x0 - 0.20, g.y - 0.42], [g.x0 + 0.20, g.y - 0.68], 0.16, 0, 0.045, 0xc8c4bc);
     const pin = [g.x0, g.y - 0.38];

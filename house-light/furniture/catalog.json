@@ -969,6 +969,58 @@
       "source": "https://3dassets.dev/assets/home-appliances-and-utility-tumble-dryer-vented-912acb1d"
     },
     {
+      "id": "H18",
+      "group": "H",
+      "name": "Холодильник белый",
+      "file": "models/H18.glb",
+      "cm": [
+        60,
+        76,
+        185
+      ],
+      "license": "CC0",
+      "source": "https://3dassets.dev/assets/home-appliances-and-utility-fridge-freezer-freestandin-c577bb9f"
+    },
+    {
+      "id": "H19",
+      "group": "H",
+      "name": "Холодильник двухдверный широкий",
+      "file": "models/H19.glb",
+      "cm": [
+        91,
+        89,
+        180
+      ],
+      "license": "CC0",
+      "source": "https://3dassets.dev/assets/home-appliances-and-utility-fridge-french-door-6b1493b2"
+    },
+    {
+      "id": "H22",
+      "group": "H",
+      "name": "Холодильный ларь 1,1 м",
+      "file": "models/H22.glb",
+      "cm": [
+        112,
+        68,
+        86
+      ],
+      "license": "CC0",
+      "source": "https://3dassets.dev/assets/home-appliances-and-utility-chest-freezer-ef4b6c7f"
+    },
+    {
+      "id": "H23",
+      "group": "H",
+      "name": "Холодильный ларь 1,3 м",
+      "file": "models/H23.glb",
+      "cm": [
+        130,
+        72,
+        97
+      ],
+      "license": "CC0",
+      "source": "https://3dassets.dev/assets/restaurant-kitchen-and-dining-chest-freezer-63360b2f"
+    },
+    {
       "id": "H10",
       "group": "H",
       "name": "Плита с духовкой",

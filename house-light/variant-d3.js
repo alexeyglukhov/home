@@ -81,8 +81,13 @@ const OPENINGS = [
 
 // Стены для ходьбы: проёмы дверей вырезаны, окна остаются глухими.
 // Колонны крыльца и террасы и перила террасы тоже не пускают.
-export function d3WalkBoxes() {
-  const doors = OPENINGS.filter((op) => op[4] === "d" || op[4] === "i" || op[4] === "g");
+export function d3WalkBoxes(forJump = false) {
+  const doors = OPENINGS.filter((op) => {
+    const k = op[4];
+    if (k === "d" || k === "i" || k === "g") return true;
+    if (forJump && (k === "y" || k === "p")) return true;
+    return false;
+  });
   const boxes = [];
   const norm = (box) => {
     let [x0, y0, x1, y1] = box;
@@ -164,8 +169,7 @@ export function d3FenceSegments() {
     [along(10), plot[3], 0.06],
     [plot[0], along(5), 0.06],
     [along(9.10), along(9.90), 0.025],
-    [shift(along(0.70), 0.16), shift(along(4.70), 0.16), 0.04],
-    [shift(along(0.70), 0.34), shift(along(4.70), 0.34), 0.04],
+    [shift(along(0.70), 0.25), shift(along(4.70), 0.25), 0.05],
   ];
   return runs.map(([a, b, half]) => [a[0] + 1, a[1], b[0] + 1, b[1], half]);
 }
@@ -3507,10 +3511,9 @@ export function buildVariantD3(api) {
   const shift = (p, dist) => [p[0] + inward[0] * dist, p[1] + inward[1] * dist];
   const at = (alongM, inn) => shift(along(alongM), inn);
   api.addWallRun(at(0.20, 0.25), at(9.05, 0.25), 0.015, 0, 0.025, 0x2c3038);
-  api.addWallRun(at(0.70, 0.16), at(4.70, 0.16), 0.04, 0.11, 1.48, 0x8a7358);
-  api.addWallRun(at(0.70, 0.34), at(4.70, 0.34), 0.04, 0.11, 1.48, 0x8a7358);
+  api.addWallRun(at(0.70, 0.25), at(4.70, 0.25), 0.05, 0.11, 1.48, 0x8a7358);
   for (const s of [1.15, 4.25]) {
-    api.addWallRun(at(s, 0.13), at(s, 0.37), 0.045, 0.025, 0.105, 0x1a1c20);
+    api.addWallRun(at(s, 0.20), at(s, 0.30), 0.045, 0.025, 0.105, 0x1a1c20);
   }
   api.addWallRun(at(4.82, 0.42), at(5.18, 0.68), 0.16, 0, 0.045, 0xc8c4bc);
   const pin = at(5.00, 0.38);

@@ -2,13 +2,15 @@
 import * as THREE from "three";
 
 const HOUSE_DX = -1;
-const EYE = 1.70; // чуть выше «глаз» стоя (было 1.60)
+const EYE = 1.75; // высота взгляда от пола
 const WALK = 1.30;
 const LOOK = 3;
 const GAP = 0.20;
 const GAP_REVEAL = 0.02;
+const GAP_FENCE = 0.06; // тонкий забор — ближе, иначе «цепляет»
+const GAP_FURN = 0.10;
 /** У угла/торца длинной стены — почти без запаса (иначе косяк и угол запирают). */
-const CORNER_ZONE = 0.55;
+const CORNER_ZONE = 0.65;
 const JAMB_EDGE = 0.70;
 const PITCH_MIN = -75 * Math.PI / 180;
 const PITCH_MAX = 80 * Math.PI / 180;
@@ -55,7 +57,7 @@ export function d2TourPose(planToWorld) {
   return { east: e, north: n, yaw: Math.atan2(e1 - e, n1 - n) };
 }
 
-export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
+export function createD2Tour(planToWorld, boxes, segments = [], shift = null, jumpBoxes = null) {
   const moveX = shift ? shift.x : HOUSE_DX;
   const moveY = shift ? shift.y : 0;
   function toWorld(x, y) {
@@ -77,15 +79,27 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
     return [[e0 + nx, n0 + ny], [e1 + nx, n1 + ny], [e1 - nx, n1 - ny], [e0 - nx, n0 - ny]];
   }
 
-  /** Контур дома (комнаты) — без полос забора: для «влетел в контур → вниз». */
-  const footprintPolys = boxes.map((b) => {
-    let [x0, y0, x1, y1] = b;
-    if (x1 < x0) [x0, x1] = [x1, x0];
-    if (y1 < y0) [y0, y1] = [y1, y0];
-    return quadOf(x0, y0, x1, y1);
-  });
+  function wallPolysFrom(list) {
+    return list.map((b) => {
+      let [x0, y0, x1, y1] = b;
+      if (x1 < x0) [x0, x1] = [x1, x0];
+      if (y1 < y0) [y0, y1] = [y1, y0];
+      const poly = quadOf(x0, y0, x1, y1);
+      poly.kind = "wall";
+      return poly;
+    });
+  }
+
+  /** Контур дома (стены с вырезами дверей) — без полос забора: для «влетел в контур → вниз». */
+  const footprintPolys = wallPolysFrom(boxes);
+  /** В прыжке — стены с вырезами окон (можно перепрыгнуть в проём). */
+  const jumpWallPolys = wallPolysFrom(jumpBoxes || boxes);
   const housePolys = footprintPolys.slice();
-  for (const [x0, y0, x1, y1, half] of segments) housePolys.push(bandOf(x0, y0, x1, y1, half || 0));
+  for (const [x0, y0, x1, y1, half] of segments) {
+    const poly = bandOf(x0, y0, x1, y1, half || 0);
+    poly.kind = "fence";
+    housePolys.push(poly);
+  }
 
   const origin = planToWorld(moveX, moveY);
   const east = planToWorld(moveX + 1, moveY);
@@ -114,6 +128,10 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
   let camera = null;
   let controls = null;
   let obstacles = housePolys;
+  /** Текущие коллайдеры: на земле — всё; в прыжке — окна вырезаны, забор проходим. */
+  let colliders = housePolys;
+  let airborne = false;
+  let usingHouseWalls = true;
   let groundFn = groundD2;
   const home = d2TourPose(planToWorld);
   let e = home.east;
@@ -238,17 +256,59 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
     return { d: best, qx, qy, tx, ty, atVertex, nearVertex };
   }
 
-  function clearance(poly, edge) {
-    const len = Math.hypot(edge.tx, edge.ty);
-    // торец проёма / угол / зона угла — проскальзывать, не упираться в 20 см
-    if (poly.maxEdge >= 0.75 && (len < JAMB_EDGE || edge.atVertex || edge.nearVertex)) {
-      return GAP_REVEAL;
-    }
+  function baseGap(poly) {
+    if (poly.kind === "fence") return GAP_FENCE;
+    if (poly.kind === "furn" || poly.kind === "car") return GAP_FURN;
+    // тонкая длинная полоса (забор/рейка без kind)
+    if (poly.minEdge < 0.22 && poly.maxEdge > 1.2) return GAP_FENCE;
     return GAP;
   }
 
-  function blocked(px, py) {
+  function isSolidBody(poly) {
+    return poly.kind === "car";
+  }
+
+  function clearance(poly, edge) {
+    // машины — полный зазор (без soft/углового «проскальзывания» внутрь)
+    if (isSolidBody(poly)) return baseGap(poly);
+    const len = Math.hypot(edge.tx, edge.ty);
+    // торец / угол стены или забора — почти без запаса
+    if (len < JAMB_EDGE || edge.atVertex || edge.nearVertex) return GAP_REVEAL;
+    return baseGap(poly);
+  }
+
+  function syncColliders() {
+    if (!airborne) {
+      colliders = obstacles;
+      return;
+    }
+    // В прыжке: забор не держит; стены — с вырезами окон (если дом из walk-boxes).
+    const extra = [];
     for (const poly of obstacles) {
+      if (poly.kind === "fence") continue;
+      if (usingHouseWalls && poly.kind === "wall") continue;
+      extra.push(poly);
+    }
+    colliders = (usingHouseWalls ? jumpWallPolys : []).concat(extra);
+  }
+
+  /** Soft только для забора/стен; машины — жёстко. */
+  function blockedSoft(px, py) {
+    for (const poly of colliders) {
+      if (skip(poly)) continue;
+      if (pointInPoly(px, py, poly)) return true;
+      const edge = closestEdge(px, py, poly);
+      if (isSolidBody(poly)) {
+        if (edge.d < clearance(poly, edge)) return true;
+      } else if (edge.d < GAP_REVEAL) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function blocked(px, py) {
+    for (const poly of colliders) {
       if (skip(poly)) continue;
       if (pointInPoly(px, py, poly)) return true;
       const edge = closestEdge(px, py, poly);
@@ -257,10 +317,30 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
     return false;
   }
 
+  /** Вытолкнуть изнутри полигона (стол/шкаф) — сильнее обычного pushOut. */
+  function extractFromInside(px, py) {
+    for (let pass = 0; pass < 16; pass++) {
+      let moved = false;
+      for (const poly of colliders) {
+        if (skip(poly)) continue;
+        if (!pointInPoly(px, py, poly)) continue;
+        const edge = closestEdge(px, py, poly);
+        const gap = baseGap(poly) + 0.04;
+        const dist = Math.max(edge.d, 1e-6);
+        px += (edge.qx - px) / dist * (edge.d + gap);
+        py += (edge.qy - py) / dist * (edge.d + gap);
+        moved = true;
+      }
+      if (!moved) break;
+    }
+    return [px, py];
+  }
+
   function pushOut(px, py) {
-    for (let pass = 0; pass < 8; pass++) {
+    [px, py] = extractFromInside(px, py);
+    for (let pass = 0; pass < 10; pass++) {
       let hit = false;
-      for (const poly of obstacles) {
+      for (const poly of colliders) {
         if (skip(poly)) continue;
         const inside = pointInPoly(px, py, poly);
         const edge = closestEdge(px, py, poly);
@@ -269,7 +349,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
         hit = true;
         if (inside) {
           const dist = Math.max(edge.d, 1e-6);
-          const push = edge.d + gap + 0.001;
+          const push = edge.d + Math.max(gap, baseGap(poly)) + 0.02;
           px += (edge.qx - px) / dist * push;
           py += (edge.qy - py) / dist * push;
         } else if (edge.d < 1e-6) {
@@ -284,24 +364,32 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
       }
       if (!hit) break;
     }
-    return [px, py];
+    return extractFromInside(px, py);
   }
 
-  /** Кандидаты скольжения: оси + проекции на все близкие грани. */
-  function slideCandidates(px, py, sx, sy) {
+  /** Кандидаты скольжения: оси + проекции на грани (+ soft только у забора/стен). */
+  function slideCandidates(px, py, sx, sy, soft = false) {
     const out = [];
+    const hit = soft ? blockedSoft : blocked;
     const add = (qx, qy) => {
-      if (blocked(qx, qy)) return;
+      // никогда не принимать точку внутри любого препятствия
+      for (const poly of colliders) {
+        if (!skip(poly) && pointInPoly(qx, qy, poly)) return;
+      }
+      if (hit(qx, qy)) return;
       out.push([qx, qy]);
     };
     add(px + sx, py);
     add(px, py + sy);
+    add(px + sx * 0.7, py + sy * 0.7);
     const stepLen = Math.hypot(sx, sy) || 0;
-    for (const poly of obstacles) {
+    for (const poly of colliders) {
       if (skip(poly)) continue;
+      // soft-slip не по рёбрам машин — только огибать жёстко
+      if (soft && isSolidBody(poly)) continue;
       const edge = closestEdge(px, py, poly);
       const gap = clearance(poly, edge);
-      if (edge.d > gap + 0.12) continue;
+      if (edge.d > gap + 0.18) continue;
       const len = Math.hypot(edge.tx, edge.ty) || 1;
       const tx = edge.tx / len;
       const ty = edge.ty / len;
@@ -310,35 +398,58 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
       if (stepLen > 1e-8) {
         add(px + tx * stepLen, py + ty * stepLen);
         add(px - tx * stepLen, py - ty * stepLen);
+        add(px + tx * stepLen * 0.5, py + ty * stepLen * 0.5);
+        add(px - tx * stepLen * 0.5, py - ty * stepLen * 0.5);
       }
     }
     return out;
   }
 
+  function pickSlide(px, py, sx, sy, cands) {
+    let best = null;
+    let bestDot = 0;
+    for (const [qx, qy] of cands) {
+      const mx = qx - px;
+      const my = qy - py;
+      const dot = mx * sx + my * sy;
+      if (dot > bestDot) {
+        bestDot = dot;
+        best = [qx, qy];
+      }
+    }
+    return best;
+  }
+
   function slide(px, py, dx, dy) {
+    [px, py] = extractFromInside(px, py);
     const dist = Math.hypot(dx, dy);
     if (dist < 1e-9) return pushOut(px, py);
-    const steps = Math.max(1, Math.ceil(dist / 0.03));
+    const steps = Math.max(1, Math.ceil(dist / 0.025));
     const sx = dx / steps;
     const sy = dy / steps;
     for (let i = 0; i < steps; i++) {
-      if (!blocked(px + sx, py + sy)) {
-        px += sx;
-        py += sy;
-        continue;
-      }
-      const cands = slideCandidates(px, py, sx, sy);
-      let best = null;
-      let bestDot = 0;
-      for (const [qx, qy] of cands) {
-        const mx = qx - px;
-        const my = qy - py;
-        const dot = mx * sx + my * sy;
-        if (dot > bestDot) {
-          bestDot = dot;
-          best = [qx, qy];
+      [px, py] = extractFromInside(px, py);
+      const nx = px + sx;
+      const ny = py + sy;
+      // прямой шаг только если не входим внутрь и не нарушаем зазор
+      if (!blocked(nx, ny)) {
+        let enters = false;
+        for (const poly of colliders) {
+          if (skip(poly)) continue;
+          if (!pointInPoly(px, py, poly) && pointInPoly(nx, ny, poly)) {
+            enters = true;
+            break;
+          }
+        }
+        if (!enters) {
+          px = nx;
+          py = ny;
+          continue;
         }
       }
+      let best = pickSlide(px, py, sx, sy, slideCandidates(px, py, sx, sy, false));
+      // soft только вдоль забора/косяка стены — не через машину
+      if (!best) best = pickSlide(px, py, sx, sy, slideCandidates(px, py, sx, sy, true));
       if (best) {
         px = best[0];
         py = best[1];
@@ -384,8 +495,12 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
       yaw = pose.yaw;
       groundFn = opts.ground || groundD2;
       rayHitDist = typeof opts.rayHitDist === "function" ? opts.rayHitDist : null;
-      obstacles = (opts.keepHouse === false ? [] : housePolys).concat(opts.obstacles || []);
+      usingHouseWalls = opts.keepHouse !== false;
+      obstacles = (usingHouseWalls ? housePolys : []).concat(opts.obstacles || []);
       for (const poly of obstacles) measure(poly);
+      for (const poly of jumpWallPolys) measure(poly);
+      airborne = false;
+      syncColliders();
       [e, n] = pushOut(e, n);
       const floor = groundFn(e, n) + EYE;
       // Стартуем с высоты/наклона камеры.
@@ -491,13 +606,18 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
       vx += (tx - vx) * k;
       vy += (ty - vy) * k;
       if (Math.hypot(vx, vy) < 0.01 && Math.hypot(tx, ty) === 0) { vx = 0; vy = 0; }
-      [e, n] = slide(e, n, vx * stepDt, vy * stepDt);
-      const floor = groundFn(e, n) + EYE;
-      const above = eye - floor;
+      let floor = groundFn(e, n) + EYE;
+      let above = eye - floor;
       if (jumpQueued) {
         jumpQueued = false;
         if (above < 0.06 && fallV >= -0.05) fallV = -JUMP_V0;
       }
+      // Прыжок: забор проходим, окна — сквозь вырезы; только пока в воздухе.
+      airborne = fallV < -0.01 || above > 0.08;
+      syncColliders();
+      [e, n] = slide(e, n, vx * stepDt, vy * stepDt);
+      floor = groundFn(e, n) + EYE;
+      above = eye - floor;
       // В воздухе (прыжок / падение): одна баллистика g — разгон вверх, стоп в апогее, падение обратно.
       if (fallV < 0 || above > 0.02) {
         fallV = Math.min(18, fallV + G * stepDt);
@@ -505,16 +625,26 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null) {
         if (next <= floor && fallV >= 0) {
           eye = floor;
           fallV = 0;
+          airborne = false;
+          syncColliders();
+          [e, n] = pushOut(e, n);
         } else {
           eye = next;
         }
       } else if (floor - eye > 0.015) {
         fallV = 0;
+        airborne = false;
+        syncColliders();
         const rise = 1 - Math.exp(-24 * stepDt);
         eye += (floor - eye) * rise;
       } else {
         eye = floor;
         fallV = 0;
+        if (airborne) {
+          airborne = false;
+          syncColliders();
+          [e, n] = pushOut(e, n);
+        }
       }
       place();
       return true;
@@ -590,8 +720,11 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null)
   return {
     object: group,
     setElevation(el) {
-      const day = el > 0 ? Math.max(0.4, Math.min(1, el / 20)) : 0.14;
-      for (const spot of spots) spot.intensity = spot.userData.base * day;
+      const night = Math.max(0, Math.min(1, (4 - el) / 10));
+      const day = el > 0 ? Math.max(0.4, Math.min(1, el / 20)) : 0.06;
+      for (const spot of spots) {
+        spot.intensity = spot.userData.base * day * (1 - night * 0.9);
+      }
     },
   };
 }

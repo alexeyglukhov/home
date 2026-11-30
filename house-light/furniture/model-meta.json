@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated": "2026-11-29T11:06:45.134Z",
+  "updated": "2026-11-30T19:11:36.218Z",
   "models": {
     "D01": {
       "file": "models/D01.glb",
@@ -1147,8 +1147,8 @@
       "feetY": 0,
       "droppedMeshes": 12,
       "lastPose": {
-        "sx": 1.0753382223752859,
-        "sy": 1.0,
+        "sx": 1.075,
+        "sy": 0.6,
         "sz": 1.0,
         "mirror": false,
         "mirrorZ": false
@@ -4075,9 +4075,9 @@
       "feetY": 0,
       "droppedMeshes": 1,
       "lastPose": {
-        "sx": 1.1495568029918304,
+        "sx": 0.842,
         "sy": 1.0,
-        "sz": 0.8,
+        "sz": 0.85,
         "mirror": true,
         "mirrorZ": false
       }
@@ -5225,31 +5225,43 @@
     "H19": {
       "file": "models/H19.glb",
       "catalogCm": [
-        64,
-        68,
-        106
+        91,
+        89,
+        180
       ],
-      "fit": 0.997,
+      "fit": 1,
+      "fittedM": {
+        "w": 0.907,
+        "d": 0.887,
+        "h": 1.8
+      },
       "nativeM": {
-        "w": 0.64,
-        "d": 0.682,
-        "h": 1.06
+        "w": 0.907,
+        "d": 0.887,
+        "h": 1.8
       },
       "nativeMin": [
-        -0.32,
+        -0.453,
         0,
-        -0.325
+        -0.462
       ],
       "nativeMax": [
-        0.32,
-        1.06,
-        0.357
+        0.453,
+        1.8,
+        0.426
       ],
       "nativeCenter": [
         0,
-        0.53,
-        0.016
+        0.9,
+        -0.018
       ],
+      "seatOffset": [
+        0,
+        0,
+        0.018
+      ],
+      "feetY": 0,
+      "droppedMeshes": 1,
       "lastPose": {
         "sx": 1.1,
         "sy": 0.8999999999999999,
@@ -5350,6 +5362,150 @@
         "sx": 1.1,
         "sy": 0.95,
         "sz": 1.07,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "H18": {
+      "file": "models/H18.glb",
+      "catalogCm": [
+        60,
+        76,
+        185
+      ],
+      "fit": 0.993,
+      "fittedM": {
+        "w": 0.599,
+        "d": 0.76,
+        "h": 1.837
+      },
+      "nativeM": {
+        "w": 0.603,
+        "d": 0.765,
+        "h": 1.85
+      },
+      "nativeMin": [
+        -0.303,
+        0,
+        -0.402
+      ],
+      "nativeMax": [
+        0.3,
+        1.85,
+        0.363
+      ],
+      "nativeCenter": [
+        -0.002,
+        0.925,
+        -0.02
+      ],
+      "seatOffset": [
+        0.002,
+        0,
+        0.02
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "H22": {
+      "file": "models/H22.glb",
+      "catalogCm": [
+        112,
+        68,
+        86
+      ],
+      "fit": 1,
+      "fittedM": {
+        "w": 1.12,
+        "d": 0.68,
+        "h": 0.86
+      },
+      "nativeM": {
+        "w": 1.12,
+        "d": 0.68,
+        "h": 0.86
+      },
+      "nativeMin": [
+        -0.56,
+        0,
+        -0.34
+      ],
+      "nativeMax": [
+        0.56,
+        0.86,
+        0.34
+      ],
+      "nativeCenter": [
+        0,
+        0.43,
+        0
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0
+      ],
+      "feetY": 0,
+      "droppedMeshes": 7,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 0.95,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "H23": {
+      "file": "models/H23.glb",
+      "catalogCm": [
+        130,
+        72,
+        97
+      ],
+      "fit": 1,
+      "fittedM": {
+        "w": 1.3,
+        "d": 0.719,
+        "h": 0.97
+      },
+      "nativeM": {
+        "w": 1.3,
+        "d": 0.719,
+        "h": 0.97
+      },
+      "nativeMin": [
+        -0.65,
+        0,
+        -0.35
+      ],
+      "nativeMax": [
+        0.65,
+        0.97,
+        0.369
+      ],
+      "nativeCenter": [
+        0,
+        0.485,
+        0.009
+      ],
+      "seatOffset": [
+        0,
+        0,
+        -0.009
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
         "mirror": false,
         "mirrorZ": false
       }

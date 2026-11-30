@@ -469,7 +469,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     }
   }, true);
 
-  fetch(fileUrl("catalog.json") + "?v=22")
+  fetch(fileUrl("catalog.json") + "?v=23")
     .then((response) => response.json())
     .then(build)
     .catch(() => {

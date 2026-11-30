@@ -10,19 +10,19 @@ import { FURNITURE_D } from "./furniture-d.js?v=7";
 import { WALL_LINES } from "./wall-sketch.js?v=2";
 import { buildFacadeOverlays, paintFacadeFaces, wallFace } from "./facade-overlay.js?v=102";
 import { FACADE_CHOICES, applyFacadeStyle } from "./facade-styles.js?v=86";
-import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=92";
-import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=14";
-import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=28";
-import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=38";
-import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=51";
-import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=23";
-import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=37";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=141";
-import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=120";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=31";
+import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=93";
+import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=15";
+import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=29";
+import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=39";
+import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=52";
+import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=24";
+import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=38";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=142";
+import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=121";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=36";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=38";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=141";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=40";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=144";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=100";
 import { prepareCarModel } from "./car-prepare.js?v=6";
 
@@ -122,6 +122,129 @@ sun.shadow.normalBias = 0.04;
 }
 scene.add(sun);
 scene.add(sun.target);
+
+/** Луна: холодный свет ночью (экскурсия / низкое солнце). */
+const moon = new THREE.DirectionalLight(0xc8d6ff, 0);
+moon.castShadow = false;
+scene.add(moon);
+scene.add(moon.target);
+const moonDisk = new THREE.Mesh(
+  new THREE.SphereGeometry(3.2, 20, 20),
+  new THREE.MeshBasicMaterial({ color: 0xeef2ff, fog: false }),
+);
+moonDisk.visible = false;
+moonDisk.renderOrder = -5;
+scene.add(moonDisk);
+
+/** Звёзды — верхняя полусфера, видны только ночью. */
+function createStarField() {
+  const N = 1800;
+  const R = 420;
+  const pos = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) {
+    const y = 0.08 + 0.92 * Math.random();
+    const rH = Math.sqrt(Math.max(0, 1 - y * y));
+    const a = Math.random() * Math.PI * 2;
+    pos[i * 3] = Math.cos(a) * rH * R;
+    pos[i * 3 + 1] = y * R;
+    pos[i * 3 + 2] = Math.sin(a) * rH * R;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  const m = new THREE.PointsMaterial({
+    color: 0xffffff,
+    size: 1.35,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    fog: false,
+  });
+  const pts = new THREE.Points(g, m);
+  pts.frustumCulled = false;
+  pts.visible = false;
+  pts.renderOrder = -20;
+  scene.add(pts);
+  return pts;
+}
+let starField = null;
+function ensureStarField() {
+  if (!starField) starField = createStarField();
+  return starField;
+}
+
+const DAY_CLEAR = 0xd5e2ef;
+const NIGHT_CLEAR = 0x04070f;
+const TOUR_TIME_SCALE = 30; // 1 с реального ≈ 30 с суток
+/** Минуты суток 0…1440 в экскурсии (полный день/ночь); null вне тура. */
+let tourClockMin = null;
+/** Накопитель для редкого обновления shadow-map в экскурсии. */
+let tourShadowAge = 0;
+const TOUR_SHADOW_PERIOD = 0.12;
+
+function lerpHex(a, b, t) {
+  const ar = (a >> 16) & 255;
+  const ag = (a >> 8) & 255;
+  const ab = a & 255;
+  const br = (b >> 16) & 255;
+  const bg = (b >> 8) & 255;
+  const bb = b & 255;
+  const r = Math.round(ar + (br - ar) * t);
+  const g = Math.round(ag + (bg - ag) * t);
+  const bl = Math.round(ab + (bb - ab) * t);
+  return (r << 16) | (g << 8) | bl;
+}
+
+function nightFactorFromEl(el) {
+  // 1 при el ≲ −4°, 0 при el ≳ 6°
+  return Math.max(0, Math.min(1, (4 - el) / 10));
+}
+
+function syncNightSky(el, sunDir) {
+  if (viewVariant === "topo3") {
+    if (starField) starField.visible = false;
+    moonDisk.visible = false;
+    moon.intensity = 0;
+    return;
+  }
+  const night = nightFactorFromEl(el);
+  renderer.setClearColor(lerpHex(DAY_CLEAR, NIGHT_CLEAR, night));
+
+  const dayFill = tourActive ? 0.26 : FILL_LIGHT;
+  const daySky = tourActive ? 0.18 : SKY_LIGHT;
+  fillLight.intensity = dayFill * (1 - night * 0.72) + 0.06 * night;
+  skyLight.intensity = daySky * (1 - night * 0.75) + 0.05 * night;
+  skyLight.color.setHex(lerpHex(0xd5e2ef, 0x1a2438, night));
+  skyLight.groundColor.setHex(lerpHex(0x8aa86a, 0x1a1814, night));
+
+  if (night > 0.12) {
+    const stars = ensureStarField();
+    stars.visible = true;
+    stars.material.opacity = Math.max(0, Math.min(1, (night - 0.1) / 0.55));
+  } else if (starField) {
+    starField.visible = false;
+    starField.material.opacity = 0;
+  }
+
+  // Луна: напротив солнца по азимуту, над горизонтом ночью
+  const moonAmt = night;
+  moon.intensity = moonAmt * 0.62;
+  moonDisk.visible = moonAmt > 0.18;
+  if (moonAmt > 0.01 && sunDir) {
+    const mdir = sunDir.clone();
+    mdir.x *= -1;
+    mdir.z *= -1;
+    mdir.y = Math.max(0.12, -sunDir.y * 0.55 + 0.25 * night);
+    mdir.normalize();
+    moon.position.copy(mdir).multiplyScalar(90);
+    moon.target.position.set(0, 1, 0);
+    moon.target.updateMatrixWorld();
+    moonDisk.position.copy(mdir).multiplyScalar(380);
+  } else {
+    moon.intensity = 0;
+    moonDisk.visible = false;
+  }
+}
 
 const sharedGroup = new THREE.Group();
 const northDriveGroup = new THREE.Group();
@@ -353,6 +476,8 @@ function asRoof(mesh) {
     sealRoofMaterial(mesh.material);
     mesh.renderOrder = Math.max(mesh.renderOrder || 0, 6);
   }
+  registerTourHitMesh(mesh);
+  if (mesh.userData.finish === "door") registerTourDoorLeaf(mesh);
   return mesh;
 }
 
@@ -386,6 +511,15 @@ function addMesh(geom, color, cast = true) {
   if (canopyStamp) mesh.userData.canopy = true;
   bucket.add(mesh);
   stampSection(mesh, geom);
+  if (
+    finishRole === "wall"
+    || finishRole === "frame"
+    || finishRole === "roof"
+    || finishRole === "soffit"
+  ) {
+    registerTourHitMesh(mesh);
+  }
+  if (finishRole === "door" && mesh.userData.roof) registerTourDoorLeaf(mesh);
   return mesh;
 }
 
@@ -418,8 +552,13 @@ function addBeam(a, b, size, color, cast = true) {
   return addMesh(geometryFromTriangles(tris), color, cast);
 }
 
+/** hour/minute могут быть дробными (плавное солнце в экскурсии ×30). */
 function sunPosition(year, month, day, hour, minute, lat, lon) {
-  const utc = Date.UTC(year, month - 1, day, hour, minute) - 3 * 3600 * 1000;
+  const totalSec = (Number(hour) || 0) * 3600 + (Number(minute) || 0) * 60;
+  const h = Math.floor(totalSec / 3600) % 24;
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const utc = Date.UTC(year, month - 1, day, h, m, s) - 3 * 3600 * 1000;
   const n = utc / 86400000 + 2440587.5 - 2451545.0;
   const rad = Math.PI / 180;
   const g = ((357.528 + 0.9856003 * n) % 360) * rad;
@@ -446,10 +585,14 @@ let sunElevation = 24;
 
 function applySun(geo) {
   const [year, month, day] = dateInput.value.split("-").map(Number);
-  const minutes = Number(timeInput.value);
-  const hour = Math.floor(minutes / 60);
-  const minute = minutes % 60;
-  clock.textContent = `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  const minutes = tourClockMin != null ? tourClockMin : Number(timeInput.value);
+  const dayMin = ((minutes % 1440) + 1440) % 1440;
+  // дробные минуты → непрерывный азимут/высота (не рывки раз в сим-минуту)
+  const hour = dayMin / 60;
+  const minute = 0;
+  const clockH = Math.floor(dayMin / 60) % 24;
+  const clockM = Math.floor(dayMin % 60);
+  clock.textContent = `${String(clockH).padStart(2, "0")}:${String(clockM).padStart(2, "0")}`;
   const { az, el } = sunPosition(year, month, day, hour, minute, geo.lat, geo.lon);
   sunElevation = el;
   const azR = (az * Math.PI) / 180;
@@ -465,12 +608,18 @@ function applySun(geo) {
   sun.target.position.set(0, 1, 0);
   sun.target.updateMatrixWorld();
   const above = el > 0.4;
-  sun.intensity = above ? 3.3 : 0;
-  sun.castShadow = above;
+  // На закате/рассвете чуть гасим, ночью — 0
+  const dusk = Math.max(0, Math.min(1, (el + 2) / 8));
+  sun.intensity = above ? 3.3 * Math.max(0.15, dusk) : 0;
+  sun.castShadow = above && el > 2;
   const side = az < 179.5 ? "восточная половина" : az > 180.5 ? "западная половина" : "юг";
+  const night = nightFactorFromEl(el);
   sunInfo.textContent = above
     ? `Солнце: высота ${el.toFixed(0)}°, азимут ${az.toFixed(0)}° от севера, ${side}.`
-    : `Солнце под горизонтом (высота ${el.toFixed(0)}°).`;
+    : night > 0.5
+      ? `Ночь (солнце ${el.toFixed(0)}°). Луна и звёзды.`
+      : `Солнце под горизонтом (высота ${el.toFixed(0)}°).`;
+  syncNightSky(el, dir);
 }
 
 const PLINTH = 0.3;
@@ -614,6 +763,63 @@ function shapeFromPlan(pts) {
 
 const walkSurfaces = [];
 
+/**
+ * Реестры коллизий/экскурсии — заполняются при сборке меша (промежуточный вид),
+ * без scene.traverse при входе в экскурсию.
+ * footByGroup: Group → полигоны [e,n][] с minEdge/maxEdge.
+ */
+const footByGroup = new Map();
+const carFootHolders = [];
+const tourDoorLeaves = [];
+const tourHitMeshes = [];
+const walkCacheByVariant = new Map(); // variantId → { foot: poly[], car: poly[] }
+/** Кэш мешей для луча влёта; объявлен рано — showRoofs/loadView сбрасывают до tourEntryHitTargets. */
+let tourHitTargetsLive = null;
+
+function measureFootPoly(foot) {
+  if (foot.minEdge != null) return foot;
+  let minEdge = Infinity;
+  let maxEdge = 0;
+  for (let i = 0; i < foot.length; i++) {
+    const a = foot[i];
+    const b = foot[(i + 1) % foot.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < minEdge) minEdge = len;
+    if (len > maxEdge) maxEdge = len;
+  }
+  foot.minEdge = minEdge;
+  foot.maxEdge = maxEdge;
+  return foot;
+}
+
+function registerWalkFoot(mesh, foot) {
+  if (!mesh || !foot?.length) return;
+  measureFootPoly(foot);
+  mesh.userData.foot = foot;
+  let list = footByGroup.get(bucket);
+  if (!list) {
+    list = [];
+    footByGroup.set(bucket, list);
+  }
+  list.push(foot);
+  registerTourHitMesh(mesh);
+}
+
+function registerCarFoot(holder) {
+  if (!holder || carFootHolders.includes(holder)) return;
+  carFootHolders.push(holder);
+}
+
+function registerTourDoorLeaf(mesh) {
+  if (!mesh || tourDoorLeaves.includes(mesh)) return;
+  tourDoorLeaves.push(mesh);
+}
+
+function registerTourHitMesh(mesh) {
+  if (!mesh || tourHitMeshes.includes(mesh)) return;
+  tourHitMeshes.push(mesh);
+}
+
 function addSlab(pts, y0, height, color, cast = false) {
   const geom = new THREE.ExtrudeGeometry(shapeFromPlan(pts), { depth: height, bevelEnabled: false });
   geom.rotateX(-Math.PI / 2);
@@ -627,6 +833,7 @@ function addSlab(pts, y0, height, color, cast = false) {
       return [e, n];
     });
     walkSurfaces.push(mesh);
+    registerTourHitMesh(mesh);
   }
   return mesh;
 }
@@ -654,7 +861,12 @@ function planBox(quad, y0, y1, color, cast = true) {
   const overlap = Math.min(y1, bodyHi) - Math.max(y0, bodyLo);
   const hitsBody = overlap >= 0.12 && minEdge >= 0.02 && minEdge <= 0.9;
   const rail = y0 < 1.35 && y1 > 0.4 && height >= 0.05 && minEdge >= 0.02 && minEdge <= 0.2 && maxEdge >= 1.2;
-  if (finishRole !== "frame" && finishRole !== "door" && (hitsBody || rail)) mesh.userData.foot = foot;
+  const fenceLike = rail
+    || (hitsBody && minEdge <= 0.15 && height >= 1.0 && height <= 1.7 && maxEdge >= 1.5);
+  if (fenceLike) foot.kind = "fence";
+  if (finishRole !== "frame" && finishRole !== "door" && (hitsBody || rail)) {
+    registerWalkFoot(mesh, foot);
+  }
   return mesh;
 }
 
@@ -2027,6 +2239,13 @@ function addParkedModel({ url, length, centerE, centerN, heading = "west", planY
     prepareCarModel(model, url);
     holder.add(fit);
     holder.userData.carFoot = carFootprint(holder);
+    if (holder.userData.carFoot) {
+      measureFootPoly(holder.userData.carFoot);
+      holder.userData.carFoot.kind = "car";
+      registerCarFoot(holder);
+      // сменить вариант — сбросить кэш walk для затронутых id
+      walkCacheByVariant.clear();
+    }
   });
   holder.userData.canopy = true;
 }
@@ -5280,6 +5499,8 @@ function ensureHeavyVariant(id) {
     delete heavyBuilt[id];
     return;
   }
+  tourHitTargetsLive = null;
+  walkCacheByVariant.clear();
   // Новые меши без отделки — докрасить текущим стилем.
   if (typeof applyFacadeStyle === "function" && facadeSelect) {
     applyFacadeStyle(scene, facadeSelect.value);
@@ -5461,6 +5682,7 @@ function showRoofs(on) {
     // Обычная кровля — только «Крыша»; кровля навеса — оба чекбокса.
     obj.visible = on && (!obj.userData.canopy || canopyOn);
   });
+  tourHitTargetsLive = null;
   applySectionCut(!on);
 }
 
@@ -5596,7 +5818,7 @@ let furnitureCatalogApi = null;
 /** Экскурсия: FOV. Больше ° = шире кадр. − сужает, = расширяет.
  * Старт всегда TOUR_FOV_DEFAULT (не из localStorage — иначе после «−» залипает 28°). */
 const TOUR_FOV_ORBIT = 42;
-const TOUR_FOV_DEFAULT = 50;
+const TOUR_FOV_DEFAULT = 55;
 const TOUR_FOV_MIN = 28;
 const TOUR_FOV_MAX = 95;
 const TOUR_FOV_STEP = 3;
@@ -5756,6 +5978,22 @@ function parseRoofQuery(raw) {
   return null;
 }
 
+const STYLE_KEY = "house-light-facade-style";
+
+function currentFacadeStyleId() {
+  const id = facadeSelect?.value;
+  return id && id !== "model" ? id : "";
+}
+
+function persistFacadeStyle(id = currentFacadeStyleId()) {
+  if (!id) return;
+  try {
+    localStorage.setItem(STYLE_KEY, id);
+  } catch {
+    /* ignore */
+  }
+}
+
 function writeViewQuery() {
   if (tourActive) return;
   const params = new URLSearchParams(location.search);
@@ -5765,6 +6003,7 @@ function writeViewQuery() {
   // без крыши / навеса — явно в ссылке, чтобы открытие всегда было «как отправили»
   if (!roofToggle.checked) nextParams.set("roof", "0");
   if (canopyToggle && !canopyToggle.checked) nextParams.set("canopy", "0");
+  // style в URL только при копировании ссылки — не пишем при обычном saveView
   const query = nextParams.toString();
   const next = location.pathname + (query ? `?${query}` : "") + (location.hash === "#styles" ? location.hash : "");
   const now = location.pathname + location.search + location.hash;
@@ -5772,7 +6011,12 @@ function writeViewQuery() {
 }
 
 function saveView() {
-  if (tourActive) return;
+  const styleId = currentFacadeStyleId();
+  // в экскурсии камеру не пишем, но отделку — всегда (иначе рефрш сбрасывает стиль)
+  if (tourActive) {
+    persistFacadeStyle(styleId);
+    return;
+  }
   try {
     localStorage.setItem(VIEW_KEY, JSON.stringify({
       px: camera.position.x,
@@ -5786,8 +6030,9 @@ function saveView() {
       variant: viewVariant,
       date: dateInput.value,
       minutes: Number(timeInput.value),
-      style: facadeSelect.value,
+      style: styleId || facadeSelect.value,
     }));
+    persistFacadeStyle(styleId || facadeSelect.value);
   } catch {
     // браузер может запретить localStorage
   }
@@ -5805,6 +6050,7 @@ function loadView() {
   const queryDate = params.get("date");
   const queryMinutes = parseTime(params.get("time"));
   let cameraOk = false;
+  let styleFromStore = "";
   try {
     const saved = JSON.parse(localStorage.getItem(VIEW_KEY) || "null");
     if (saved) {
@@ -5829,10 +6075,18 @@ function loadView() {
       }
       if (/^\d{4}-\d{2}-\d{2}$/.test(saved.date)) dateInput.value = saved.date;
       if (Number.isFinite(saved.minutes)) timeInput.value = String(saved.minutes);
-      if (FACADE_CHOICES.some((s) => s.id === saved.style)) facadeSelect.value = saved.style;
+      if (saved.style && FACADE_CHOICES.some((s) => s.id === saved.style)) styleFromStore = saved.style;
     }
   } catch {
     // битая запись не мешает обычному виду
+  }
+  if (!styleFromStore) {
+    try {
+      const styleOnly = localStorage.getItem(STYLE_KEY);
+      if (styleOnly && FACADE_CHOICES.some((s) => s.id === styleOnly)) styleFromStore = styleOnly;
+    } catch {
+      /* ignore */
+    }
   }
   // roof=0|1 / canopy=0|1 в URL важнее localStorage
   const queryRoof = parseRoofQuery(params.get("roof"));
@@ -5846,6 +6100,7 @@ function loadView() {
     showCanopies(queryCanopy);
   }
   if (queryStyle && FACADE_CHOICES.some((s) => s.id === queryStyle)) facadeSelect.value = queryStyle;
+  else if (styleFromStore) facadeSelect.value = styleFromStore;
   if (/^\d{4}-\d{2}-\d{2}$/.test(queryDate || "")) dateInput.value = queryDate;
   if (queryMinutes != null) timeInput.value = String(queryMinutes);
   if (queryCam) {
@@ -5881,11 +6136,13 @@ const restoredCamera = loadView();
 if (!facadeSelect.value || facadeSelect.value === "model" || !FACADE_CHOICES.some((s) => s.id === facadeSelect.value)) {
   facadeSelect.value = FACADE_CHOICES[0]?.id || "nordic-white";
 }
+persistFacadeStyle();
 syncFacadeCards();
 applyFacadeStyle(scene, facadeSelect.value);
 facadeSelect.addEventListener("change", () => {
   syncFacadeCards();
   applyFacadeStyle(scene, facadeSelect.value);
+  persistFacadeStyle();
   saveView();
 });
 
@@ -6092,15 +6349,15 @@ window.__topoRender = {
   views: () => Object.keys(topoCameraRigs()),
 };
 
-const d2Tour = createD2Tour(planToWorld, d2WalkBoxes(), d2FenceSegments());
-const d3Tour = createD2Tour(planToWorld, d3WalkBoxes(), d3FenceSegments());
-const d4Tour = createD2Tour(planToWorld, d4WalkBoxes(), d4FenceSegments(D4_BASE), D4_BASE);
-const d6Tour = createD2Tour(planToWorld, d6WalkBoxes(), d6FenceSegments(D6_BASE), D6_BASE);
-const v31Tour = createD2Tour(planToWorld, v31WalkBoxes(), v31FenceSegments(V31_BASE), V31_BASE);
-const v31aTour = createD2Tour(planToWorld, v31aWalkBoxes(), v31aFenceSegments(V31A_BASE), V31A_BASE);
-const v31bTour = createD2Tour(planToWorld, v31bWalkBoxes(), v31bFenceSegments(V31B_BASE), V31B_BASE);
-const v31cTour = createD2Tour(planToWorld, v31cWalkBoxes(), v31cFenceSegments(V31C_BASE), V31C_BASE);
-const v31dTour = createD2Tour(planToWorld, v31dWalkBoxes(), v31dFenceSegments(V31D_BASE), V31D_BASE);
+const d2Tour = createD2Tour(planToWorld, d2WalkBoxes(), d2FenceSegments(), null, d2WalkBoxes(true));
+const d3Tour = createD2Tour(planToWorld, d3WalkBoxes(), d3FenceSegments(), null, d3WalkBoxes(true));
+const d4Tour = createD2Tour(planToWorld, d4WalkBoxes(), d4FenceSegments(D4_BASE), D4_BASE, d4WalkBoxes(true));
+const d6Tour = createD2Tour(planToWorld, d6WalkBoxes(), d6FenceSegments(D6_BASE), D6_BASE, d6WalkBoxes(true));
+const v31Tour = createD2Tour(planToWorld, v31WalkBoxes(), v31FenceSegments(V31_BASE), V31_BASE, v31WalkBoxes(true));
+const v31aTour = createD2Tour(planToWorld, v31aWalkBoxes(), v31aFenceSegments(V31A_BASE), V31A_BASE, v31aWalkBoxes(true));
+const v31bTour = createD2Tour(planToWorld, v31bWalkBoxes(), v31bFenceSegments(V31B_BASE), V31B_BASE, v31bWalkBoxes(true));
+const v31cTour = createD2Tour(planToWorld, v31cWalkBoxes(), v31cFenceSegments(V31C_BASE), V31C_BASE, v31cWalkBoxes(true));
+const v31dTour = createD2Tour(planToWorld, v31dWalkBoxes(), v31dFenceSegments(V31D_BASE), V31D_BASE, v31dWalkBoxes(true));
 function v31TourPose(toWorld) {
   const [e, n] = toWorld(-8.50, 13.00);
   const [e1, n1] = toWorld(-7.50, 13.00);
@@ -6294,41 +6551,93 @@ tourFurniturePlace = createTourFurniturePlace({
   },
 });
 
-function collectWalkPolys(kind) {
-  const polys = [];
-  scene.traverse((obj) => {
-    if (!shownNode(obj) || !obj.userData) return;
-    if (kind === "car") {
-      if (obj.userData.carFoot) polys.push(obj.userData.carFoot);
-      return;
-    }
-    if (!obj.isMesh || !obj.userData.foot || obj.userData.roof || obj.userData.ceiling) return;
-    if (obj.userData.finish === "door") return;
-    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    if (mat && mat.transparent && mat.opacity < 0.6) return;
-    polys.push(obj.userData.foot);
-  });
-  return polys;
+function visibleTopGroups() {
+  return [
+    sharedGroup, northDriveGroup, variant2Group, variantBGroup, variantCGroup,
+    variantD2Group, variantD3Group, variantD4Group, variantD6Group,
+    variant31Group, variant31aGroup, variant31bGroup, variant31cGroup, variant31dGroup,
+  ].filter((g) => g && g.visible);
 }
 
-/** Контуры стен для расстановки мебели: активный дом, даже если меш временно не visible. */
-function collectFurnitureWallPolys() {
-  const polys = [];
-  scene.traverse((obj) => {
-    if (!obj.isMesh || !obj.userData) return;
-    if (!obj.userData.foot || obj.userData.roof || obj.userData.ceiling) return;
-    if (obj.userData.finish === "door") return;
-    // скрытая группа варианта (весь дом выключен) — пропуск
-    let node = obj.parent;
-    while (node && node !== scene) {
-      if (node.visible === false && node.parent === scene) return;
-      node = node.parent;
+/** Walk-полигоны из реестра сборки (не traverse сцены). */
+function collectWalkPolys(kind) {
+  if (kind === "car") {
+    const out = [];
+    for (const holder of carFootHolders) {
+      if (!holder?.userData?.carFoot) continue;
+      if (!shownNode(holder)) continue;
+      out.push(holder.userData.carFoot);
     }
-    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    if (mat && mat.transparent && mat.opacity < 0.6) return;
-    polys.push(obj.userData.foot);
-  });
-  return polys;
+    return out;
+  }
+  const out = [];
+  for (const g of visibleTopGroups()) {
+    const list = footByGroup.get(g);
+    if (!list) continue;
+    for (const foot of list) out.push(foot);
+  }
+  return out;
+}
+
+/** Контуры стен для мебели — из того же реестра foot. */
+function collectFurnitureWallPolys() {
+  return collectWalkPolys("foot");
+}
+
+/** Кэш walk для варианта (память + localStorage) — повторный вход в экскурсию без пересбора. */
+function walkCacheKey(id) {
+  return `house-light-walk-v1:${id}`;
+}
+
+function loadPersistedWalkCache(id) {
+  try {
+    const raw = localStorage.getItem(walkCacheKey(id));
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (!data || data.v !== 1 || !Array.isArray(data.foot)) return null;
+    for (const foot of data.foot) measureFootPoly(foot);
+    if (Array.isArray(data.car)) for (const foot of data.car) measureFootPoly(foot);
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function persistWalkCache(id, data) {
+  try {
+    localStorage.setItem(walkCacheKey(id), JSON.stringify({
+      v: 1,
+      foot: data.foot,
+      car: data.car || [],
+    }));
+  } catch {
+    /* quota */
+  }
+}
+
+function getTourWalkObstacles(keepHouse) {
+  const id = viewVariant;
+  let cached = walkCacheByVariant.get(id);
+  if (!cached) {
+    cached = loadPersistedWalkCache(id);
+    if (cached) walkCacheByVariant.set(id, cached);
+  }
+  const carNow = collectWalkPolys("car");
+  const footNow = keepHouse ? [] : collectWalkPolys("foot");
+  // реестр пуст (ещё грузятся машины) — взять сохранённый промежуточный снимок
+  const car = carNow.length ? carNow : (cached?.car || []);
+  const foot = footNow.length ? footNow : (keepHouse ? [] : (cached?.foot || []));
+  if (carNow.length || footNow.length) {
+    const next = {
+      foot: footNow.length ? footNow : (cached?.foot || []),
+      car: carNow.length ? carNow : (cached?.car || []),
+    };
+    walkCacheByVariant.set(id, next);
+    persistWalkCache(id, next);
+  }
+  for (const p of car) if (p && !p.kind) p.kind = "car";
+  // мебель проходима — только стены/забор/машины
+  return car.concat(foot);
 }
 
 function syncTourButton() {
@@ -6343,37 +6652,41 @@ function syncTourButton() {
       : "Стартует с включением крыши · W A S D — ход, мышь — взгляд · −/= — фокус";
 }
 
+function invalidateTourMeshCaches() {
+  // реестры живут со сборкой; сбрасываем только persisted walk при смене геометрии
+}
+
 function hideDoorLeaves() {
-  scene.traverse((obj) => {
-    if (obj.userData && obj.userData.roof && obj.userData.finish === "door") obj.visible = false;
-  });
+  // полотна 3.1* ставят roof+door уже после planBox — добрать разовым traverse в реестр
+  if (!tourDoorLeaves.length) {
+    scene.traverse((obj) => {
+      if (obj.userData?.roof && obj.userData?.finish === "door") tourDoorLeaves.push(obj);
+    });
+  }
+  for (const obj of tourDoorLeaves) {
+    if (obj) obj.visible = false;
+  }
 }
 
 const tourEntryRay = new THREE.Raycaster();
 const _tourEntryOrigin = new THREE.Vector3();
 const _tourEntryDir = new THREE.Vector3();
 
-/** Стены / кровля / пол / мебель — для остановки влёта в экскурсию. */
+/** Стены / кровля / пол — из реестра сборки. */
 function tourEntryHitTargets() {
+  if (tourHitTargetsLive) return tourHitTargetsLive;
   const out = [];
-  scene.traverse((obj) => {
-    if (!obj.isMesh || !shownNode(obj) || !obj.geometry) return;
-    if (underTourFurniture(obj)) return;
+  for (const obj of tourHitMeshes) {
+    if (!obj?.isMesh || !obj.geometry) continue;
+    if (!shownNode(obj)) continue;
+    if (underTourFurniture(obj)) continue;
     const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    if (mat && mat.transparent && mat.opacity < 0.35) return;
-    if (obj.userData?.finish === "door") return;
-    if (
-      obj.userData?.roof
-      || obj.userData?.foot
-      || obj.userData?.walkTop
-      || obj.userData?.floorSlab
-      || obj.userData?.finish === "wall"
-      || obj.userData?.finish === "frame"
-    ) {
-      out.push(obj);
-    }
-  });
+    if (mat && mat.transparent && mat.opacity < 0.35) continue;
+    if (obj.userData?.finish === "door") continue;
+    out.push(obj);
+  }
   if (ground.visible) out.push(ground);
+  tourHitTargetsLive = out;
   return out;
 }
 
@@ -6385,7 +6698,7 @@ function tourEntryRayHitDist(ox, oy, oz, dx, dy, dz, maxDist) {
   tourEntryRay.set(_tourEntryOrigin, _tourEntryDir);
   tourEntryRay.far = Math.max(0.05, maxDist);
   tourEntryRay.near = 0.02;
-  const hits = tourEntryRay.intersectObjects(tourEntryHitTargets(), true);
+  const hits = tourEntryRay.intersectObjects(tourEntryHitTargets(), false);
   for (const h of hits) {
     if (!(h.distance > 0.02)) continue;
     return h.distance;
@@ -6433,22 +6746,29 @@ function startTour() {
   tourSpeed = 5;
   activeTour().setSpeed(5);
   lookPtr = null;
+  tourClockMin = Number(timeInput.value) || 540;
+  // Тени есть; shadow-map при ×30 — раз в ~120 мс (не каждый кадр).
+  renderer.shadowMap.autoUpdate = false;
+  renderer.shadowMap.needsUpdate = true;
+  tourShadowAge = 0;
   if (keepHouse) {
-    fillLight.intensity = 0.26;
-    skyLight.intensity = 0.18;
     activeDaylight().object.visible = true;
     activeDaylight().setElevation(sunElevation);
   }
+  applySun(geo);
+  tourHitTargetsLive = null;
+  const walkObstacles = getTourWalkObstacles(keepHouse);
   activeTour().start(camera, controls, {
     pose,
     keepHouse,
     // Пол по walkSurfaces (терраса/дом); иначе D2-высоты и взгляд «плывёт».
     ground: walkGround,
-    obstacles: collectWalkPolys("car").concat(keepHouse ? [] : collectWalkPolys("foot")),
+    obstacles: walkObstacles,
     // Влёт: луч взгляда останавливается о кровлю/стену.
     rayHitDist: tourEntryRayHitDist,
   });
   hideDoorLeaves();
+  tourEntryHitTargets();
   lookPtr = null;
   tourLookIgnoreUntil = performance.now() + 180; // отсечь рывок pointerlock
   if (renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
@@ -6478,8 +6798,15 @@ function stopTour(restore) {
     controls.target.copy(savedTourView.target);
     controls.update();
   }
-  fillLight.intensity = FILL_LIGHT;
-  skyLight.intensity = SKY_LIGHT;
+  // оставить время экскурсии на слайдере (в его диапазоне)
+  if (tourClockMin != null) {
+    const clamped = Math.min(1320, Math.max(240, Math.round(tourClockMin / 10) * 10));
+    timeInput.value = String(clamped);
+  }
+  tourClockMin = null;
+  renderer.shadowMap.autoUpdate = true;
+  renderer.shadowMap.needsUpdate = true;
+  tourHitTargetsLive = null;
   for (const d of [
     tourDaylight, tourDaylightD3, tourDaylightD4, tourDaylightD6,
     tourDaylightV31, tourDaylightV31a, tourDaylightV31b, tourDaylightV31c, tourDaylightV31d,
@@ -6488,6 +6815,7 @@ function stopTour(restore) {
   activeTour().clearMove();
   tourPointerLocked = false;
   if (document.pointerLockElement) document.exitPointerLock();
+  applySun(geo);
   syncTourButton();
   if (tourHud) tourHud.hidden = true;
   if (restore) saveView();
@@ -6789,6 +7117,15 @@ function frame() {
   const dt = tourStamp ? Math.min(0.05, (now - tourStamp) / 1000) : 0;
   tourStamp = now;
   if (tourActive) {
+    // сутки ×30: полные день→ночь за ~48 мин реального времени
+    if (tourClockMin == null) tourClockMin = Number(timeInput.value) || 540;
+    tourClockMin = (tourClockMin + dt * (TOUR_TIME_SCALE / 60)) % 1440;
+    applySun(geo);
+    tourShadowAge += dt;
+    if (tourShadowAge >= TOUR_SHADOW_PERIOD) {
+      tourShadowAge = 0;
+      renderer.shadowMap.needsUpdate = true;
+    }
     activeDaylight().setElevation(sunElevation);
     if (!activeTour().step(dt)) stopTour(true);
     else syncTourHud(dt);
