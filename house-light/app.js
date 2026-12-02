@@ -7836,7 +7836,8 @@ roofToggle.addEventListener("change", () => {
   syncFurnitureOrbitLock();
   saveView();
   syncTourButton();
-  if (tourFurniturePlace) tourFurniturePlace.onVariantChange();
+  // Мебель здесь не переспавниваем: крыша — только видимость (showRoofs).
+  // onVariantChange (полный loadVariant со сносом placed) — для смены варианта.
 });
 canopyToggle?.addEventListener("change", () => {
   showCanopies(canopyToggle.checked);
