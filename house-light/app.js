@@ -19,10 +19,10 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=40";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=151";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=124";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=87";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=93";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=50";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=201";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=203";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=100";
 import { prepareCarModel } from "./car-prepare.js?v=7";
 
@@ -7358,6 +7358,17 @@ try {
 const tourHud = document.getElementById("tour-hud");
 let tourFpsEMA = 60;
 let tourFpsLast = performance.now();
+let tourHudNote = "";
+let tourHudNoteUntil = 0;
+
+function showTourHudNote(text, ms = 2600) {
+  tourHudNote = text;
+  tourHudNoteUntil = performance.now() + ms;
+  if (tourHud && tourActive) {
+    tourHud.hidden = false;
+    tourHud.textContent = text;
+  }
+}
 
 function applyCameraFov(fov) {
   camera.fov = fov;
@@ -7373,7 +7384,9 @@ function syncTourHud(dt = 0.016) {
   const inst = dt > 1e-4 ? (1 / dt) : 60;
   tourFpsEMA = tourFpsEMA * 0.9 + inst * 0.1;
   tourHud.hidden = false;
-  tourHud.textContent = `FOV ${Math.round(camera.fov)}° · ${Math.round(tourFpsEMA)} FPS`;
+  tourHud.textContent = performance.now() < tourHudNoteUntil && tourHudNote
+    ? tourHudNote
+    : `FOV ${Math.round(camera.fov)}° · ${Math.round(tourFpsEMA)} FPS`;
 }
 
 function nudgeTourFov(widen) {
@@ -7425,6 +7438,130 @@ function applyCamQuery(cam, scale) {
     camera.position.copy(pos);
   }
   controls.update();
+}
+
+/** Ссылка на точную позу экскурсии: ?tour=1&pose=e,n,eye,yawDeg,pitchDeg,speed&fov=&date=&time=&style=
+ * Открытие такой ссылки сразу стартует экскурсию с этой позы (без влёта с орбиты). */
+let tourPoseFromUrl = null;
+
+function parseTourPoseQuery(params) {
+  if (params.get("tour") !== "1") return null;
+  const parts = String(params.get("pose") || "").split(",").map((part) => Number(part.trim()));
+  if (parts.length < 5 || parts.length > 6 || parts.some((n) => !Number.isFinite(n) || Math.abs(n) > 1000)) return null;
+  const [east, north, eye, yawDeg, pitchDeg, speedRaw] = parts;
+  if (eye < 0.2 || eye > 120 || yawDeg < -720 || yawDeg > 720 || pitchDeg < -89 || pitchDeg > 89) return null;
+  const pose = {
+    east,
+    north,
+    eye,
+    yaw: yawDeg * Math.PI / 180,
+    pitch: pitchDeg * Math.PI / 180,
+  };
+  const speed = Math.round(Number(speedRaw));
+  if (speed >= 1 && speed <= 9) pose.speed = speed;
+  const fov = Number(params.get("fov"));
+  if (Number.isFinite(fov) && fov >= 20 && fov <= 120) pose.fov = fov;
+  // Точное время экскурсии — из time=HH:MM как есть (слайдер округляет до 10 мин).
+  const timeMatch = /^(\d{1,2}):(\d{2})$/.exec(String(params.get("time") || "").trim());
+  if (timeMatch) {
+    const total = Number(timeMatch[1]) * 60 + Number(timeMatch[2]);
+    if (total >= 0 && total <= 1440) pose.clockMin = total;
+  }
+  return pose;
+}
+
+function tourShareUrl() {
+  const tour = activeTour();
+  const pose = tour && typeof tour.getPose === "function"
+    ? tour.getPose()
+    : {
+      east: camera.position.x,
+      north: camera.position.z,
+      eye: camera.position.y,
+      yaw: Math.atan2(controls.target.x - camera.position.x, controls.target.z - camera.position.z),
+      pitch: 0,
+      speed: tourSpeed,
+    };
+  const deg = (rad) => Math.round(rad * 180 / Math.PI * 100) / 100;
+  const poseToken = [
+    pose.east.toFixed(3),
+    pose.north.toFixed(3),
+    pose.eye.toFixed(3),
+    deg(pose.yaw).toFixed(2),
+    deg(pose.pitch).toFixed(2),
+    String(Math.round(pose.speed) || tourSpeed || 5),
+  ].join(",");
+  const url = new URL(location.pathname, location.href);
+  url.search = "";
+  url.hash = "";
+  const token = VARIANT_SHARE_TOKEN[viewVariant];
+  if (token) url.searchParams.set("variants", token);
+  url.searchParams.set("tour", "1");
+  url.searchParams.set("pose", poseToken);
+  url.searchParams.set("fov", String(Math.round(camera.fov)));
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateInput.value || "")) url.searchParams.set("date", dateInput.value);
+  // Время экскурсии идёт (×30) — снимок момента нажатия, с точностью до минуты.
+  const clock = tourClockMin != null ? tourClockMin : minutesFromTimeInput();
+  const totalMin = ((Math.floor(clock) % 1440) + 1440) % 1440;
+  url.searchParams.set("time", `${String(Math.floor(totalMin / 60)).padStart(2, "0")}:${String(totalMin % 60).padStart(2, "0")}`);
+  const styleId = currentFacadeStyleId();
+  if (styleId) url.searchParams.set("style", styleId);
+  return url.href;
+}
+
+/** Ссылка на сцену осмотра/редактирования: та же камера (позиция + цель),
+ * крыша как сейчас (в редактировании снята), вариант, стиль, дата и время. */
+function viewShareUrl() {
+  const url = new URL(location.pathname, location.href);
+  url.search = "";
+  url.hash = "";
+  const token = VARIANT_SHARE_TOKEN[viewVariant];
+  if (token) url.searchParams.set("variants", token);
+  url.searchParams.set("mode", canEditFurniture() ? "edit" : "view");
+  // Явно 0/1, чтобы чужая сохранённая крыша/навес не подменили сцену.
+  url.searchParams.set("roof", roofToggle.checked ? "1" : "0");
+  if (canopyToggle) url.searchParams.set("canopy", canopyToggle.checked ? "1" : "0");
+  url.searchParams.set("cam", camToken());
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateInput.value || "")) url.searchParams.set("date", dateInput.value);
+  url.searchParams.set("time", timeToken());
+  const styleId = currentFacadeStyleId();
+  if (styleId) url.searchParams.set("style", styleId);
+  return url.href;
+}
+
+async function copyViewSceneLink() {
+  if (tourActive) return;
+  const href = viewShareUrl();
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(href);
+      setTourFurnHint("Ссылка на сцену скопирована · L — ещё раз", "idle");
+      window.setTimeout(() => { if (!tourActive && tourFurniturePlace) tourFurniturePlace.tick(0); }, 2600);
+    } else {
+      throw new Error("clipboard");
+    }
+  } catch {
+    window.prompt("Ссылка на сцену", href);
+  }
+  return href;
+}
+
+async function copyTourPoseLink() {
+  if (!tourActive) return;
+  // Снимок синхронно: экскурсия и её часы продолжают идти, пока ждём clipboard.
+  const href = tourShareUrl();
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(href);
+      showTourHudNote("Ссылка на позу скопирована · L — ещё раз");
+    } else {
+      throw new Error("clipboard");
+    }
+  } catch {
+    showTourHudNote("Не удалось скопировать — ссылка в окне", 4000);
+    window.prompt("Ссылка на позу экскурсии", href);
+  }
+  return href;
 }
 
 function timeToken() {
@@ -7572,6 +7709,7 @@ function loadView() {
   const queryScale = Number(params.get("scale"));
   const queryDate = params.get("date");
   const queryMinutes = parseTime(params.get("time"));
+  tourPoseFromUrl = parseTourPoseQuery(params);
   let cameraOk = false;
   let styleFromStore = "";
   try {
@@ -8213,10 +8351,10 @@ function syncTourButton() {
   tourButton.classList.toggle("active", tourActive);
   tourButton.textContent = tourActive ? "Стоп" : "Экскурсия";
   tourButton.title = tourActive
-    ? "Остановить · − уже · = шире (FOV)"
+    ? "Остановить · L — ссылка на позу · − уже · = шире (FOV)"
     : roofToggle.checked
-      ? "Стрелки и W A S D — ход, мышь — взгляд, ПКМ — прыжок, цифры 1–9 — скорость, −/= — фокус"
-      : "Стартует с включением крыши · W A S D — ход, мышь — взгляд · −/= — фокус";
+      ? "Стрелки и W A S D — ход, мышь — взгляд, ПКМ — прыжок, цифры 1–9 — скорость, −/= — фокус, L — ссылка на позу"
+      : "Стартует с включением крыши · W A S D — ход, мышь — взгляд · −/= — фокус, L — ссылка на позу";
 }
 
 function invalidateTourMeshCaches() {
@@ -8276,7 +8414,7 @@ function tourEntryRayHitDist(ox, oy, oz, dx, dy, dz, maxDist) {
   return null;
 }
 
-function startTour() {
+function startTour(poseOverride = null) {
   const keepHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
   const tourReady = keepHouse || !!tourPoseOf[viewVariant];
   if (tourActive || !tourReady) return;
@@ -8296,13 +8434,21 @@ function startTour() {
   if (lookDir.lengthSq() < 1e-8) lookDir.set(0, 0, -1);
   else lookDir.normalize();
   const horiz = Math.hypot(lookDir.x, lookDir.z) || 1e-6;
-  const pose = {
-    east: camera.position.x,
-    north: camera.position.z,
-    yaw: Math.atan2(lookDir.x, lookDir.z),
-    pitch: Math.atan2(lookDir.y, horiz),
-    eye: camera.position.y,
-  };
+  const pose = poseOverride && Number.isFinite(poseOverride.east) && Number.isFinite(poseOverride.north)
+    ? {
+      east: poseOverride.east,
+      north: poseOverride.north,
+      yaw: Number.isFinite(poseOverride.yaw) ? poseOverride.yaw : Math.atan2(lookDir.x, lookDir.z),
+      pitch: Number.isFinite(poseOverride.pitch) ? poseOverride.pitch : Math.atan2(lookDir.y, horiz),
+      eye: Number.isFinite(poseOverride.eye) ? poseOverride.eye : camera.position.y,
+    }
+    : {
+      east: camera.position.x,
+      north: camera.position.z,
+      yaw: Math.atan2(lookDir.x, lookDir.z),
+      pitch: Math.atan2(lookDir.y, horiz),
+      eye: camera.position.y,
+    };
   savedTourView = {
     pos: camera.position.clone(),
     target: controls.target.clone(),
@@ -8310,20 +8456,26 @@ function startTour() {
   controls.enabled = false;
   tourActive = true;
   document.body.classList.add("tour-active");
-  // near < GAP (0.20), иначе у стены клип и «смотрю сквозь стену»
+  // near ≤ GAP_REVEAL (0.02): у углов камера проходит в 2 см от вершины,
+  // при большем near торец клиппится и на мгновение «смотрю сквозь стену»
   if (camera.userData._orbitNear == null) camera.userData._orbitNear = camera.near;
   if (camera.userData._orbitFov == null) camera.userData._orbitFov = camera.fov;
-  camera.near = 0.05;
+  camera.near = 0.02;
   // Не прыгать 42°→55° в первый кадр — это выглядит как «перерисовка» дома.
   // Старт с текущего орбитального FOV; −/= по-прежнему меняют.
   tourFov = Math.max(TOUR_FOV_MIN, Math.min(TOUR_FOV_MAX, camera.fov || TOUR_FOV_ORBIT));
   if (Math.abs(camera.fov - tourFov) > 0.05) applyCameraFov(tourFov);
   else camera.updateProjectionMatrix(); // near уже сменили
   tourStamp = performance.now();
-  tourSpeed = 5;
-  activeTour().setSpeed(5);
+  // Поза из ссылки: свой FOV, скорость и точное время — не орбитальные умолчания.
+  if (poseOverride && Number.isFinite(poseOverride.fov)) {
+    tourFov = Math.max(TOUR_FOV_MIN, Math.min(TOUR_FOV_MAX, poseOverride.fov));
+    applyCameraFov(tourFov);
+  }
+  tourSpeed = poseOverride && Number.isFinite(poseOverride.speed) ? poseOverride.speed : 5;
+  activeTour().setSpeed(tourSpeed);
   lookPtr = null;
-  tourClockMin = minutesFromTimeInput();
+  tourClockMin = poseOverride && Number.isFinite(poseOverride.clockMin) ? poseOverride.clockMin : minutesFromTimeInput();
   // Тени — сильно отложить; первый rebuild тоже через очередь.
   renderer.shadowMap.autoUpdate = false;
   tourShadowAge = -2.5;
@@ -8483,7 +8635,14 @@ function tourFurnitureNested() {
 
 window.addEventListener("keydown", (event) => {
   if (furnitureCatalogApi?.isOpen()) return;
-  if (event.target instanceof Element && event.target.closest("input, textarea")) return;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+
+  // L в осмотре/редактировании — ссылка на эту сцену (камера, крыша, стиль, время).
+  if (!tourActive && event.code === "KeyL" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    copyViewSceneLink();
+    return;
+  }
 
   // Осмотр без крыши: C/X/стрелки/Esc, без pointer lock.
   if (!tourActive) {
@@ -8509,6 +8668,13 @@ window.addEventListener("keydown", (event) => {
   if (event.code === "KeyM" && !event.ctrlKey && !event.altKey && !event.metaKey) {
     event.preventDefault();
     furnitureCatalogApi?.setOpen(true);
+    return;
+  }
+
+  // L — ссылка на точную позу экскурсии (вариант, позиция, угол, FOV, дата/время, стиль).
+  if (event.code === "KeyL" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    copyTourPoseLink();
     return;
   }
 
@@ -9131,6 +9297,14 @@ async function makeStyleThumbs() {
   document.title = "Свет дома, Абрикосовая 22";
   console.log("makethumbs done", done);
   location.reload();
+}
+
+// Ссылка с позой (L в экскурсии): сразу в экскурсию с места/угла/времени из URL.
+// Задержка — чтобы каталог мебели и ленивые коллайдеры успели подняться.
+if (tourPoseFromUrl) {
+  window.setTimeout(() => {
+    if (!tourActive && tourPoseFromUrl) startTour(tourPoseFromUrl);
+  }, 400);
 }
 
 window.makeStyleThumbs = makeStyleThumbs;

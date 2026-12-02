@@ -35,6 +35,8 @@ const RAIL_COAST = 0.20;
 const OPENING_MIN = 0.70;
 /** У угла/торца стены — почти без запаса. 0.65 клинил нишу: цепляло задолго до шкафа. */
 const CORNER_ZONE = 0.28;
+/** Промежуточные точки хода: slide() режет сдвиг кадра на куски не длиннее этого. */
+const SLIDE_CHUNK = 0.025;
 const JAMB_EDGE = 0.70;
 const PITCH_MIN = -75 * Math.PI / 180;
 const PITCH_MAX = 80 * Math.PI / 180;
@@ -1392,17 +1394,161 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
   }
 
   /**
+   * Торец стены как временный рельс — только когда длинная грань не нашлась.
+   * У свободного конца стены (не у длинной грани) лобовой упор иначе не
+   * скользит никак: игрок застревает перед торцом между стеной и шкафом.
+   * По торцу доводим до угла; дальше coast/refresh переводят на длинную
+   * грань или в свободный ход. Рельс уже активного скольжения не перехватывает:
+   * beginSlideMode зовётся только из freeWalk при реальном упоре.
+   */
+  /**
+   * За торцом грани в той же плоскости продолжается другая грань
+   * (стена коридора → торец шкафов впритык): стык, а не конец рельса.
+   * hasRailSupport такие грани отсекает как «уступ» — здесь они и нужны.
+   */
+  function hasCoplanarContinuation(px, py, g) {
+    for (const c of faceCandidates(px, py, { pdMin: 0.03, pdMax: 0.22 })) {
+      if (c.poly === g.poly || c.edge.edgeLen < 0.55) continue;
+      if (Math.abs(c.tx * g.tx + c.ty * g.ty) < 0.85) continue;
+      if (c.nx * g.nx + c.ny * g.ny < 0.85) continue;
+      if (c.s < -0.05 || c.s > c.edge.edgeLen + 0.05) continue;
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Единый скан граней-кандидатов на рельс вокруг игрока: все грани стен и
+   * шкафов с дистанцией pd в заданной полосе. Нормаль — наружу (от центроида),
+   * s — проекция на грань без клампа, edge.along/q — с клампом на сегмент.
+   * Правила захвата (endFaceGlide/tightAlongGlide/beginSlideMode) — тонкие
+   * фильтры поверх этого скана, а не отдельные обходы полигонов.
+   */
+  function faceCandidates(px, py, { wallsOnly = false, pdMin = 0, pdMax = Infinity } = {}) {
+    const out = [];
+    for (const poly of colliders) {
+      if (skip(poly)) continue;
+      if (wallsOnly ? !isWallPoly(poly) : (!isWallPoly(poly) && poly.kind !== "furn-wall")) continue;
+      if (pointInPoly(px, py, poly)) continue;
+      const [cx, cy] = polyCentroid(poly);
+      for (let i = 0; i < poly.length; i++) {
+        const a = poly[i];
+        const b = poly[(i + 1) % poly.length];
+        const edx = b[0] - a[0];
+        const edy = b[1] - a[1];
+        const edgeLen = Math.hypot(edx, edy);
+        if (edgeLen < 1e-8) continue;
+        const tx = edx / edgeLen;
+        const ty = edy / edgeLen;
+        let nx = -ty;
+        let ny = tx;
+        if ((cx - a[0]) * nx + (cy - a[1]) * ny > 0) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const pd = (px - a[0]) * nx + (py - a[1]) * ny;
+        if (pd < pdMin || pd > pdMax) continue;
+        const s = (px - a[0]) * tx + (py - a[1]) * ty;
+        const along = Math.max(0, Math.min(edgeLen, s));
+        out.push({
+          poly,
+          edge: {
+            d: pd,
+            qx: a[0] + along * tx,
+            qy: a[1] + along * ty,
+            tx: edx,
+            ty: edy,
+            atVertex: along < CORNER_ZONE || edgeLen - along < CORNER_ZONE,
+            nearVertex: along < CORNER_ZONE || edgeLen - along < CORNER_ZONE,
+            along,
+            sRaw: s,
+            edgeLen,
+          },
+          nx, ny, tx, ty, d: pd, s,
+        });
+      }
+    }
+    return out;
+  }
+
+  /** Короткий торец стены как рельс (edgeLen < 0.62): особые правила выхода у угла. */
+  function isShortEndRail(glide) {
+    return (glide?.edge?.edgeLen ?? 1) < 0.62;
+  }
+
+  /**
+   * Ход впритирку вдоль длинной грани почти параллельно ей: wish в грань
+   * почти не давит (into≈0), faceHitAlongWish такую грань не видит, а шаг
+   * свободным ходом уже упёрся (игрок внутри полосы GAP у грани). Без рельса
+   * игрок залипает на плоскости соседнего торца у угла. Включаем рельс по
+   * грани: snap выведет на GAP, дальше — обычное скольжение вдоль.
+   */
+  function tightAlongGlide(px, py, wx, wy) {
+    let best = null;
+    for (const c of faceCandidates(px, py, { pdMin: 0.005, pdMax: GAP_SLIDE + 0.04 })) {
+      const minE = c.poly.kind === "furn-wall" ? 0.55 : 0.85;
+      if (c.edge.edgeLen < minE) continue;
+      if (c.s < -0.02 || c.s > c.edge.edgeLen + 0.02) continue;
+      const into = wx * c.nx + wy * c.ny;
+      if (into < -0.35 || into > 0.05) continue;
+      if (Math.abs(wx * c.tx + wy * c.ty) < 0.3) continue;
+      if (!best || c.d < best.d) best = c;
+    }
+    return best;
+  }
+
+  function endFaceGlide(px, py, wx, wy) {
+    let best = null;
+    for (const c of faceCandidates(px, py, { wallsOnly: true, pdMin: 0.01, pdMax: GAP_SLIDE + 0.04 })) {
+      if (c.edge.edgeLen < 0.18 || c.edge.edgeLen > 0.60) continue;
+      if (c.s < 0.02 || c.s > c.edge.edgeLen - 0.02) continue;
+      if (wx * c.nx + wy * c.ny > -0.12) continue;
+      const alongF = wx * c.tx + wy * c.ty;
+      // Почти лобовой упор в торец не скользит (нет дрейфа), но если угол
+      // в стороне касательной рядом — доводим до угла и уходим за него.
+      const dCorner = alongF >= 0 ? c.edge.edgeLen - c.s : c.s;
+      if (Math.abs(alongF) < 0.10 && !(Math.abs(alongF) >= 0.03 && dCorner <= 0.12)) continue;
+      if (!best || c.d < best.d) best = c;
+    }
+    return best;
+  }
+
+  /**
    * ВКЛЮЧЕНИЕ скольжения — только по реальному упору:
    * уже стоим у грани (pd≈GAP, а не прогноз луча на метр), проекция строго
    * внутри реального сегмента (не на продлении за торец/косяк и не у самого
    * торца), wish реально идёт в грань и у него есть касательная составляющая.
    * Продление за край (extendGlidePastEnd/coast) режим НЕ включает —
    * оно работает только внутри refreshSlideMode при уже активном скольжении.
+   *
+   * Захват рельса — три правила по приоритету (грани берёт faceCandidates):
+   * 1) длинная грань по wish (faceHitAlongWish); у торца сегмента допустима,
+   *    если за ним соосное продолжение другой грани (стык, не проём);
+   * 2) торец стены 0.18–0.60 (endFaceGlide) — короткий рельс до угла;
+   * 3) длинная грань впритирку при почти параллельном wish (tightAlongGlide).
    */
   function beginSlideMode(px, py, wx, wy) {
     // maxDist≈0: только грань, в которую уже упёрлись (t=0 в faceHitAlongWish)
     const g = faceHitAlongWish(px, py, wx, wy, 0.02);
-    if (!g) {  return null; }
+    if (!g) {
+      const end = endFaceGlide(px, py, wx, wy) || tightAlongGlide(px, py, wx, wy);
+      if (!end) return null;
+      const alongEnd = wx * end.tx + wy * end.ty;
+      const signEnd = alongEnd >= 0 ? 1 : -1;
+      lastAlongSign = signEnd;
+      const slideEnd = {
+        poly: end.poly,
+        tx: end.tx,
+        ty: end.ty,
+        nx: end.nx,
+        ny: end.ny,
+        edge: end.edge,
+        d: end.d,
+        sign: signEnd,
+      };
+      rememberRail(slideEnd);
+      return slideEnd;
+    }
     // торец стены не рельс (без перехода на длинную грань того же полигона —
     // иначе косяк двери захватывает рельсу поперёк хода)
     const minRail = g.poly?.kind === "furn-wall" ? 0.55 : 0.85;
@@ -1412,11 +1558,17 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     // реальный упор: не дальше GAP + один подшаг freeWalk
     if (pd > GAP_SLIDE + 0.04) {  return null; }
     if (pd < 0.01) {  return null; } // глубоко в стене — сначала pushOut
-    // проекция — внутри сегмента, не на воображаемом продлении и не у торца
+    // проекция — внутри сегмента, не на воображаемом продлении и не у торца;
+    // исключение — стык: за торцом в той же плоскости продолжается другая
+    // грань (стена коридора → шкаф), тогда упор у торца настоящий
     const sRaw = g.edge.sRaw != null ? g.edge.sRaw : g.edge.along;
     const endMargin = Math.min(0.12, g.edge.edgeLen * 0.15);
     if (sRaw < endMargin || sRaw > g.edge.edgeLen - endMargin) {
-      return null;
+      const toEnd = sRaw < endMargin ? -1 : 1;
+      const distEnd = sRaw < endMargin ? sRaw : g.edge.edgeLen - sRaw;
+      const probeX = px + g.tx * toEnd * (Math.max(0, distEnd) + 0.2);
+      const probeY = py + g.ty * toEnd * (Math.max(0, distEnd) + 0.2);
+      if (!hasCoplanarContinuation(probeX, probeY, g)) return null;
     }
     const into = wx * g.nx + wy * g.ny;
     // нет движения в грань — нет упора (проход мимо стены режим не включает)
@@ -1545,6 +1697,17 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
 
   /** Широкий проём / внешний угол — выйти из скольжения (ход продолжается). */
   function largeOpeningOnRail(px, py, glide, sign, wx = 0, wy = 0) {
+    // короткий торец: «проём» впереди — это его угол, до него доводит сам рельс;
+    // у самого угла (≤3 см) отпускаем в штатную логику внешнего угла
+    if (isShortEndRail(glide) && glide.poly) {
+      const ce = closestEdge(px, py, glide.poly);
+      if (ce && ce.edgeLen < 0.62 && ce.edgeLen > 1e-8) {
+        const sg0 = sign || glide.sign || 1;
+        const toB = (glide.tx * ce.tx + glide.ty * ce.ty) * sg0 >= 0;
+        const distEnd = toB ? ce.edgeLen - ce.along : ce.along;
+        if (distEnd > 0.03) return false;
+      }
+    }
     const sg = sign || glide.sign || 1;
     // wish ушёл в проём поперёк рельса (дверь при скольжении вдоль стены)
     if ((wx * glide.nx + wy * glide.ny) < -0.25
@@ -1666,8 +1829,10 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       : activeSlide.sign;
     if (pd > RAIL_ENGAGE + 0.15 && largeOpeningOnRail(px, py, next, sg, wx, wy)) {  return null; }
     if (away > 0.45 && canEnterOpening(px, py, wx, wy, next)) {  return null; }
-    // wish в проём поперёк рельса — не тащим виртуальную рельсу через дверь
-    if ((wx * next.nx + wy * next.ny) < -0.25
+    // wish в проём поперёк рельса — не тащим виртуальную рельсу через дверь;
+    // короткий торец не бросаем: свободное продолжение вдоль него — путь к углу
+    const shortEndRail = isShortEndRail(next);
+    if (!shortEndRail && (wx * next.nx + wy * next.ny) < -0.25
       && canEnterOpening(px, py, wx, wy, next)) {  return null; }
     if (pd > RAIL_ENGAGE + 0.55 && !hasRailSupport(px, py, next)
       && canEnterOpening(px, py, wx, wy, next)) {
@@ -2070,7 +2235,29 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     return [px, py];
   }
 
+  /**
+   * Ход кадра — с промежуточными точками: любой сдвиг режется на куски
+   * ≤ SLIDE_CHUNK, чтобы захват рельса, проёмы и refresh пересчитывались
+   * на каждой промежуточной точке, а не только в конечной точке кадра
+   * (при скорости ×9 кадр — до 0,59 м).
+   */
   function slide(px, py, dx, dy) {
+    const dist = Math.hypot(dx, dy);
+    if (dist <= SLIDE_CHUNK) return slideOnce(px, py, dx, dy);
+    const chunks = Math.ceil(dist / SLIDE_CHUNK);
+    const sx = dx / chunks;
+    const sy = dy / chunks;
+    for (let i = 0; i < chunks; i++) {
+      const [nx, ny] = slideOnce(px, py, sx, sy);
+      const moved = Math.hypot(nx - px, ny - py);
+      px = nx;
+      py = ny;
+      if (moved < 1e-7) break; // упёрлись намертво — остальные куски тот же стоп
+    }
+    return [px, py];
+  }
+
+  function slideOnce(px, py, dx, dy) {
     rememberFree(px, py);
     [px, py] = extractFromInside(px, py);
     const dist = Math.hypot(dx, dy);
@@ -2273,6 +2460,10 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
 
   return {
     get active() { return active; },
+    /** Точная поза для ссылки-воспроизведения (L в экскурсии). */
+    getPose() {
+      return { east: e, north: n, eye, yaw, pitch, speed };
+    },
     /** Сколько коллайдеров kind в текущих obstacles (debug / __house). */
     countObstacles(kind) {
       if (kind == null) return obstacles.length;
