@@ -5,9 +5,8 @@ import * as THREE from "three";
 
 export function markHouseFloor(mesh) {
   if (!mesh?.material) return mesh;
-  mesh.material.polygonOffset = true;
-  mesh.material.polygonOffsetFactor = 2;
-  mesh.material.polygonOffsetUnits = 2;
+  // Без polygonOffset: положительный сдвиг на дальней камере уводил пол
+  // вглубь за верх цоколя (на 12 см ниже) — цоколь визуально перекрывал пол.
   mesh.userData.floorSlab = true;
   // Верх плиты → walkGround (иначе мебель садится на цоколь 0.45 при полу 0.57).
   try {
@@ -118,10 +117,8 @@ export function addVar31FurnitureFloor(api, floorZ) {
     depthWrite: false,
     depthTest: true,
     side: THREE.FrontSide,
-    polygonOffset: true,
-    // Назад в глубину — не пробивается сквозь наружные стены.
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 2,
+    // Без polygonOffset (как у плиты пола): иначе на дальней камере
+    // подложка уходит вглубь за пол/цоколь и пропадает.
   });
   mesh.castShadow = false;
   mesh.receiveShadow = false;
