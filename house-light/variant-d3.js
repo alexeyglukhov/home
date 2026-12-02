@@ -2982,17 +2982,18 @@ export function buildVariantD3(api) {
       const mesh = addMesh(geom, 0x222222, false);
       delete mesh.userData.finish;
       mesh.material.dispose();
-      mesh.material = new THREE.MeshBasicMaterial({
+      mesh.material = new THREE.MeshLambertMaterial({
         color: 0x222222,
         transparent: true,
         opacity: 0.9,
         depthWrite: false,
+        depthTest: true,
         side: THREE.DoubleSide,
         polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
+        polygonOffsetFactor: 2,
+        polygonOffsetUnits: 2,
       });
-      mesh.renderOrder = 1;
+      mesh.renderOrder = -1;
     };
     const opposite = { w: "e", e: "w", n: "s", s: "n" };
     const flight = (quads, outer) => {

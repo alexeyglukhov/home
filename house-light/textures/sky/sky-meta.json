@@ -11,5 +11,5 @@
     "sunset": "https://polyhaven.com/a/qwantani_sunset_puresky",
     "sunrise": "https://polyhaven.com/a/qwantani_sunrise_puresky"
   },
-  "note": "Day: little-clouds.jpg stretched on upper hemisphere mesh (no bake). Night: zenith azimuthal equirect bake."
+  "note": "Day: little-clouds mirrored pano on upper hemisphere. Night: ESO zenith equirect. No zenith blur bake."
 }

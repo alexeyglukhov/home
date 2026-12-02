@@ -143,7 +143,7 @@ export function addVar31FurnitureFloor(api, floorZ) {
 
   const mesh = addMesh(geom, 0xffffff, false);
   mesh.material.dispose();
-  mesh.material = new THREE.MeshBasicMaterial({
+  mesh.material = new THREE.MeshLambertMaterial({
     map: texture(),
     transparent: true,
     opacity: OPACITY,

@@ -110,7 +110,7 @@ export function addVar31FurnitureFloor(api, floorZ) {
 
   const mesh = addMesh(geom, 0xffffff, false);
   mesh.material.dispose();
-  mesh.material = new THREE.MeshBasicMaterial({
+  mesh.material = new THREE.MeshLambertMaterial({
     map: texture(),
     transparent: true,
     opacity: OPACITY,
@@ -119,12 +119,13 @@ export function addVar31FurnitureFloor(api, floorZ) {
     depthTest: true,
     side: THREE.FrontSide,
     polygonOffset: true,
-    polygonOffsetFactor: -4,
-    polygonOffsetUnits: -4,
+    // Назад в глубину — не пробивается сквозь наружные стены.
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
   });
   mesh.castShadow = false;
   mesh.receiveShadow = false;
-  mesh.renderOrder = 3; // выше плитки парковки (renderOrder 2)
+  mesh.renderOrder = -1;
   mesh.userData.furniturePlan = true;
   delete mesh.userData.finish;
   return mesh;

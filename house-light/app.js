@@ -10,29 +10,82 @@ import { FURNITURE_D } from "./furniture-d.js?v=7";
 import { WALL_LINES } from "./wall-sketch.js?v=2";
 import { buildFacadeOverlays, paintFacadeFaces, wallFace } from "./facade-overlay.js?v=102";
 import { FACADE_CHOICES, applyFacadeStyle } from "./facade-styles.js?v=86";
-import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=93";
-import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=15";
-import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=29";
-import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=39";
-import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=53";
-import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=25";
-import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=39";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=143";
-import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=122";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=36";
+import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=94";
+import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=16";
+import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=30";
+import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=40";
+import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=54";
+import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=26";
+import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=40";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=150";
+import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=124";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=87";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=48";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=155";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=50";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=201";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=100";
-import { prepareCarModel } from "./car-prepare.js?v=6";
+import { prepareCarModel } from "./car-prepare.js?v=7";
 
 const panel = document.getElementById("panel");
 const dateInput = document.getElementById("date");
 const timeInput = document.getElementById("time");
+const timePlayBtn = document.getElementById("time-play");
 const clock = document.getElementById("clock");
 const sunInfo = document.getElementById("sun");
 const roofToggle = document.getElementById("roof");
 const canopyToggle = document.getElementById("canopy");
+const sceneBusyEl = document.getElementById("scene-busy");
+const sceneBusyMsg = document.getElementById("scene-busy-msg");
+const sceneBusyBar = document.getElementById("scene-busy-bar");
+let sceneBusyDepth = 0;
+
+function showSceneBusy(msg = "Готовим сцену…", progress = null, opts = {}) {
+  sceneBusyDepth += 1;
+  if (sceneBusyEl) {
+    sceneBusyEl.hidden = false;
+    // blocking только для тяжёлой сборки варианта; мебель — панель снизу без блокировки.
+    sceneBusyEl.classList.toggle("blocking", opts.block === true);
+  }
+  if (sceneBusyMsg) sceneBusyMsg.textContent = msg;
+  if (sceneBusyBar) {
+    if (progress == null || !Number.isFinite(progress)) sceneBusyBar.style.width = "18%";
+    else sceneBusyBar.style.width = `${Math.max(0, Math.min(100, progress * 100))}%`;
+  }
+  // OrbitControls игнорит wheel, пока state !== NONE (залипший drag).
+  // Сброс при появлении индикатора — чтобы зум снова работал.
+  if (typeof controls !== "undefined" && controls && !opts.block) {
+    try {
+      controls.enabled = false;
+      controls.enabled = true;
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function updateSceneBusy(msg, progress = null) {
+  if (sceneBusyMsg && msg != null && msg !== "") sceneBusyMsg.textContent = msg;
+  if (sceneBusyBar && progress != null && Number.isFinite(progress)) {
+    sceneBusyBar.style.width = `${Math.max(0, Math.min(100, progress * 100))}%`;
+  }
+}
+
+function hideSceneBusy() {
+  sceneBusyDepth = Math.max(0, sceneBusyDepth - 1);
+  if (sceneBusyDepth === 0 && sceneBusyEl) {
+    sceneBusyEl.hidden = true;
+    sceneBusyEl.classList.remove("blocking");
+  }
+}
+
+/** Принудительно снять busy (мебель/сбой) — не оставлять залипший blocking-оверлей. */
+function forceHideSceneBusy() {
+  sceneBusyDepth = 0;
+  if (sceneBusyEl) {
+    sceneBusyEl.hidden = true;
+    sceneBusyEl.classList.remove("blocking");
+  }
+}
 
 const GL_RETRY_KEY = "house-gl-retry";
 function createRenderer() {
@@ -74,6 +127,13 @@ window.addEventListener("pagehide", () => {
 });
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) location.reload();
+  else if (glAlive && !frameHandle) frameHandle = requestAnimationFrame(frame);
+});
+document.addEventListener("visibilitychange", () => {
+  // Не запускаем прогрев каталога. Только возвращаем цикл кадра, если pagehide его снял.
+  if (!document.hidden && glAlive && !frameHandle) {
+    frameHandle = requestAnimationFrame(frame);
+  }
 });
 renderer.domElement.addEventListener("webglcontextlost", (event) => {
   event.preventDefault();
@@ -91,7 +151,7 @@ renderer.domElement.addEventListener("webglcontextrestored", () => {
 });
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.35, 900);
+const camera = new THREE.PerspectiveCamera(66, window.innerWidth / window.innerHeight, 0.35, 900);
 camera.position.set(24, 36, -52);
 
 const controls = new OrbitControls(camera, renderer.domElement);
@@ -122,6 +182,16 @@ sun.shadow.normalBias = 0.04;
 }
 scene.add(sun);
 scene.add(sun.target);
+
+/** Фонарь экскурсии — всегда в сцене (dim), без смены NUM_POINT_LIGHTS.
+ *  Не на камере: каждый кадр стоит на потолке над игроком (XZ камеры, Y ≈ потолок). */
+const tourHeadLight = new THREE.PointLight(0xfff1de, 1e-4, 9, 1.85);
+tourHeadLight.castShadow = false;
+tourHeadLight.name = "tour-follow-ceiling";
+scene.add(tourHeadLight);
+scene.add(camera);
+/** Над глазом (~1.75) до потолка (~2.9): +1.15 м. */
+const TOUR_FOLLOW_CEIL_ABOVE_EYE = 1.15;
 
 /** Луна: направление + диск с фазами (астрономические az/el как у солнца). */
 const moon = new THREE.DirectionalLight(0xc8d6ff, 0);
@@ -162,6 +232,12 @@ scene.add(moonDisk);
  */
 const skyDomeCenter = new THREE.Vector3(0, 0, 0);
 let skyDomeRadius = 150;
+/** Радиус описанной окружности участка (для градиента земли). */
+let skyDomeSiteR = 40;
+/** Трава участка без плитки — приглушённый естественный зелёный. */
+const PLOT_GRASS = 0xa3b882;
+/** Светло-зелёный у основания купола. */
+const GROUND_RIM_GREEN = 0xe6eddc;
 const _domeDir = new THREE.Vector3();
 const _domePos = new THREE.Vector3();
 const _skyPole = new THREE.Vector3();
@@ -172,11 +248,15 @@ const _skyEast = new THREE.Vector3();
 const _skyNorth = new THREE.Vector3();
 const _skyUp = new THREE.Vector3(0, 1, 0);
 
-const SKY_NIGHT_URL = "./textures/sky/night-milkyway-4k.jpg?v=27";
-/** День: исходное фото на полусферу (верх → зенит, низ → горизонт). */
-const SKY_DAY_URL = "./textures/sky/little-clouds.jpg?v=2";
+const SKY_NIGHT_URL = "./textures/sky/night-milkyway-4k.jpg?v=33";
+/** День: mirrored little-clouds на полной полусфере. */
+const SKY_DAY_URL = "./textures/sky/little-clouds.jpg?v=13";
 const SKY_SUNSET_URL = "./textures/sky/sunset-4k.jpg?v=1";
 const SKY_SUNRISE_URL = "./textures/sky/sunrise-4k.jpg?v=1";
+/** Фрагмент дневного неба (белое облако + синь) с α=1 в центре и квадратичным краем. */
+const SKY_DAY_ZENITH_CLOUD_URL = "./textures/sky/little-clouds-zenith.png?v=3";
+/** Маленькое облачко в зените (рад от полюса до края). */
+const DAY_ZENITH_CLOUD_ANG = 0.44;
 /** Доля U яркого солнца на equirect-панорамах. */
 const SKY_DAY_SUN_U = 0.5;
 const SKY_SUNSET_SUN_U = 0.6045;
@@ -191,18 +271,19 @@ function skySmoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
-/** Веса слоёв неба по высоте солнца (°). morning=true → рассветные цвета. */
+/** Веса слоёв неба по высоте солнца (°). morning=true → рассветные цвета.
+ * Короткие сумерки/рассвет → длинная ночь. Пороги по el (°): сезон уже
+ * заложен в sunPosition (зимой солнце ниже дольше — ночь сама длиннее). */
 function skyPhaseWeights(elDeg, morning) {
-  // день: полный выше ~14°, гаснет к горизонту и ниже
-  const day = skySmoothstep(-2, 14, elDeg);
-  // ночь/звёзды: после заката чернеет, звёзды проступают
-  const night = 1 - skySmoothstep(-10, 1, elDeg);
-  // сумерки (фото заката/рассвета): колокол вокруг горизонта
-  const twRaw = Math.exp(-0.5 * Math.pow((elDeg - 1.5) / 6.5, 2));
-  const twilight = twRaw * (1 - night * 0.35);
+  // День почти полный выше ~5°, быстро гаснет у горизонта.
+  const day = skySmoothstep(-1, 5, elDeg);
+  // Ночь почти полная уже при el ≲ −4°; звёзды вспыхивают сразу после заката.
+  const night = 1 - skySmoothstep(-5, 1, elDeg);
+  // Узкий колокол сумерек (±~3–4° вокруг горизонта).
+  const twRaw = Math.exp(-0.5 * Math.pow((elDeg - 0.2) / 3.2, 2));
+  const twilight = twRaw * (1 - night * 0.55) * (1 - day * 0.35);
   const sunrise = morning ? twilight : 0;
   const sunset = morning ? 0 : twilight;
-  // нормализация, чтобы сумма ≈ 1 (без пересвета)
   let s = day + night + sunrise + sunset;
   if (s < 1e-6) s = 1;
   return {
@@ -210,10 +291,132 @@ function skyPhaseWeights(elDeg, morning) {
     night: night / s,
     sunrise: sunrise / s,
     sunset: sunset / s,
-    // отдельный множитель «насколько уже темно» для clear/освещения
-    darkness: Math.max(0, Math.min(1, (4 - elDeg) / 12)),
+    // clear/свет: быстро темнеет после заката
+    darkness: Math.max(0, Math.min(1, (2 - elDeg) / 7)),
     morning,
   };
+}
+
+/** Пороги шкалы = границы сумерек из skyPhaseWeights (−5° / +5°). */
+const TIME_MARK_DAWN_START_EL = -5;
+const TIME_MARK_DAWN_END_EL = 5;
+const TIME_MARK_SUNSET_START_EL = 5;
+const TIME_MARK_SUNSET_END_EL = -5;
+
+const TIME_MARK_ICONS = {
+  // Краешек жёлтого солнца над горизонтом + короткие лучики вверх
+  dawnStart: `<svg viewBox="0 0 16 14" aria-hidden="true" fill="none">
+    <g stroke="#e0a020" stroke-width="1.15" stroke-linecap="round">
+      <path d="M8 1.1v1.7M4.2 2.6l1 1.1M11.8 2.6l-1 1.1M2.4 5.2h1.7M12 5.2h1.6"/>
+    </g>
+    <path d="M1 10.2h14" stroke="#6b5a45" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M4.1 10.2a3.9 3.9 0 0 1 7.8 0Z" fill="#f2c23a" stroke="#d49a18" stroke-width="0.7"/>
+  </svg>`,
+  // Полное белое солнце с явными лучиками
+  dawnEnd: `<svg viewBox="0 0 16 14" aria-hidden="true" fill="none">
+    <g stroke="#e8b84a" stroke-width="1.25" stroke-linecap="round">
+      <path d="M8 .9v2.1M8 11v2.1M1.1 7h2.1M12.8 7h2.1"/>
+      <path d="M3.05 2.3l1.5 1.5M11.45 10.2l1.5 1.5M3.05 11.7l1.5-1.5M11.45 3.8l1.5-1.5"/>
+    </g>
+    <circle cx="8" cy="7" r="3.15" fill="#fffaf0" stroke="#e2c878" stroke-width="0.85"/>
+  </svg>`,
+  // Половина заходящего красного солнца + красные лучики
+  sunsetStart: `<svg viewBox="0 0 16 14" aria-hidden="true" fill="none">
+    <g stroke="#e06030" stroke-width="1.15" stroke-linecap="round">
+      <path d="M8 1.2v1.7M4.1 2.7l1 1.1M11.9 2.7l-1 1.1M2.2 5.4h1.7M12.1 5.4h1.7"/>
+    </g>
+    <path d="M1 10.2h14" stroke="#6b5a45" stroke-width="1.25" stroke-linecap="round"/>
+    <path d="M3.7 10.2a4.3 4.3 0 0 1 8.6 0Z" fill="#e85a2e" stroke="#b83a18" stroke-width="0.7"/>
+  </svg>`,
+  // Светлый серп: диск + вырез цветом панели (без evenodd-ловушки → чёрный круг)
+  // Белый серп на чёрном кружке
+  sunsetEnd: `<svg viewBox="0 0 16 14" aria-hidden="true">
+    <circle cx="8" cy="7" r="5.15" fill="#1a1c22"/>
+    <circle cx="7.15" cy="7" r="3.35" fill="#f5f7fb"/>
+    <circle cx="9.45" cy="6.15" r="2.85" fill="#1a1c22"/>
+  </svg>`,
+};
+
+let _timeMarksDateKey = "";
+let _timeMarksCache = null;
+
+function sunElAtDayMinute(year, month, day, dayMin, lat, lon) {
+  const hour = dayMin / 60;
+  return sunPosition(year, month, day, hour, 0, lat, lon).el;
+}
+
+/** Минута суток, когда высота солнца пересекает targetEl (rising / setting). */
+function findSunElCrossing(year, month, day, lat, lon, targetEl, rising) {
+  let prevEl = sunElAtDayMinute(year, month, day, 0, lat, lon);
+  let prevM = 0;
+  const step = 4;
+  for (let m = step; m <= 1440; m += step) {
+    const el = sunElAtDayMinute(year, month, day, m, lat, lon);
+    const crossed = rising
+      ? prevEl < targetEl && el >= targetEl
+      : prevEl > targetEl && el <= targetEl;
+    if (crossed) {
+      const span = el - prevEl;
+      const t = Math.abs(span) < 1e-6 ? 0 : (targetEl - prevEl) / span;
+      return Math.max(0, Math.min(1440, prevM + step * Math.max(0, Math.min(1, t))));
+    }
+    prevEl = el;
+    prevM = m;
+  }
+  return null;
+}
+
+function computeDayTwilightMarks(year, month, day, lat, lon) {
+  const dawnStart = findSunElCrossing(year, month, day, lat, lon, TIME_MARK_DAWN_START_EL, true);
+  const dawnEnd = findSunElCrossing(year, month, day, lat, lon, TIME_MARK_DAWN_END_EL, true);
+  const sunsetStart = findSunElCrossing(year, month, day, lat, lon, TIME_MARK_SUNSET_START_EL, false);
+  const sunsetEnd = findSunElCrossing(year, month, day, lat, lon, TIME_MARK_SUNSET_END_EL, false);
+  return [
+    dawnStart != null && { id: "dawnStart", min: dawnStart, title: "Начало рассвета", icon: TIME_MARK_ICONS.dawnStart },
+    dawnEnd != null && { id: "dawnEnd", min: dawnEnd, title: "Конец рассвета", icon: TIME_MARK_ICONS.dawnEnd },
+    sunsetStart != null && { id: "sunsetStart", min: sunsetStart, title: "Начало заката", icon: TIME_MARK_ICONS.sunsetStart },
+    sunsetEnd != null && { id: "sunsetEnd", min: sunsetEnd, title: "Конец заката", icon: TIME_MARK_ICONS.sunsetEnd },
+  ].filter(Boolean);
+}
+
+function fmtClockMin(dayMin) {
+  const m = Math.max(0, Math.min(1440, Math.round(dayMin)));
+  if (m >= 1440) return "24:00";
+  const h = Math.floor(m / 60) % 24;
+  const mm = m % 60;
+  return `${String(h).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+}
+
+function updateTimeScaleMarks(force = false) {
+  const host = document.getElementById("time-marks");
+  if (!host || !geo) return;
+  const [year, month, day] = dateInput.value.split("-").map(Number);
+  if (![year, month, day].every(Number.isFinite)) return;
+  const key = `${year}-${month}-${day}`;
+  if (!force && key === _timeMarksDateKey && _timeMarksCache) return;
+  _timeMarksDateKey = key;
+  _timeMarksCache = computeDayTwilightMarks(year, month, day, geo.lat, geo.lon);
+  host.replaceChildren();
+  for (const mark of _timeMarksCache) {
+    const pct = (mark.min / 1440) * 100;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "time-mark";
+    btn.dataset.min = String(Math.round(mark.min / 10) * 10);
+    btn.style.left = `${pct}%`;
+    btn.title = `${mark.title} · ${fmtClockMin(mark.min)}`;
+    btn.setAttribute("aria-label", btn.title);
+    btn.innerHTML = `${mark.icon}<span class="tick" aria-hidden="true"></span>`;
+    btn.addEventListener("click", (ev) => {
+      ev.preventDefault();
+      const snapped = Math.min(1440, Math.max(0, Number(btn.dataset.min) || 0));
+      timeInput.value = String(snapped);
+      if (tourActive) tourClockMin = minutesFromTimeInput();
+      applySun(geo);
+      saveView();
+    });
+    host.appendChild(btn);
+  }
 }
 
 /** az/el → точка на внутренней сфере купола (только выше горизонта). */
@@ -258,6 +461,8 @@ function localSiderealRad(n, lonDeg) {
 
 let skyDomeRoot = null;
 let skyDayMesh = null;
+let skyDayZenithCloud = null;
+let skyDayZenithCloudMat = null;
 let skyNightMesh = null;
 let skySunriseMesh = null;
 let skySunsetMesh = null;
@@ -289,12 +494,56 @@ function makeSkySphereMat(map, opacity = 1) {
   });
 }
 
+function createDayZenithCloud() {
+  const ang = DAY_ZENITH_CLOUD_ANG;
+  skyDayZenithCloudMat = new THREE.MeshBasicMaterial({
+    map: null,
+    transparent: true,
+    opacity: 1,
+    depthWrite: false,
+    depthTest: true,
+    side: THREE.DoubleSide,
+    fog: false,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 64), skyDayZenithCloudMat);
+  mesh.name = "sky-day-zenith-cloud";
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -44;
+  mesh.rotation.x = Math.PI / 2;
+  // чуть под поверхностью купола
+  mesh.position.set(0, Math.cos(ang) * 0.992, 0);
+  mesh.scale.setScalar(Math.sin(ang));
+  return mesh;
+}
+
+function loadDayZenithCloudMap() {
+  if (!skyTexLoader || !skyDayZenithCloudMat) return;
+  skyTexLoader.load(
+    SKY_DAY_ZENITH_CLOUD_URL,
+    (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      skyDayZenithCloudMat.map = tex;
+      skyDayZenithCloudMat.needsUpdate = true;
+    },
+    undefined,
+    () => {},
+  );
+}
+
 function loadSkyMap(url, mat, mesh) {
   skyTexLoader.load(
     url,
     (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy || 4);
+      // Без mipmap: быстрее upload 8k при рефреше, купол смотрим изнутри.
+      tex.generateMipmaps = false;
+      tex.minFilter = THREE.LinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = 1;
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.ClampToEdgeWrapping;
       mat.map = tex;
@@ -366,8 +615,7 @@ function createSkyDome() {
   const root = new THREE.Group();
   root.name = "sky-dome";
 
-  // Ночь/сумерки: полная сфера. День: только верхняя полусфера —
-  // фото little-clouds.jpg натягивается целиком (верх сходится в зенит).
+  // Ночь/сумерки: полная сфера. День: верхняя полусфера с little-clouds.
   const geo = new THREE.SphereGeometry(1, 96, 64);
   const geoDay = new THREE.SphereGeometry(1, 96, 48, 0, Math.PI * 2, 0, Math.PI / 2);
   skyDayMat = makeSkySphereMat(null, 1);
@@ -387,6 +635,8 @@ function createSkyDome() {
   skyTwilightMat = makeSkySphereMat(skyTwilightTex, 0);
 
   skyDayMesh = new THREE.Mesh(geoDay, skyDayMat);
+  skyDayZenithCloud = createDayZenithCloud();
+  skyDayMesh.add(skyDayZenithCloud);
   skySunriseMesh = new THREE.Mesh(geo, skySunriseMat);
   skySunsetMesh = new THREE.Mesh(geo, skySunsetMat);
   skyTwilightMesh = new THREE.Mesh(geo, skyTwilightMat);
@@ -408,6 +658,7 @@ function createSkyDome() {
 
   skyTexLoader = new THREE.TextureLoader();
   loadSkyMap(SKY_DAY_URL, skyDayMat, skyDayMesh);
+  loadDayZenithCloudMap();
   loadSkyMap(SKY_NIGHT_URL, skyNightMat, skyNightMesh);
   loadSkyMap(SKY_SUNRISE_URL, skySunriseMat, skySunriseMesh);
   loadSkyMap(SKY_SUNSET_URL, skySunsetMat, skySunsetMesh);
@@ -418,15 +669,17 @@ function createSkyDome() {
 }
 
 function layoutSkyDome() {
-  if (!skyDomeRoot) return;
-  skyDomeRoot.position.copy(skyDomeCenter);
-  const R = skyDomeRadius;
-  // чуть разные радиусы — меньше z-fight при прозрачности
-  if (skyDayMesh) skyDayMesh.scale.setScalar(R);
-  if (skySunriseMesh) skySunriseMesh.scale.setScalar(R * 0.999);
-  if (skySunsetMesh) skySunsetMesh.scale.setScalar(R * 0.9985);
-  if (skyTwilightMesh) skyTwilightMesh.scale.setScalar(R * 0.998);
-  if (skyNightMesh) skyNightMesh.scale.setScalar(R * 0.997);
+  if (skyDomeRoot) {
+    skyDomeRoot.position.copy(skyDomeCenter);
+    const R = skyDomeRadius;
+    // чуть разные радиусы — меньше z-fight при прозрачности
+    if (skyDayMesh) skyDayMesh.scale.setScalar(R);
+    if (skySunriseMesh) skySunriseMesh.scale.setScalar(R * 0.999);
+    if (skySunsetMesh) skySunsetMesh.scale.setScalar(R * 0.9985);
+    if (skyTwilightMesh) skyTwilightMesh.scale.setScalar(R * 0.998);
+    if (skyNightMesh) skyNightMesh.scale.setScalar(R * 0.997);
+  }
+  layoutFarGround();
 }
 
 /** +Z меша (шов/«север» equirect) → кадастровый север в XZ. */
@@ -464,7 +717,6 @@ function syncSkyDome(elDeg, sunAzDeg, skyEpoch, sunDir = null) {
     return;
   }
   if (!skyDomeRoot) createSkyDome();
-  layoutSkyDome();
   skyDomeRoot.visible = true;
 
   const morning = sunAzDeg < 180;
@@ -472,44 +724,30 @@ function syncSkyDome(elDeg, sunAzDeg, skyEpoch, sunDir = null) {
 
   const applyLayer = (mat, mesh, op) => {
     if (!mat || !mesh) return;
-    mat.opacity = op;
-    mesh.visible = op > 0.012 && (!!mat.map || mat === skyTwilightMat);
+    const o = Math.max(0, Math.min(1, op));
+    mat.opacity = o;
+    mesh.visible = o > 0.01 && (!!mat.map || mat === skyTwilightMat);
   };
-  // Скрыть все фото-слои, затем показать 1–2 сильнейших (корректный кроссфейд).
-  for (const [mat, mesh] of [
-    [skyDayMat, skyDayMesh],
-    [skySunriseMat, skySunriseMesh],
-    [skySunsetMat, skySunsetMesh],
-    [skyNightMat, skyNightMesh],
-  ]) {
-    applyLayer(mat, mesh, 0);
-  }
-  const ranked = [
-    [w.day, skyDayMat, skyDayMesh],
-    [w.sunrise, skySunriseMat, skySunriseMesh],
-    [w.sunset, skySunsetMat, skySunsetMesh],
-    [w.night, skyNightMat, skyNightMesh],
-  ]
-    .filter((e) => e[0] > 0.02 && e[1] && e[2])
-    .sort((a, b) => b[0] - a[0]);
-  if (ranked.length === 1) {
-    applyLayer(ranked[0][1], ranked[0][2], 1);
-  } else if (ranked.length >= 2) {
-    const sum = ranked[0][0] + ranked[1][0];
-    applyLayer(ranked[0][1], ranked[0][2], 1);
-    applyLayer(ranked[1][1], ranked[1][2], ranked[1][0] / sum);
-  }
+  // Плавный кроссфейд всех слоёв по весам (день гаснет, ночь светлеет одновременно).
+  applyLayer(skyDayMat, skyDayMesh, w.day);
+  applyLayer(skySunriseMat, skySunriseMesh, w.sunrise);
+  applyLayer(skySunsetMat, skySunsetMesh, w.sunset);
+  applyLayer(skyNightMat, skyNightMesh, w.night);
 
   // процедурный градиент поверх фото сумерек (синий→красный / синий→жёлтый)
   const twStr = Math.max(w.sunrise, w.sunset);
   paintTwilightGradient(elDeg, morning, twStr);
-  applyLayer(skyTwilightMat, skyTwilightMesh, twStr * 0.42);
+  applyLayer(skyTwilightMat, skyTwilightMesh, twStr * 0.35);
 
   // лёгкий тёплый тинт дневного неба у горизонта солнца
+  const warm = skySmoothstep(16, 2, elDeg);
   if (skyDayMat) {
-    const warm = skySmoothstep(16, 2, elDeg);
     if (morning) skyDayMat.color.setRGB(1, 1 - 0.08 * warm, 1 - 0.18 * warm);
     else skyDayMat.color.setRGB(1, 1 - 0.22 * warm, 1 - 0.28 * warm);
+  }
+  if (skyDayZenithCloud && skyDayZenithCloudMat && skyDayMat) {
+    skyDayZenithCloudMat.opacity = skyDayMat.opacity;
+    skyDayZenithCloud.visible = skyDayMesh.visible;
   }
 
   if (w.night > 0.01) orientNightSkyDome(skyEpoch);
@@ -544,6 +782,7 @@ function ensureSkyDomeMetrics() {
     const [e, n] = planToWorld(x, y);
     siteR = Math.max(siteR, Math.hypot(e - ce, n - cn));
   }
+  skyDomeSiteR = siteR;
   skyDomeRadius = Math.max(80, siteR * 3);
   if (camera) {
     camera.far = Math.max(camera.far, skyDomeRadius * 2.2);
@@ -559,17 +798,111 @@ const DAY_CLEAR = 0xd5e2ef;
 const NIGHT_CLEAR = 0x000000;
 const SUNRISE_CLEAR = 0xffd89a;
 const SUNSET_CLEAR = 0xff7a4a;
-const TOUR_TIME_SCALE = 120; // 1 с реального ≈ 2 мин суток (полный цикл ~12 мин)
+/** 1 с реального = 1 мин суток → за 1 мин реального проходит 1 час (×60). */
+const TOUR_TIME_SCALE = 60;
 /** Минуты суток 0…1440 в экскурсии (полный день/ночь); null вне тура. */
 let tourClockMin = null;
+/** Прокрутка времени в режиме редактирования (вне экскурсии). */
+let editTimeRunning = false;
+let editClockMin = null;
+let editTimeSunAge = 0;
+let editTimeUiAge = 0;
+let editTimeSliderAge = 0;
 
 function minutesFromTimeInput() {
   const v = Number(timeInput.value);
   return Number.isFinite(v) ? v : 540;
 }
+
+const TIME_PLAY_KEY = "house-light-time-play";
+
+function persistTimePlay() {
+  try {
+    localStorage.setItem(TIME_PLAY_KEY, editTimeRunning ? "1" : "0");
+  } catch {
+    /* ignore */
+  }
+}
+
+function setEditTimeRunning(on) {
+  editTimeRunning = !!on;
+  if (editTimeRunning) {
+    editClockMin = minutesFromTimeInput();
+    editTimeSunAge = TOUR_SUN_PERIOD;
+    editTimeUiAge = 0;
+    editTimeSliderAge = 0;
+  } else if (editClockMin != null) {
+    timeInput.value = String(Math.min(1440, Math.max(0, Math.round(editClockMin / 10) * 10)));
+    editClockMin = null;
+  }
+  persistTimePlay();
+  if (!timePlayBtn) return;
+  timePlayBtn.setAttribute("aria-pressed", editTimeRunning ? "true" : "false");
+  const label = editTimeRunning ? "Пауза времени" : "Запустить время";
+  timePlayBtn.setAttribute("aria-label", label);
+  timePlayBtn.title = label;
+}
+
+function restoreTimePlay() {
+  try {
+    if (localStorage.getItem(TIME_PLAY_KEY) === "1") setEditTimeRunning(true);
+  } catch {
+    /* ignore */
+  }
+}
+
+function tickEditTime(dt) {
+  if (!editTimeRunning || tourActive) return;
+  if (editClockMin == null) editClockMin = minutesFromTimeInput();
+  editClockMin = (editClockMin + dt * (TOUR_TIME_SCALE / 60)) % 1440;
+  editTimeSunAge += dt;
+  if (editTimeSunAge >= TOUR_SUN_PERIOD) {
+    editTimeSunAge = 0;
+    applySun(geo);
+  }
+  editTimeUiAge += dt;
+  if (editTimeUiAge >= TOUR_CLOCK_UI_PERIOD) {
+    editTimeUiAge = 0;
+    const dayMin = ((editClockMin % 1440) + 1440) % 1440;
+    const clockH = Math.floor(dayMin / 60) % 24;
+    const clockM = Math.floor(dayMin % 60);
+    clock.textContent = `${String(clockH).padStart(2, "0")}:${String(clockM).padStart(2, "0")}`;
+  }
+  editTimeSliderAge += dt;
+  if (editTimeSliderAge >= TOUR_SLIDER_PERIOD) {
+    editTimeSliderAge = 0;
+    timeInput.value = String(Math.round(editClockMin));
+  }
+}
 /** Накопитель для редкого обновления shadow-map в экскурсии. */
 let tourShadowAge = 0;
-const TOUR_SHADOW_PERIOD = 0.12;
+const TOUR_SHADOW_PERIOD = 0.25;
+/** Не писать timeInput каждый кадр — иначе DOM/лайаут «залипает». */
+let tourSliderAge = 0;
+const TOUR_SLIDER_PERIOD = 0.5;
+/** Подпись часов — чаще слайдера, реже чем каждый кадр. */
+let tourClockUiAge = 0;
+const TOUR_CLOCK_UI_PERIOD = 0.1;
+/** Солнце/небо в туре — не каждый кадр. */
+let tourSunAge = 0;
+const TOUR_SUN_PERIOD = 0.08;
+let _lastDaylightEl = NaN;
+/** Фоновые задачи старта экскурсии (без фриза главного потока). */
+const tourBootJobs = [];
+function enqueueTourBoot(fn) {
+  tourBootJobs.push(fn);
+}
+function clearTourBootJobs() {
+  tourBootJobs.length = 0;
+}
+function pumpTourBootJobs(budgetMs = 3.5) {
+  if (!tourBootJobs.length) return;
+  const t0 = performance.now();
+  while (tourBootJobs.length && performance.now() - t0 < budgetMs) {
+    const job = tourBootJobs.shift();
+    try { job(); } catch (err) { console.warn("tour boot job", err); }
+  }
+}
 
 function lerpHex(a, b, t) {
   const ar = (a >> 16) & 255;
@@ -585,8 +918,8 @@ function lerpHex(a, b, t) {
 }
 
 function nightFactorFromEl(el) {
-  // 1 при el ≲ −4°, 0 при el ≳ 6°
-  return Math.max(0, Math.min(1, (4 - el) / 10));
+  // короткий сумеречный хвост: 1 при el ≲ −4°, 0 при el ≳ 3°
+  return Math.max(0, Math.min(1, (3 - el) / 7));
 }
 
 function syncNightSky(el, sunDir, moonState = null, skyEpoch = null, sunAzDeg = 180) {
@@ -605,14 +938,16 @@ function syncNightSky(el, sunDir, moonState = null, skyEpoch = null, sunAzDeg = 
   if (tw > 0.02) clear = lerpHex(clear, twClear, tw * 0.65);
   renderer.setClearColor(clear);
 
-  const dayFill = tourActive ? 0.26 : FILL_LIGHT;
-  const daySky = tourActive ? 0.18 : SKY_LIGHT;
+  // В туре без потолочных/оконных ламп — чуть сильнее заливка + фонарь камеры.
+  const dayFill = tourActive ? 0.48 : FILL_LIGHT;
+  const daySky = tourActive ? 0.22 : SKY_LIGHT;
   fillLight.intensity = dayFill * (1 - night * 0.72) + 0.06 * night;
   skyLight.intensity = daySky * (1 - night * 0.75) + 0.05 * night;
   let skyCol = lerpHex(0xd5e2ef, 0x1a2438, night);
-  if (tw > 0.02) skyCol = lerpHex(skyCol, morning ? 0xffe2a8 : 0xff8a5c, tw * 0.7);
+  // Сумерки: лёгкое тепло, без красной заливки интерьеров.
+  if (tw > 0.02) skyCol = lerpHex(skyCol, morning ? 0xffe8c4 : 0xffd2a8, tw * 0.35);
   skyLight.color.setHex(skyCol);
-  skyLight.groundColor.setHex(lerpHex(0x8aa86a, 0x1a1814, night));
+  skyLight.groundColor.setHex(lerpHex(PLOT_GRASS, 0x1a1814, night));
 
   // Луна: только свет, без диска на куполе.
   moonDisk.visible = false;
@@ -686,8 +1021,8 @@ variant31dGroup.visible = false;
 let bucket = sharedGroup;
 
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(180, 180),
-  new THREE.MeshLambertMaterial({ color: 0xc5d0b8 })
+  new THREE.CircleGeometry(1, 8),
+  new THREE.MeshLambertMaterial({ vertexColors: true })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -0.08;
@@ -697,7 +1032,36 @@ ground.material.polygonOffset = true;
 ground.material.polygonOffsetFactor = 4;
 ground.material.polygonOffsetUnits = 4;
 ground.renderOrder = -2;
+ground.name = "far-ground";
 scene.add(ground);
+
+/** Круг до края купола: PLOT_GRASS у участка → светло-зелёный к горизонту. */
+function layoutFarGround() {
+  const R = Math.max(20, skyDomeRadius * 0.998);
+  // Плотная трава до ~забора; дальше плавный спад к светло-зелёному у купола.
+  const solidR = Math.min(R * 0.85, Math.max(8, skyDomeSiteR * 1.02));
+  const geo = new THREE.CircleGeometry(R, 128);
+  const pos = geo.attributes.position;
+  const cols = new Float32Array(pos.count * 3);
+  const c0 = new THREE.Color(PLOT_GRASS);
+  const c1 = new THREE.Color(GROUND_RIM_GREEN);
+  const tmp = new THREE.Color();
+  const span = Math.max(1e-3, R - solidR);
+  for (let i = 0; i < pos.count; i++) {
+    const r = Math.hypot(pos.getX(i), pos.getY(i));
+    let t = r <= solidR ? 0 : Math.min(1, (r - solidR) / span);
+    // плавный спад к основанию сферы
+    t = t * t * (3 - 2 * t);
+    tmp.copy(c0).lerp(c1, t);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+  if (ground.geometry) ground.geometry.dispose();
+  ground.geometry = geo;
+  ground.position.set(skyDomeCenter.x, -0.08, skyDomeCenter.z);
+}
 
 function pushTri(pos, a, b, c) {
   pos.push(...a, ...b, ...c);
@@ -1111,20 +1475,27 @@ function paintMoonPhaseDisk(fraction, limbAngle) {
 
 let sunElevation = 24;
 
+let _sunInfoAge = 0;
+let _lastSunInfoKey = "";
+
 function applySun(geo) {
   const [year, month, day] = dateInput.value.split("-").map(Number);
-  const minutes = tourClockMin != null ? tourClockMin : Number(timeInput.value);
+  const minutes = tourClockMin != null
+    ? tourClockMin
+    : (editTimeRunning && editClockMin != null ? editClockMin : Number(timeInput.value));
   const dayMin = ((minutes % 1440) + 1440) % 1440;
   // дробные минуты → непрерывный азимут/высота (не рывки раз в сим-минуту)
   const hour = dayMin / 60;
   const minute = 0;
-  // Ползунок 0…1440: на 1440 показываем 24:00, солнце как в 0:00.
-  if (Number(timeInput.value) >= 1440 && tourClockMin == null) {
-    clock.textContent = "24:00";
-  } else {
-    const clockH = Math.floor(dayMin / 60) % 24;
-    const clockM = Math.floor(dayMin % 60);
-    clock.textContent = `${String(clockH).padStart(2, "0")}:${String(clockM).padStart(2, "0")}`;
+  // В экскурсии / авто-времени часы пишет frame() с троттлингом.
+  if (!tourActive && !editTimeRunning) {
+    if (Number(timeInput.value) >= 1440 && tourClockMin == null) {
+      clock.textContent = "24:00";
+    } else {
+      const clockH = Math.floor(dayMin / 60) % 24;
+      const clockM = Math.floor(dayMin % 60);
+      clock.textContent = `${String(clockH).padStart(2, "0")}:${String(clockM).padStart(2, "0")}`;
+    }
   }
   const skyN = daysSinceJ2000(year, month, day, hour, minute);
   const { az, el } = sunPosition(year, month, day, hour, minute, geo.lat, geo.lon);
@@ -1150,30 +1521,41 @@ function applySun(geo) {
   if (el > 18) {
     sun.color.setHex(0xfff5e6);
   } else if (morning) {
-    // восход: желтеет
-    sun.color.setHex(el > 8 ? 0xffe6a8 : el > 2 ? 0xffd060 : 0xffb030);
+    // восход: мягко желтеет (без оранжево-красной заливки стен)
+    sun.color.setHex(el > 8 ? 0xffefd2 : el > 2 ? 0xffe2b0 : 0xffd59a);
   } else {
-    // закат: краснеет
-    sun.color.setHex(el > 8 ? 0xffd0a0 : el > 2 ? 0xff8a40 : 0xff4a20);
+    // закат: тёплый, но не красный — иначе интерьер «горит»
+    sun.color.setHex(el > 8 ? 0xffe6c8 : el > 2 ? 0xffd7b0 : 0xffc89a);
   }
-  sun.castShadow = above && el > 1.5;
-  const side = az < 179.5 ? "восточная половина" : az > 180.5 ? "западная половина" : "юг";
-  const night = nightFactorFromEl(el);
-  const moonPct = Math.round((moonState.fraction || 0) * 100);
-  const moonBit = `Луна: ${moonPhaseNameRu(moonState.phase)}, ${moonPct}% · h ${moonState.el.toFixed(0)}° · az ${moonState.az.toFixed(0)}°.`;
-  sunInfo.textContent = above && el > 0.4
-    ? `Солнце: высота ${el.toFixed(0)}°, азимут ${az.toFixed(0)}° от севера, ${side}. ${moonBit}`
-    : night > 0.5
-      ? `Ночь (солнце ${el.toFixed(0)}°). ${moonBit}`
-      : morning
-        ? `Рассвет (солнце ${el.toFixed(0)}°). ${moonBit}`
-        : `Закат (солнце ${el.toFixed(0)}°). ${moonBit}`;
+  // castShadow НЕ выключаем на ночь: off→on пересоздаёт shadow map и фризит сцену на десятки секунд.
+  // Ночью intensity=0, карта теней просто простаивает.
+  if (!sun.castShadow && above && el > 2.4) sun.castShadow = true;
+  _pendingShadowOn = false;
+  // Подпись солнца — не чаще ~2 Гц в туре (дорого для DOM).
+  const infoKey = `${el.toFixed(0)}|${az.toFixed(0)}|${morning ? 1 : 0}`;
+  if (!tourActive || infoKey !== _lastSunInfoKey) {
+    _lastSunInfoKey = infoKey;
+    const side = az < 179.5 ? "восточная половина" : az > 180.5 ? "западная половина" : "юг";
+    const night = nightFactorFromEl(el);
+    const moonPct = Math.round((moonState.fraction || 0) * 100);
+    const moonBit = `Луна: ${moonPhaseNameRu(moonState.phase)}, ${moonPct}% · h ${moonState.el.toFixed(0)}° · az ${moonState.az.toFixed(0)}°.`;
+    sunInfo.textContent = above && el > 0.4
+      ? `Солнце: высота ${el.toFixed(0)}°, азимут ${az.toFixed(0)}° от севера, ${side}. ${moonBit}`
+      : night > 0.5
+        ? `Ночь (солнце ${el.toFixed(0)}°). ${moonBit}`
+        : morning
+          ? `Рассвет (солнце ${el.toFixed(0)}°). ${moonBit}`
+          : `Закат (солнце ${el.toFixed(0)}°). ${moonBit}`;
+  }
   syncNightSky(el, dir, moonState, {
     n: skyN,
     lat: geo.lat,
     lon: geo.lon,
     dayMin,
   }, az);
+  updateTimeScaleMarks();
+  scheduleInteriorLights(false);
+  // Тень включим в pumpInteriorLightJobs (с busy), не синхронно в applySun.
 }
 
 const PLINTH = 0.3;
@@ -1276,6 +1658,33 @@ function worldToPlan(east, north) {
   const xm = (E * cY - sY * N) / det;
   const y = (sX * N - E * cX) / det;
   return [PLAN_W - xm, y];
+}
+
+/** Концы плана-отрезка → две точки на окружности купола вдоль той же прямой. */
+function planSegmentToDomeEnds(p0, p1, rScale = 0.995) {
+  const [e0, n0] = planToWorld(p0[0], p0[1]);
+  const [e1, n1] = planToWorld(p1[0], p1[1]);
+  const mx = (e0 + e1) * 0.5;
+  const my = (n0 + n1) * 0.5;
+  let dx = e1 - e0;
+  let dy = n1 - n0;
+  const len = Math.hypot(dx, dy) || 1;
+  dx /= len;
+  dy /= len;
+  const R = skyDomeRadius * rScale;
+  const fx = mx - skyDomeCenter.x;
+  const fy = my - skyDomeCenter.z;
+  const b = 2 * (fx * dx + fy * dy);
+  const c = fx * fx + fy * fy - R * R;
+  const disc = b * b - 4 * c;
+  if (disc < 0) return [p0, p1];
+  const s = Math.sqrt(disc);
+  const t0 = (-b - s) * 0.5;
+  const t1 = (-b + s) * 0.5;
+  return [
+    worldToPlan(mx + dx * t0, my + dy * t0),
+    worldToPlan(mx + dx * t1, my + dy * t1),
+  ];
 }
 
 const tourPoseOf = {};
@@ -1417,7 +1826,8 @@ function planBox(quad, y0, y1, color, cast = true) {
   const bodyLo = 0.4;
   const bodyHi = 1.55;
   const overlap = Math.min(y1, bodyHi) - Math.max(y0, bodyLo);
-  const hitsBody = overlap >= 0.12 && minEdge >= 0.02 && minEdge <= 0.9;
+  // ≤1.25: кухонный остров глубиной 1 м тоже непроходим (раньше ≤0.9 — сквозь остров)
+  const hitsBody = overlap >= 0.12 && minEdge >= 0.02 && minEdge <= 1.25;
   const rail = y0 < 1.35 && y1 > 0.4 && height >= 0.05 && minEdge >= 0.02 && minEdge <= 0.2 && maxEdge >= 1.2;
   const fenceLike = rail
     || (hitsBody && minEdge <= 0.15 && height >= 1.0 && height <= 1.7 && maxEdge >= 1.5);
@@ -1759,16 +2169,16 @@ function addFloorNotes(rooms) {
   }
   const marks = new THREE.Mesh(
     geometryFromTriangles(markTris),
-    new THREE.MeshBasicMaterial({
+    new THREE.MeshLambertMaterial({
       color: 0x8d8982,
-      toneMapped: false,
       polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
     })
   );
   marks.castShadow = false;
   marks.receiveShadow = false;
+  marks.renderOrder = -1;
   bucket.add(marks);
 
   const face = '"DejaVu Sans", "Liberation Sans", sans-serif';
@@ -1880,8 +2290,28 @@ function addFloorNotes(rooms) {
 
 /** Слабые потолочные точки по центрам комнат (равномерный свет внутри). */
 const ROOM_LIGHT_SKIP = /терраса|крыльцо|парков|навес|двор|отмостк|улиц|газон|заезд/i;
-/** Множитель яркости потолочных точек (экскурсия). */
-const ROOM_LIGHT_DIM = 0.55;
+/** Множитель яркости потолочных точек (тише прежнего — не выжигать комнаты). */
+const ROOM_LIGHT_DIM = 0.34;
+/** Реестр потолочных ламп — без traverse при sync. */
+const roomCeilingLights = [];
+const roomLightGroups = [];
+let tourLightingArmed = false;
+let _interiorLightEl = NaN;
+/** Какой набор оконных Spot сейчас visible (не переключать без смены варианта). */
+let _activeDaylightLit = null;
+
+function addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, dist, intensity) {
+  const [e, n] = planToWorld(cx, cy);
+  const baseI = intensity * ROOM_LIGHT_DIM;
+  const lamp = new THREE.PointLight(0xfff1de, 1e-4, dist, 2.1);
+  lamp.position.set(e, lightY, n);
+  lamp.castShadow = false;
+  lamp.userData.roomLight = true;
+  lamp.userData.baseIntensity = baseI;
+  lamp.name = `room-light:${name || "room"}`;
+  group.add(lamp);
+  roomCeilingLights.push(lamp);
+}
 
 function addRoomCeilingLights(rooms, opts = {}) {
   if (!rooms?.length || !bucket) return;
@@ -1892,8 +2322,6 @@ function addRoomCeilingLights(rooms, opts = {}) {
   group.name = "room-ceiling-lights";
   for (const room of rooms) {
     let name;
-    let cx;
-    let cy;
     let floorY;
     let lightY;
     if (Array.isArray(room)) {
@@ -1904,65 +2332,416 @@ function addRoomCeilingLights(rooms, opts = {}) {
       const x1 = room[3];
       const y1 = room[4];
       floorY = room[5] ?? floorFallback ?? 0.5;
-      const boxes = room[8] || [[x0, y0, x1, y1]];
-      let bestA = 0;
-      let bx0 = x0;
-      let by0 = y0;
-      let bx1 = x1;
-      let by1 = y1;
-      for (const [a, b, c, d] of boxes) {
-        const aa = Math.abs(c - a) * Math.abs(d - b);
-        if (aa >= bestA) {
-          bestA = aa;
-          bx0 = Math.min(a, c);
-          by0 = Math.min(b, d);
-          bx1 = Math.max(a, c);
-          by1 = Math.max(b, d);
-        }
-      }
-      if (bestA < 1.2) continue; // крошечные кладовки без своей точки
-      cx = room[6] ?? (bx0 + bx1) / 2;
-      cy = room[7] ?? (by0 + by1) / 2;
-      const span = Math.hypot(bx1 - bx0, by1 - by0);
       lightY = ceilFallback != null
         ? ceilFallback - 0.12
         : floorY + Math.min(roomH, 3.05) - 0.08;
-      const dist = THREE.MathUtils.clamp(span * 0.85, 4.2, 8.5);
-      const [e, n] = planToWorld(cx, cy);
-      const boost = /кухн|гостин|зал/i.test(name) ? 1.25 : 1;
-      const lamp = new THREE.PointLight(0xfff1de, 22 * boost * ROOM_LIGHT_DIM, dist, 2);
-      lamp.position.set(e, lightY, n);
-      lamp.castShadow = false;
-      lamp.userData.roomLight = true;
-      lamp.name = `room-light:${name || "room"}`;
-      group.add(lamp);
+      const boxes = room[8] || [[x0, y0, x1, y1]];
+      let placed = 0;
+      for (const [a, b, c, d] of boxes) {
+        const bx0 = Math.min(a, c);
+        const by0 = Math.min(b, d);
+        const bx1 = Math.max(a, c);
+        const by1 = Math.max(b, d);
+        const aa = (bx1 - bx0) * (by1 - by0);
+        if (aa < 0.35) continue; // совсем крошки пропускаем
+        const cx = (bx0 + bx1) / 2;
+        const cy = (by0 + by1) / 2;
+        const span = Math.hypot(bx1 - bx0, by1 - by0);
+        const dist = THREE.MathUtils.clamp(span * 0.9, 3.2, 7.0);
+        addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, dist, 14);
+        placed += 1;
+      }
+      // если boxes пустые/крошечные — одна точка по габариту комнаты
+      if (!placed) {
+        const cx = room[6] ?? (x0 + x1) / 2;
+        const cy = room[7] ?? (y0 + y1) / 2;
+        addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, 4.5, 14);
+      }
     } else if (room && Number.isFinite(room.x) && Number.isFinite(room.y)) {
       name = String(room.name || "");
       if (ROOM_LIGHT_SKIP.test(name)) continue;
       floorY = room.floorY ?? floorFallback ?? 0.57;
       lightY = room.lightY ?? (ceilFallback != null ? ceilFallback - 0.12 : floorY + roomH - 0.08);
-      const dist = room.distance ?? 6.2;
-      const [e, n] = planToWorld(room.x, room.y);
-      const lamp = new THREE.PointLight(0xfff1de, (room.intensity ?? 24) * ROOM_LIGHT_DIM, dist, 2);
-      lamp.position.set(e, lightY, n);
-      lamp.castShadow = false;
-      lamp.userData.roomLight = true;
-      lamp.name = `room-light:${name || "room"}`;
-      group.add(lamp);
+      const dist = room.distance ?? 5.5;
+      addOneRoomCeilingLamp(group, name, room.x, room.y, floorY, lightY, dist, room.intensity ?? 14);
     }
   }
-  // По умолчанию выкл.; syncRoomCeilingLights включает в экскурсии.
-  group.visible = false;
-  if (group.children.length) bucket.add(group);
+  // Видима сразу с intensity≈0: смена visible/NUM_* на старте тура = фриз шейдеров.
+  group.visible = true;
+  group.userData.roomLightGroup = true;
+  if (group.children.length) {
+    bucket.add(group);
+    roomLightGroups.push(group);
+  }
 }
 
-/** Потолочные PointLight комнат — on только при tourActive. */
-function syncRoomCeilingLights() {
-  if (!bucket) return;
-  const on = !!tourActive;
-  bucket.traverse((obj) => {
-    if (obj.name === "room-ceiling-lights") obj.visible = on;
+/** Точка на потолке над камерой (следует в экскурсии). */
+function placeTourFollowCeilingLight() {
+  if (!tourHeadLight) return;
+  tourHeadLight.position.set(
+    camera.position.x,
+    camera.position.y + TOUR_FOLLOW_CEIL_ABOVE_EYE,
+    camera.position.z
+  );
+}
+
+/**
+ * Один набор оконных Spot в сцене (остальные hidden).
+ * Вызывать при смене варианта / инициализации — НЕ на старте экскурсии:
+ * смена NUM_SPOT_LIGHTS = перекомпиляция всех lit-материалов («перерисовка» дома).
+ */
+function armDaylightForVariant() {
+  if (typeof allTourDaylights === "undefined" || !allTourDaylights) return;
+  const keep = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6"
+    || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b"
+    || viewVariant === "v31c" || viewVariant === "v31d";
+  const active = keep ? activeDaylight() : null;
+  if (active === _activeDaylightLit) return;
+  if (_activeDaylightLit) {
+    _activeDaylightLit.object.visible = false;
+    _activeDaylightLit.dim();
+  }
+  if (active) {
+    active.dim();
+    active.object.visible = true;
+  }
+  _activeDaylightLit = active;
+}
+
+/** День → свет из окон; вечер/ночь → потолочные в комнатах. Только intensity. */
+function syncInteriorLights(force = false) {
+  const el = typeof sunElevation === "number" ? sunElevation : 20;
+  if (tourActive) placeTourFollowCeilingLight();
+  // Не гонять все лампы каждый кадр на закате — только при заметном сдвиге высоты.
+  if (!force && Number.isFinite(_interiorLightEl) && Math.abs(el - _interiorLightEl) < 0.4) return;
+  _interiorLightEl = el;
+
+  // Потолочные: гаснут выше ~4°, полная яркость к −4°.
+  const lampK = Math.max(0, Math.min(1, (4 - el) / 8));
+  for (const lamp of roomCeilingLights) {
+    const base = lamp.userData.baseIntensity || 4;
+    lamp.intensity = Math.max(1e-4, base * lampK);
+  }
+
+  // Оконные Spot: только яркость. visible — через armDaylightForVariant.
+  if (_activeDaylightLit) _activeDaylightLit.setElevation(el);
+
+  if (tourHeadLight) {
+    const night = Math.max(0, Math.min(1, (2 - el) / 8));
+    // Follow-light в туре; вечером слабее — комнатные лампы уже горят.
+    const head = tourActive ? (4.2 + 3 * night) * (1 - 0.55 * lampK) : 1e-4;
+    tourHeadLight.intensity = Math.max(1e-4, head);
+  }
+  tourLightingArmed = true;
+}
+
+/** Очередь смены освещения день↔ночь — по кадрам, с прогресс-баром (без длинного фриза). */
+const interiorLightJobs = [];
+let _interiorLightBusy = false;
+let _lastLampK = NaN;
+let _pendingShadowOn = false; // unused: castShadow больше не гасим на ночь
+
+function clearInteriorLightJobs() {
+  interiorLightJobs.length = 0;
+  _interiorLightBusy = false;
+}
+
+function enqueueInteriorLightJob(fn) {
+  interiorLightJobs.push(fn);
+}
+
+function pumpInteriorLightJobs(budgetMs = 4) {
+  if (!interiorLightJobs.length) return;
+  const t0 = performance.now();
+  while (interiorLightJobs.length && performance.now() - t0 < budgetMs) {
+    const job = interiorLightJobs.shift();
+    try { job(); } catch (err) { console.warn("light job", err); }
+  }
+  if (!interiorLightJobs.length) _interiorLightBusy = false;
+}
+
+/**
+ * Смена дня/ночи — только intensity, без прогресс-бара.
+ * (В экскурсии ×60 режим часто пересекает порог — оверлей мелькал бы постоянно.)
+ */
+function scheduleInteriorLights(force = false) {
+  const el = typeof sunElevation === "number" ? sunElevation : 20;
+  if (tourActive) placeTourFollowCeilingLight();
+  const lampK = Math.max(0, Math.min(1, (4 - el) / 8));
+  const smallStep = Number.isFinite(_interiorLightEl) && Math.abs(el - _interiorLightEl) < 0.4;
+  const modeFlip = Number.isFinite(_lastLampK) && Math.abs(lampK - _lastLampK) >= 0.25;
+  if (!force && smallStep && !modeFlip) return;
+
+  // Коротко — синхронно без оверлея.
+  if (!force && roomCeilingLights.length < 40) {
+    syncInteriorLights(force);
+    _lastLampK = lampK;
+    return;
+  }
+
+  clearInteriorLightJobs();
+  _interiorLightEl = el;
+  _lastLampK = lampK;
+  _interiorLightBusy = true;
+
+  const lamps = roomCeilingLights.slice();
+  const chunk = 10;
+  for (let i = 0; i < lamps.length; i += chunk) {
+    const slice = lamps.slice(i, i + chunk);
+    enqueueInteriorLightJob(() => {
+      for (const lamp of slice) {
+        const base = lamp.userData.baseIntensity || 4;
+        lamp.intensity = Math.max(1e-4, base * lampK);
+      }
+    });
+  }
+  enqueueInteriorLightJob(() => {
+    if (_activeDaylightLit) _activeDaylightLit.setElevation(el);
+    if (tourHeadLight) {
+      const night = Math.max(0, Math.min(1, (2 - el) / 8));
+      const head = tourActive ? (4.2 + 3 * night) * (1 - 0.55 * lampK) : 1e-4;
+      tourHeadLight.intensity = Math.max(1e-4, head);
+    }
+    tourLightingArmed = true;
   });
+}
+
+function syncRoomCeilingLights() {
+  scheduleInteriorLights(true);
+}
+
+function armTourLighting() {
+  tourLightingArmed = true;
+  for (const g of roomLightGroups) {
+    if (g) g.visible = true;
+  }
+  scheduleInteriorLights(true);
+}
+
+/**
+ * Точки потолочных ламп: максимум отступа от стен (равноудалённость / inradius).
+ * Крупные зоны режутся по длинной оси — несколько ламп.
+ * walls/floors: [x0,y0,x1,y1] в метрах плана.
+ */
+function ceilingLightPolesFromWalls(walls, floors, opts = {}) {
+  const cell = opts.cell ?? 0.06;
+  const wallHalf = opts.wallHalf ?? 0.1;
+  const minArea = opts.minArea ?? 1.0;
+  const targetArea = opts.targetArea ?? 14;
+  const mergeDist = opts.mergeDist ?? 1.25;
+  if (!walls?.length || !floors?.length) return [];
+
+  let xmin = Infinity;
+  let ymin = Infinity;
+  let xmax = -Infinity;
+  let ymax = -Infinity;
+  for (const f of floors) {
+    xmin = Math.min(xmin, f[0], f[2]);
+    ymin = Math.min(ymin, f[1], f[3]);
+    xmax = Math.max(xmax, f[0], f[2]);
+    ymax = Math.max(ymax, f[1], f[3]);
+  }
+  const pad = cell * 2;
+  xmin -= pad; ymin -= pad; xmax += pad; ymax += pad;
+  const W = Math.ceil((xmax - xmin) / cell) + 1;
+  const H = Math.ceil((ymax - ymin) / cell) + 1;
+  if (W * H > 400000) return []; // защита
+
+  const grid = new Uint8Array(W * H); // 0 out, 1 floor, 2 wall
+  const at = (i, j) => j * W + i;
+  const toI = (x) => Math.floor((x - xmin) / cell);
+  const toJ = (y) => Math.floor((y - ymin) / cell);
+  const toX = (i) => xmin + (i + 0.5) * cell;
+  const toY = (j) => ymin + (j + 0.5) * cell;
+
+  const fillRect = (x0, y0, x1, y1, val) => {
+    const i0 = Math.max(0, toI(Math.min(x0, x1)));
+    const j0 = Math.max(0, toJ(Math.min(y0, y1)));
+    const i1 = Math.min(W - 1, toI(Math.max(x0, x1)));
+    const j1 = Math.min(H - 1, toJ(Math.max(y0, y1)));
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) grid[at(i, j)] = val;
+    }
+  };
+  for (const f of floors) fillRect(f[0], f[1], f[2], f[3], 1);
+  for (const w of walls) {
+    fillRect(w[0] - wallHalf, w[1] - wallHalf, w[2] + wallHalf, w[3] + wallHalf, 2);
+  }
+
+  // Chamfer distance to walls/outside
+  const INF = 1e9;
+  const dist = new Float32Array(W * H);
+  for (let k = 0; k < dist.length; k++) dist[k] = grid[k] === 1 ? INF : 0;
+  const upd = (i, j, v) => {
+    if (i < 0 || j < 0 || i >= W || j >= H) return;
+    const k = at(i, j);
+    if (v < dist[k]) dist[k] = v;
+  };
+  for (let j = 0; j < H; j++) {
+    for (let i = 0; i < W; i++) {
+      const d0 = dist[at(i, j)];
+      if (d0 >= INF) continue;
+      upd(i + 1, j, d0 + 1);
+      upd(i, j + 1, d0 + 1);
+      upd(i + 1, j + 1, d0 + 1.414);
+      upd(i - 1, j + 1, d0 + 1.414);
+    }
+  }
+  for (let j = H - 1; j >= 0; j--) {
+    for (let i = W - 1; i >= 0; i--) {
+      const d0 = dist[at(i, j)];
+      if (d0 >= INF) continue;
+      upd(i - 1, j, d0 + 1);
+      upd(i, j - 1, d0 + 1);
+      upd(i - 1, j - 1, d0 + 1.414);
+      upd(i + 1, j - 1, d0 + 1.414);
+    }
+  }
+
+  const seen = new Uint8Array(W * H);
+  const comps = [];
+  const q = new Int32Array(W * H);
+  for (let j0 = 0; j0 < H; j0++) {
+    for (let i0 = 0; i0 < W; i0++) {
+      const s = at(i0, j0);
+      if (grid[s] !== 1 || seen[s]) continue;
+      let qh = 0;
+      let qt = 0;
+      q[qt++] = i0;
+      q[qt++] = j0;
+      seen[s] = 1;
+      const cells = [];
+      while (qh < qt) {
+        const i = q[qh++];
+        const j = q[qh++];
+        cells.push(i, j);
+        const neigh = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+        for (const [di, dj] of neigh) {
+          const ni = i + di;
+          const nj = j + dj;
+          if (ni < 0 || nj < 0 || ni >= W || nj >= H) continue;
+          const nk = at(ni, nj);
+          if (seen[nk] || grid[nk] !== 1) continue;
+          seen[nk] = 1;
+          q[qt++] = ni;
+          q[qt++] = nj;
+        }
+      }
+      comps.push(cells);
+    }
+  }
+
+  const poleIn = (cells) => {
+    let bestI = cells[0];
+    let bestJ = cells[1];
+    let bestD = -1;
+    for (let t = 0; t < cells.length; t += 2) {
+      const i = cells[t];
+      const j = cells[t + 1];
+      const d = dist[at(i, j)];
+      if (d > bestD) {
+        bestD = d;
+        bestI = i;
+        bestJ = j;
+      }
+    }
+    return { x: toX(bestI), y: toY(bestJ), clear: bestD * cell };
+  };
+
+  const poles = [];
+  const minCells = Math.max(4, Math.floor(minArea / (cell * cell)));
+  // Greedy farthest-point: иначе L-образный open-plan (зал+кухня) режется
+  // только по длинной оси — все лампы в широком зале, кухня без света.
+  const spacing = Math.sqrt(Math.max(4, targetArea));
+  const minClear = Math.max(0.35, cell * 4);
+  for (const cells of comps) {
+    const nCells = cells.length / 2;
+    if (nCells < minCells) continue;
+    const area = nCells * cell * cell;
+    let minx = Infinity;
+    let miny = Infinity;
+    let maxx = -Infinity;
+    let maxy = -Infinity;
+    for (let t = 0; t < cells.length; t += 2) {
+      const x = toX(cells[t]);
+      const y = toY(cells[t + 1]);
+      if (x < minx) minx = x;
+      if (y < miny) miny = y;
+      if (x > maxx) maxx = x;
+      if (y > maxy) maxy = y;
+    }
+    const bw = maxx - minx;
+    const bh = maxy - miny;
+    let n = Math.max(1, Math.round(area / targetArea));
+    if (Math.max(bw, bh) > 6 && n < 2) n = 2;
+    if (Math.max(bw, bh) > 9 && n < 3) n = 3;
+    // Г-форма: оба габарита крупные — не меньше 4 точек.
+    if (bw > 5 && bh > 5 && n < 4) n = 4;
+    if (n === 1) {
+      poles.push(poleIn(cells));
+      continue;
+    }
+    const placed = [];
+    const sp2 = (spacing * 0.88) * (spacing * 0.88);
+    for (let k = 0; k < n; k++) {
+      let bestI = -1;
+      let bestJ = -1;
+      let bestD = -1;
+      for (let t = 0; t < cells.length; t += 2) {
+        const i = cells[t];
+        const j = cells[t + 1];
+        const dWall = dist[at(i, j)] * cell;
+        if (dWall < minClear) continue;
+        const x = toX(i);
+        const y = toY(j);
+        let ok = true;
+        for (const p of placed) {
+          const dx = p.x - x;
+          const dy = p.y - y;
+          if (dx * dx + dy * dy < sp2) {
+            ok = false;
+            break;
+          }
+        }
+        if (!ok) continue;
+        if (dWall > bestD) {
+          bestD = dWall;
+          bestI = i;
+          bestJ = j;
+        }
+      }
+      if (bestI < 0) break;
+      placed.push({ x: toX(bestI), y: toY(bestJ), clear: bestD });
+    }
+    for (const p of placed) poles.push(p);
+  }
+
+  poles.sort((a, b) => b.clear - a.clear);
+  const kept = [];
+  const md2 = mergeDist * mergeDist;
+  for (const p of poles) {
+    if (kept.some((k) => {
+      const dx = k.x - p.x;
+      const dy = k.y - p.y;
+      return dx * dx + dy * dy < md2;
+    })) continue;
+    kept.push(p);
+  }
+  return kept;
+}
+
+/** Потолочные лампы по центрам помещений (max отступ от стен). */
+function addCeilingLightsFromWalls(walls, floors, opts = {}) {
+  const poles = ceilingLightPolesFromWalls(walls, floors, opts);
+  const lights = poles.map((p, i) => ({
+    name: `room-${i + 1}`,
+    x: p.x,
+    y: p.y,
+    distance: Math.max(3.6, Math.min(6.5, p.clear * 3.5)),
+    intensity: opts.intensity ?? 11,
+  }));
+  addRoomCeilingLights(lights, opts);
+  return lights;
 }
 
 /** Сетка слабых точек по прямоугольникам пола (если нет списка комнат). */
@@ -2325,12 +3104,6 @@ function addSite() {
     [39.044, -10.647],
     [-12.963, -4.345],
   ];
-  const verge = [
-    [-36.955, 42.876],
-    [35.233, 42.877],
-    [48.149, -26.86],
-    [-25.708, -17.91],
-  ];
   const fenceY = 22.877;
   const roadNear = fenceY + 13;
   const roadFar = roadNear + 5;
@@ -2346,11 +3119,25 @@ function addSite() {
   const fenceT = 0.06;
 
   bucket = sharedGroup;
-  addSlab(verge, -0.02, 0.02, 0xd3ebc0, false);
-  addSlab([[-32, roadFar], [34, roadFar], [34, roadNear], [-32, roadNear]], 0.0, 0.02, 0xe3e3e0, false);
-  // Западная дорога в 5 м от границы, на кадастре её нет.
-  addSlab([[-25.49, roadNear], [-17.88, -5.255], [-22.796, -6.164], [-30.575, roadNear]], 0.0, 0.02, 0xe3e3e0, false);
-  addSlab(plot, 0.0, 0.02, 0xb7d48c, false);
+  // Вне забора — far-ground с градиентом; дороги тянем до края купола.
+  {
+    const nearEnds = planSegmentToDomeEnds([-10, roadNear], [10, roadNear]).sort((a, b) => a[0] - b[0]);
+    const farEnds = planSegmentToDomeEnds([-10, roadFar], [10, roadFar]).sort((a, b) => a[0] - b[0]);
+    addSlab(
+      [farEnds[0], farEnds[1], nearEnds[1], nearEnds[0]],
+      0.0, 0.02, 0xe3e3e0, false
+    );
+    // Западная дорога в 5 м от границы — вдоль полосы до купола на оба конца.
+    const westInner = planSegmentToDomeEnds([-25.49, roadNear], [-17.88, -5.255])
+      .sort((a, b) => b[1] - a[1]);
+    const westOuter = planSegmentToDomeEnds([-30.575, roadNear], [-22.796, -6.164])
+      .sort((a, b) => b[1] - a[1]);
+    addSlab(
+      [westInner[0], westInner[1], westOuter[1], westOuter[0]],
+      0.0, 0.02, 0xe3e3e0, false
+    );
+  }
+  addSlab(plot, 0.0, 0.02, PLOT_GRASS, false);
   // Подъезд с севера к воротам вариантов A–В. У Д2 въезд только с запада.
   bucket = northDriveGroup;
   addSlab(
@@ -2874,6 +3661,13 @@ function addSlabHole(outer, holePts, y0, height, color) {
 
 const gltfLoader = new GLTFLoader();
 gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+try {
+  if (typeof MeshoptDecoder.useWorkers === "function") {
+    MeshoptDecoder.useWorkers(Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)));
+  }
+} catch {
+  /* ignore */
+}
 
 // Модель из glb: длина вдоль Z, вверх Y. Нос на запад или на север, длина заводская.
 // Верх плитки 0.065. У Coolray шина доходит до низа модели, у Mazda видимое колесо выше.
@@ -5791,19 +6585,22 @@ function addFloorLines(site, lines, z, color, opacity, w) {
   }
   const geom = new THREE.BufferGeometry();
   geom.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  const mesh = new THREE.Mesh(geom, new THREE.MeshBasicMaterial({
+  geom.computeVertexNormals();
+  // Lambert: ночью гаснет вместе со светом; +polygonOffset — не пробивает стены.
+  const mesh = new THREE.Mesh(geom, new THREE.MeshLambertMaterial({
     color,
     transparent: true,
     opacity,
     depthWrite: false,
+    depthTest: true,
     side: THREE.DoubleSide,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 2,
   }));
   mesh.castShadow = false;
   mesh.receiveShadow = false;
-  mesh.renderOrder = 1;
+  mesh.renderOrder = -1;
   bucket.add(mesh);
 }
 
@@ -5889,7 +6686,7 @@ addVariantC();
 function addVariantD2Scene() {
   bucket = variantD2Group;
   buildVariantD2({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5916,7 +6713,7 @@ addVariantD2Scene();
 function addVariantD3Scene() {
   bucket = variantD3Group;
   buildVariantD3({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5943,7 +6740,7 @@ function addVariantD3Scene() {
 function addVariantD4Scene() {
   bucket = variantD4Group;
   buildVariantD4({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5968,7 +6765,7 @@ function addVariantD4Scene() {
 function addVariantD6Scene() {
   bucket = variantD6Group;
   buildVariantD6({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -5993,7 +6790,7 @@ function addVariantD6Scene() {
 function addVariant31Scene() {
   bucket = variant31Group;
   buildVariant31({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -6019,7 +6816,7 @@ function addVariant31Scene() {
 function addVariant31aScene() {
   bucket = variant31aGroup;
   buildVariant31a({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -6045,7 +6842,7 @@ function addVariant31aScene() {
 function addVariant31bScene() {
   bucket = variant31bGroup;
   buildVariant31b({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -6071,7 +6868,7 @@ function addVariant31bScene() {
 function addVariant31dScene() {
   bucket = variant31dGroup;
   buildVariant31d({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -6142,7 +6939,7 @@ function addVariant31dScene() {
 function addVariant31cScene() {
   bucket = variant31cGroup;
   buildVariant31c({
-    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addFloorLines,
+    planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
     planToWorld, geometryFromTriangles, addMesh, addSlab, addSlabHole, addWallRun,
     addParkedModel, wallFace,
     mountOverlays(make) {
@@ -6180,25 +6977,31 @@ function revealInteriorExtras() {
 const heavyBuilt = Object.create(null);
 function ensureHeavyVariant(id) {
   if (!id || heavyBuilt[id]) return;
-  heavyBuilt[id] = true;
-  if (id === "vd3") addVariantD3Scene();
-  else if (id === "vd4") addVariantD4Scene();
-  else if (id === "vd6") addVariantD6Scene();
-  else if (id === "v31") addVariant31Scene();
-  else if (id === "v31a") addVariant31aScene();
-  else if (id === "v31b") addVariant31bScene();
-  else if (id === "v31c") addVariant31cScene();
-  else if (id === "v31d") addVariant31dScene();
-  else {
-    delete heavyBuilt[id];
-    return;
-  }
-  tourHitTargetsLive = null;
-  walkCacheByVariant.clear();
-  syncRoomCeilingLights();
-  // Новые меши без отделки — докрасить текущим стилем.
-  if (typeof applyFacadeStyle === "function" && facadeSelect) {
-    applyFacadeStyle(scene, facadeSelect.value);
+  showSceneBusy(`Сборка варианта ${id}…`, 0.15, { block: true });
+  try {
+    heavyBuilt[id] = true;
+    if (id === "vd3") addVariantD3Scene();
+    else if (id === "vd4") addVariantD4Scene();
+    else if (id === "vd6") addVariantD6Scene();
+    else if (id === "v31") addVariant31Scene();
+    else if (id === "v31a") addVariant31aScene();
+    else if (id === "v31b") addVariant31bScene();
+    else if (id === "v31c") addVariant31cScene();
+    else if (id === "v31d") addVariant31dScene();
+    else {
+      delete heavyBuilt[id];
+      return;
+    }
+    updateSceneBusy("Отделка и свет…", 0.75);
+    tourHitTargetsLive = null;
+    walkCacheByVariant.clear();
+    syncRoomCeilingLights();
+    // Новые меши без отделки — докрасить текущим стилем.
+    if (typeof applyFacadeStyle === "function" && facadeSelect) {
+      applyFacadeStyle(scene, facadeSelect.value);
+    }
+  } finally {
+    hideSceneBusy();
   }
 }
 
@@ -6322,62 +7125,84 @@ function buildSectionCap(mesh, worldY) {
   return capGeom;
 }
 
-function applySectionCut(on) {
+/** Собрать section-меши (дорого — один раз на пачку обновлений). */
+function collectSectionMeshes() {
   const meshes = [];
   scene.traverse((obj) => {
     if (obj.isMesh && obj.userData.section != null && !obj.userData.sectionCap) meshes.push(obj);
   });
-  for (const obj of meshes) {
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const mat of mats) {
-      if (!on) {
-        if (mat.clippingPlanes) {
-          mat.clippingPlanes = null;
-          mat.needsUpdate = true;
-        }
-        continue;
+  return meshes;
+}
+
+function applySectionCutToMesh(obj, on) {
+  const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+  for (const mat of mats) {
+    if (!on) {
+      if (mat.clippingPlanes) {
+        mat.clippingPlanes = null;
+        mat.needsUpdate = true;
       }
-      const y = obj.userData.section * 0.5;
-      let plane = mat.userData.sectionPlane;
-      if (!plane) {
-        plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), y);
-        mat.userData.sectionPlane = plane;
-      } else {
-        plane.constant = y;
-      }
-      mat.clippingPlanes = [plane];
-      mat.clipShadows = true;
-      mat.needsUpdate = true;
+      continue;
     }
-    let cap = obj.userData.capMesh;
-    if (on) {
-      if (!obj.userData.capTried) {
-        obj.userData.capTried = true;
-        const capGeom = buildSectionCap(obj, obj.userData.section * 0.5);
-        if (capGeom && !Array.isArray(obj.material)) {
-          cap = new THREE.Mesh(capGeom, obj.material);
-          cap.userData.sectionCap = true;
-          cap.castShadow = false;
-          cap.receiveShadow = true;
-          obj.add(cap);
-          obj.userData.capMesh = cap;
-        }
-      }
-      if (cap) cap.visible = true;
-    } else if (cap) {
-      cap.visible = false;
+    const y = obj.userData.section * 0.5;
+    let plane = mat.userData.sectionPlane;
+    if (!plane) {
+      plane = new THREE.Plane(new THREE.Vector3(0, -1, 0), y);
+      mat.userData.sectionPlane = plane;
+    } else {
+      plane.constant = y;
     }
+    mat.clippingPlanes = [plane];
+    mat.clipShadows = true;
+    mat.needsUpdate = true;
+  }
+  let cap = obj.userData.capMesh;
+  if (on) {
+    if (!obj.userData.capTried) {
+      obj.userData.capTried = true;
+      const capGeom = buildSectionCap(obj, obj.userData.section * 0.5);
+      if (capGeom && !Array.isArray(obj.material)) {
+        cap = new THREE.Mesh(capGeom, obj.material);
+        cap.userData.sectionCap = true;
+        cap.castShadow = false;
+        cap.receiveShadow = true;
+        obj.add(cap);
+        obj.userData.capMesh = cap;
+      }
+    }
+    if (cap) cap.visible = true;
+  } else if (cap) {
+    cap.visible = false;
   }
 }
 
-function showRoofs(on) {
+function applySectionCut(on) {
+  for (const obj of collectSectionMeshes()) applySectionCutToMesh(obj, on);
+}
+
+/** Разнести needsUpdate section-материалов по кадрам (без фриза на старте тура). */
+function enqueueSectionCutJobs(on) {
+  const meshes = collectSectionMeshes();
+  const chunk = 12;
+  for (let i = 0; i < meshes.length; i += chunk) {
+    const slice = meshes.slice(i, i + chunk);
+    enqueueTourBoot(() => {
+      for (const obj of slice) applySectionCutToMesh(obj, on);
+    });
+  }
+}
+
+function setRoofMeshesVisible(on) {
   const canopyOn = !canopyToggle || canopyToggle.checked;
   scene.traverse((obj) => {
     if (!obj.userData || !obj.userData.roof) return;
-    // Обычная кровля — только «Крыша»; кровля навеса — оба чекбокса.
     obj.visible = on && (!obj.userData.canopy || canopyOn);
   });
   tourHitTargetsLive = null;
+}
+
+function showRoofs(on) {
+  setRoofMeshesVisible(on);
   applySectionCut(!on);
 }
 
@@ -6512,8 +7337,8 @@ let furnitureCatalogApi = null;
 
 /** Экскурсия: FOV. Больше ° = шире кадр. − сужает, = расширяет.
  * Старт всегда TOUR_FOV_DEFAULT (не из localStorage — иначе после «−» залипает 28°). */
-const TOUR_FOV_ORBIT = 42;
-const TOUR_FOV_DEFAULT = 55;
+const TOUR_FOV_ORBIT = 66;
+const TOUR_FOV_DEFAULT = 66;
 const TOUR_FOV_MIN = 28;
 const TOUR_FOV_MAX = 95;
 const TOUR_FOV_STEP = 3;
@@ -6727,6 +7552,7 @@ function saveView() {
       variant: viewVariant,
       date: dateInput.value,
       minutes: Number(timeInput.value),
+      timePlay: editTimeRunning,
       style: styleId || facadeSelect.value,
     }));
     persistFacadeStyle(styleId || facadeSelect.value);
@@ -6773,6 +7599,9 @@ function loadView() {
       if (/^\d{4}-\d{2}-\d{2}$/.test(saved.date)) dateInput.value = saved.date;
       if (Number.isFinite(saved.minutes)) {
         timeInput.value = String(Math.min(1440, Math.max(0, saved.minutes)));
+      }
+      if (saved.timePlay) {
+        try { localStorage.setItem(TIME_PLAY_KEY, "1"); } catch { /* ignore */ }
       }
       if (saved.style && FACADE_CHOICES.some((s) => s.id === saved.style)) styleFromStore = saved.style;
     }
@@ -6846,7 +7675,10 @@ facadeSelect.addEventListener("change", () => {
 });
 
 let saveTimer = 0;
+const noteFurnControl = () => tourFurniturePlace?.noteControlActivity?.();
+controls.addEventListener("start", noteFurnControl);
 controls.addEventListener("change", () => {
+  noteFurnControl();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveView, 200);
 });
@@ -6990,6 +7822,9 @@ function setVariant(id) {
   const topoBtn = document.getElementById("var-topo3");
   if (topoBtn) topoBtn.classList.toggle("active", viewVariant === "topo3");
   showRoofs(roofToggle.checked);
+  // Смена NUM_SPOT — здесь (смена варианта), не на старте экскурсии.
+  armDaylightForVariant();
+  syncInteriorLights(true);
   saveView();
   syncPrintSheets(viewVariant);
   syncTourButton();
@@ -7105,6 +7940,10 @@ const tourDaylightV31b = createTourDaylight(planToWorld, V31B_WINDOWS, V31B_BASE
 const tourDaylightV31c = createTourDaylight(planToWorld, V31C_WINDOWS, V31C_BASE);
 const tourDaylightV31d = createTourDaylight(planToWorld, V31D_WINDOWS, V31D_BASE);
 scene.add(tourDaylight.object, tourDaylightD3.object, tourDaylightD4.object, tourDaylightD6.object, tourDaylightV31.object, tourDaylightV31a.object, tourDaylightV31b.object, tourDaylightV31c.object, tourDaylightV31d.object);
+const allTourDaylights = [
+  tourDaylight, tourDaylightD3, tourDaylightD4, tourDaylightD6,
+  tourDaylightV31, tourDaylightV31a, tourDaylightV31b, tourDaylightV31c, tourDaylightV31d,
+];
 function activeDaylight() {
   if (viewVariant === "vd4") return tourDaylightD4;
   if (viewVariant === "vd6") return tourDaylightD6;
@@ -7115,6 +7954,14 @@ function activeDaylight() {
   if (viewVariant === "v31d") return tourDaylightV31d;
   return viewVariant === "vd3" ? tourDaylightD3 : tourDaylight;
 }
+/** Активный набор оконных SpotLight в сцене; яркость — по высоте солнца. */
+function syncTourDaylightPresence() {
+  armDaylightForVariant();
+  syncInteriorLights(true);
+}
+
+// До первого кадра: один набор Spot уже в сцене (без скачка на «Экскурсия»).
+armDaylightForVariant();
 const tourButton = document.getElementById("tour");
 let savedTourView = null;
 let tourStamp = 0;
@@ -7234,6 +8081,7 @@ tourFurniturePlace = createTourFurniturePlace({
   canEditFurniture,
   isTourActive: () => tourActive,
   camera,
+  renderer,
   scene,
   bucket: tourFurnitureBucket,
   domElement: renderer.domElement,
@@ -7247,6 +8095,22 @@ tourFurniturePlace = createTourFurniturePlace({
     if (el) el.textContent = msg;
   },
   setHint: setTourFurnHint,
+  onBusy: (kind, msg, progress, opts) => {
+    if (kind === "show") showSceneBusy(msg, progress, { block: false, ...opts });
+    else if (kind === "update") updateSceneBusy(msg, progress);
+    else if (kind === "hide") forceHideSceneBusy();
+  },
+  /** После расстановки: только коллизии. Shadow rebuild не трогаем — мебель без castShadow. */
+  afterFurnitureReveal: () => {
+    const runColliders = () => {
+      try { refreshTourFurnitureObstacles(); } catch (err) { console.warn(err); }
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(runColliders, { timeout: 900 });
+    } else {
+      setTimeout(runColliders, 50);
+    }
+  },
   onModeChange: () => {
     syncFurnitureOrbitLock();
   },
@@ -7287,7 +8151,7 @@ function collectFurnitureWallPolys() {
 
 /** Кэш walk для варианта (память + localStorage) — повторный вход в экскурсию без пересбора. */
 function walkCacheKey(id) {
-  return `house-light-walk-v1:${id}`;
+  return `house-light-walk-v4:${id}`;
 }
 
 function loadPersistedWalkCache(id) {
@@ -7316,7 +8180,8 @@ function persistWalkCache(id, data) {
   }
 }
 
-function getTourWalkObstacles(keepHouse) {
+function getTourWalkObstacles(keepHouse, opts = {}) {
+  const persist = opts.persist !== false;
   const id = viewVariant;
   let cached = walkCacheByVariant.get(id);
   if (!cached) {
@@ -7334,11 +8199,12 @@ function getTourWalkObstacles(keepHouse) {
       car: carNow.length ? carNow : (cached?.car || []),
     };
     walkCacheByVariant.set(id, next);
-    persistWalkCache(id, next);
+    if (persist) persistWalkCache(id, next);
   }
   for (const p of car) if (p && !p.kind) p.kind = "car";
-  // мебель проходима — только стены/забор/машины
-  return car.concat(foot);
+  // Шкафы / гардеробы / кухня — непроходимы (collectWalkPolys из furniture-tour-place).
+  const furn = tourFurniturePlace?.collectWalkPolys?.() || [];
+  return car.concat(foot).concat(furn);
 }
 
 function syncTourButton() {
@@ -7360,9 +8226,12 @@ function invalidateTourMeshCaches() {
 function hideDoorLeaves() {
   // полотна 3.1* ставят roof+door уже после planBox — добрать разовым traverse в реестр
   if (!tourDoorLeaves.length) {
-    scene.traverse((obj) => {
-      if (obj.userData?.roof && obj.userData?.finish === "door") tourDoorLeaves.push(obj);
-    });
+    // Не полный scene.traverse: только видимые группы вариантов.
+    for (const g of visibleTopGroups()) {
+      g.traverse((obj) => {
+        if (obj.userData?.roof && obj.userData?.finish === "door") tourDoorLeaves.push(obj);
+      });
+    }
   }
   for (const obj of tourDoorLeaves) {
     if (obj) obj.visible = false;
@@ -7411,12 +8280,16 @@ function startTour() {
   const keepHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
   const tourReady = keepHouse || !!tourPoseOf[viewVariant];
   if (tourActive || !tourReady) return;
-  // Без крыши — включить (экскурсия идёт под кровлей).
+  clearTourBootJobs();
+
+  // Крыша: видимость сразу; traverse+section-cut — в фоне пачками.
   if (!roofToggle.checked) {
     roofToggle.checked = true;
-    showRoofs(true);
-    saveView();
+    setRoofMeshesVisible(true);
+    enqueueTourBoot(() => enqueueSectionCutJobs(false));
+    enqueueTourBoot(() => saveView());
   }
+
   // Старт с текущего взгляда камеры (world direction — не target−pos: у Orbit бывает сбой угла).
   const lookDir = new THREE.Vector3();
   camera.getWorldDirection(lookDir);
@@ -7441,46 +8314,85 @@ function startTour() {
   if (camera.userData._orbitNear == null) camera.userData._orbitNear = camera.near;
   if (camera.userData._orbitFov == null) camera.userData._orbitFov = camera.fov;
   camera.near = 0.05;
-  tourFov = TOUR_FOV_DEFAULT;
-  applyCameraFov(tourFov);
+  // Не прыгать 42°→55° в первый кадр — это выглядит как «перерисовка» дома.
+  // Старт с текущего орбитального FOV; −/= по-прежнему меняют.
+  tourFov = Math.max(TOUR_FOV_MIN, Math.min(TOUR_FOV_MAX, camera.fov || TOUR_FOV_ORBIT));
+  if (Math.abs(camera.fov - tourFov) > 0.05) applyCameraFov(tourFov);
+  else camera.updateProjectionMatrix(); // near уже сменили
   tourStamp = performance.now();
   tourSpeed = 5;
   activeTour().setSpeed(5);
   lookPtr = null;
   tourClockMin = minutesFromTimeInput();
-  // Тени есть; shadow-map при ускоренных сутках — раз в ~120 мс (не каждый кадр).
+  // Тени — сильно отложить; первый rebuild тоже через очередь.
   renderer.shadowMap.autoUpdate = false;
-  renderer.shadowMap.needsUpdate = true;
-  tourShadowAge = 0;
-  if (keepHouse) {
-    activeDaylight().object.visible = true;
-    activeDaylight().setElevation(sunElevation);
+  tourShadowAge = -2.5;
+  tourSliderAge = 0;
+  tourClockUiAge = 0;
+  tourSunAge = TOUR_SUN_PERIOD; // первый applySun — через кадр-два, не синхронно
+  _lastSunInfoKey = "";
+  _lastDaylightEl = NaN;
+
+  // Двери и follow-light — до первого кадра тура (не «миганием» из boot-очереди).
+  hideDoorLeaves();
+  placeTourFollowCeilingLight();
+  // Свет уже armed с setVariant; только intensity, без visible.
+  syncInteriorLights(false);
+
+  // Коллайдеры: кэш + шкафы/кухня сразу (не ждать boot — иначе проходишь сквозь корпус).
+  let walkObstacles = [];
+  {
+    const id = viewVariant;
+    let cached = walkCacheByVariant.get(id) || loadPersistedWalkCache(id);
+    if (cached) {
+      walkCacheByVariant.set(id, cached);
+      const car = cached.car || [];
+      for (const p of car) if (p && !p.kind) p.kind = "car";
+      walkObstacles = car.concat(keepHouse ? [] : (cached.foot || []));
+    }
+    const furn = tourFurniturePlace?.collectWalkPolys?.() || [];
+    if (furn.length) walkObstacles = walkObstacles.concat(furn);
   }
-  applySun(geo);
-  tourHitTargetsLive = null;
-  const walkObstacles = getTourWalkObstacles(keepHouse);
   activeTour().start(camera, controls, {
     pose,
     keepHouse,
-    // Пол по walkSurfaces (терраса/дом); иначе D2-высоты и взгляд «плывёт».
     ground: walkGround,
     obstacles: walkObstacles,
-    // Влёт: луч взгляда останавливается о кровлю/стену.
     rayHitDist: tourEntryRayHitDist,
   });
-  hideDoorLeaves();
-  tourEntryHitTargets();
+
   lookPtr = null;
-  tourLookIgnoreUntil = performance.now() + 180; // отсечь рывок pointerlock
+  tourLookIgnoreUntil = performance.now() + 120;
   if (renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
-  syncRoomCeilingLights();
   syncTourButton();
-  syncTourHud(0.016);
-  if (tourFurniturePlace) tourFurniturePlace.onTourStart();
+
+  // Тяжёлое после того, как движение уже идёт.
+  enqueueTourBoot(() => { if (tourFurniturePlace) tourFurniturePlace.onTourStart(); });
+  enqueueTourBoot(() => syncTourHud(0.016));
+  enqueueTourBoot(() => {
+    const fresh = getTourWalkObstacles(keepHouse, { persist: false });
+    activeTour().setObstacles?.(fresh);
+  });
+  enqueueTourBoot(() => {
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(() => getTourWalkObstacles(keepHouse, { persist: true }), { timeout: 1200 });
+    } else {
+      setTimeout(() => getTourWalkObstacles(keepHouse, { persist: true }), 50);
+    }
+  });
+}
+
+/** Обновить коллайдеры экскурсии после догрузки/перестановки мебели. */
+function refreshTourFurnitureObstacles() {
+  if (!tourActive) return;
+  const keepHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
+  const fresh = getTourWalkObstacles(keepHouse, { persist: false });
+  activeTour().setObstacles?.(fresh);
 }
 
 function stopTour(restore) {
   if (!tourActive && !activeTour().active) return;
+  clearTourBootJobs();
   activeTour().stop();
   tourActive = false;
   syncRoomCeilingLights();
@@ -7508,22 +8420,24 @@ function stopTour(restore) {
   }
   tourClockMin = null;
   renderer.shadowMap.autoUpdate = true;
-  renderer.shadowMap.needsUpdate = true;
+  // needsUpdate теней — в фоне (синхронный rebuild = фриз на стопе)
   tourHitTargetsLive = null;
-  for (const d of [
-    tourDaylight, tourDaylightD3, tourDaylightD4, tourDaylightD6,
-    tourDaylightV31, tourDaylightV31a, tourDaylightV31b, tourDaylightV31c, tourDaylightV31d,
-  ]) d.object.visible = false;
-  showRoofs(roofToggle.checked);
   activeTour().clearMove();
   tourPointerLocked = false;
   if (document.pointerLockElement) document.exitPointerLock();
-  applySun(geo);
   syncTourButton();
   if (tourHud) tourHud.hidden = true;
-  if (restore) saveView();
-  if (tourFurniturePlace) tourFurniturePlace.onTourStop();
-  syncFurnitureOrbitLock();
+
+  // Тяжёлое после выхода: section-cut / applySun / тени / persist.
+  const wantRoof = roofToggle.checked;
+  setRoofMeshesVisible(wantRoof);
+  enqueueTourBoot(() => enqueueSectionCutJobs(!wantRoof));
+  enqueueTourBoot(() => { renderer.shadowMap.needsUpdate = true; });
+  enqueueTourBoot(() => applySun(geo));
+  enqueueTourBoot(() => syncTourDaylightPresence());
+  enqueueTourBoot(() => { if (tourFurniturePlace) tourFurniturePlace.onTourStop(); });
+  enqueueTourBoot(() => syncFurnitureOrbitLock());
+  if (restore) enqueueTourBoot(() => saveView());
 }
 
 let lookPtr = null;
@@ -7551,6 +8465,7 @@ window.addEventListener("mousemove", (event) => {
   if (dx === 0 && dy === 0) return;
   // Отсечь единичный скачок pointerlock (сотни px).
   if (locked && (Math.abs(dx) > 80 || Math.abs(dy) > 80)) return;
+  noteFurnControl();
   activeTour().addLook(dx, dy);
 });
 function tourMoveCode(code) {
@@ -7633,6 +8548,7 @@ window.addEventListener("keydown", (event) => {
   }
   if (tourMoveCode(event.code)) {
     event.preventDefault();
+    noteFurnControl();
     activeTour().setMove(event.code, true);
   }
 });
@@ -7725,13 +8641,21 @@ setVariant(pendingVariant);
 if (!restoredCamera) placeCamera(viewVariant, "side");
 else saveView();
 dateInput.addEventListener("input", () => {
+  updateTimeScaleMarks(true);
   applySun(geo);
   saveView();
 });
 timeInput.addEventListener("input", () => {
   if (tourActive) tourClockMin = minutesFromTimeInput();
+  if (editTimeRunning) editClockMin = minutesFromTimeInput();
   applySun(geo);
   saveView();
+});
+timePlayBtn?.addEventListener("click", (ev) => {
+  ev.preventDefault();
+  ev.stopPropagation();
+  if (tourActive) return;
+  setEditTimeRunning(!editTimeRunning);
 });
 panel.addEventListener("click", (event) => {
   const button = event.target.closest("button");
@@ -7739,7 +8663,9 @@ panel.addEventListener("click", (event) => {
   if (!button.dataset.date && !button.dataset.min) return;
   if (button.dataset.date) dateInput.value = button.dataset.date;
   if (button.dataset.min) timeInput.value = button.dataset.min;
+  if (button.dataset.date) updateTimeScaleMarks(true);
   if (tourActive) tourClockMin = minutesFromTimeInput();
+  if (editTimeRunning) editClockMin = minutesFromTimeInput();
   applySun(geo);
   saveView();
 });
@@ -7813,7 +8739,13 @@ document.getElementById("copy-url-btn")?.addEventListener("click", async () => {
   }
 });
 
+showSceneBusy("Настраиваем свет и небо…", 0.4);
 applySun(geo);
+restoreTimePlay();
+requestAnimationFrame(() => {
+  updateSceneBusy("Готово", 1);
+  requestAnimationFrame(() => hideSceneBusy());
+});
 
 let glOkFrames = 0;
 function frame() {
@@ -7822,26 +8754,53 @@ function frame() {
   const dt = tourStamp ? Math.min(0.05, (now - tourStamp) / 1000) : 0;
   tourStamp = now;
   if (tourActive) {
-    // сутки ×120: полные день→ночь за ~12 мин реального времени
-    if (tourClockMin == null) tourClockMin = minutesFromTimeInput();
-    tourClockMin = (tourClockMin + dt * (TOUR_TIME_SCALE / 60)) % 1440;
-    // слайдер отражает ускоренные сутки (чтобы было видно смену дня/ночи)
-    timeInput.value = String(Math.round(tourClockMin));
-    applySun(geo);
-    tourShadowAge += dt;
-    if (tourShadowAge >= TOUR_SHADOW_PERIOD) {
-      tourShadowAge = 0;
-      renderer.shadowMap.needsUpdate = true;
+    // Движение — первым делом; тяжёлые boot-jobs и солнце — с бюджетом.
+    if (!activeTour().step(dt)) {
+      stopTour(true);
+    } else {
+      syncTourHud(dt);
+      if (tourFurniturePlace) tourFurniturePlace.tick(dt);
+      placeTourFollowCeilingLight();
+      pumpTourBootJobs(3.2);
+      // ×60: 1 мин реального ≈ 1 час суток (полный цикл ~24 мин)
+      if (tourClockMin == null) tourClockMin = minutesFromTimeInput();
+      tourClockMin = (tourClockMin + dt * (TOUR_TIME_SCALE / 60)) % 1440;
+      tourSunAge += dt;
+      if (tourSunAge >= TOUR_SUN_PERIOD) {
+        tourSunAge = 0;
+        applySun(geo);
+        // Оконные SpotLight не включаем (фриз NUM_SPOT_LIGHTS) — follow-light на потолке.
+      }
+      tourClockUiAge += dt;
+      if (tourClockUiAge >= TOUR_CLOCK_UI_PERIOD) {
+        tourClockUiAge = 0;
+        const dayMin = ((tourClockMin % 1440) + 1440) % 1440;
+        const clockH = Math.floor(dayMin / 60) % 24;
+        const clockM = Math.floor(dayMin % 60);
+        clock.textContent = `${String(clockH).padStart(2, "0")}:${String(clockM).padStart(2, "0")}`;
+      }
+      tourSliderAge += dt;
+      if (tourSliderAge >= TOUR_SLIDER_PERIOD) {
+        tourSliderAge = 0;
+        timeInput.value = String(Math.round(tourClockMin));
+      }
+      tourShadowAge += dt;
+      if (tourShadowAge >= TOUR_SHADOW_PERIOD) {
+        tourShadowAge = 0;
+        // Один shadow rebuild за кадр — не вместе с applySun/boot.
+        if (!tourBootJobs.length) renderer.shadowMap.needsUpdate = true;
+        else tourShadowAge = TOUR_SHADOW_PERIOD - 0.05;
+      }
     }
-    activeDaylight().setElevation(sunElevation);
-    if (!activeTour().step(dt)) stopTour(true);
-    else syncTourHud(dt);
-    if (tourFurniturePlace) tourFurniturePlace.tick(dt);
   } else {
     if (tourHud && !tourHud.hidden) tourHud.hidden = true;
     if (tourFurniturePlace) tourFurniturePlace.tick(dt);
     if (controls.enabled) controls.update();
+    // Очередь после stopTour (тени/section-cut) — тоже с бюджетом.
+    pumpTourBootJobs(3.2);
+    tickEditTime(dt);
   }
+  pumpInteriorLightJobs(4.5);
   // Не выходить за небесный купол (осмотр и экскурсия).
   {
     const [cx, cz] = clampInsideSkyDome(camera.position.x, camera.position.z, 6);
@@ -7871,7 +8830,21 @@ function frame() {
 frameHandle = requestAnimationFrame(frame);
 syncTourButton();
 
-window.__house = { camera, controls, scene, THREE };
+window.__house = {
+  camera,
+  controls,
+  scene,
+  THREE,
+  planToWorld,
+  worldToPlan,
+  tour: () => activeTour(),
+  startTour: () => startTour(),
+  stopTour: () => stopTour(true),
+  getVariant: () => viewVariant,
+  collectFurnWalk: () => tourFurniturePlace?.collectWalkPolys?.() || [],
+  refreshTourFurnitureObstacles: () => refreshTourFurnitureObstacles(),
+  tourFurnObstacleCount: () => activeTour()?.countObstacles?.("furn-wall") ?? -1,
+};
 furnitureCatalogApi = mountFurnitureCatalog({
   onPick: (item) => {
     if (tourFurniturePlace) tourFurniturePlace.beginPlace(item);
@@ -7883,6 +8856,10 @@ furnitureCatalogApi = mountFurnitureCatalog({
     }
   },
   onOpenChange: (open) => {
+    if (open && tourFurniturePlace?.warmEntireCatalog) {
+      // Тихий прогрев только по открытию каталога — не по focus/idle вкладки.
+      tourFurniturePlace.warmEntireCatalog({ quiet: true }).catch(() => {});
+    }
     if (!tourActive) {
       syncFurnitureOrbitLock();
       if (open) {

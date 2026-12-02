@@ -80,6 +80,86 @@
   .facade-card .hearts { color: #8a3a32; letter-spacing: 0.5px; }
   #sun { font-variant-numeric: tabular-nums; }
   #clock { font-weight: 700; }
+  .time-block { margin-top: 10px; }
+  .time-head {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .time-head label {
+    display: inline;
+    margin: 0;
+  }
+  #time-play {
+    width: 16px;
+    height: 16px;
+    padding: 0;
+    margin: 0;
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid #cfc8b8;
+    border-radius: 3px;
+    background: #f4efe4;
+    color: #2a241c;
+    cursor: pointer;
+    line-height: 1;
+    vertical-align: middle;
+    position: relative;
+    top: 1px;
+  }
+  #time-play:hover { background: #efe6d4; }
+  #time-play[aria-pressed="true"] {
+    background: #2a241c;
+    border-color: #2a241c;
+    color: #fffef9;
+  }
+  #time-play svg { width: 9px; height: 9px; display: block; }
+  #time-play[aria-pressed="false"] [data-icon="pause"],
+  #time-play[aria-pressed="true"] [data-icon="play"] { display: none; }
+  .time-scale {
+    position: relative;
+    margin-top: 4px;
+    padding-top: 18px;
+  }
+  .time-scale input[type="range"] {
+    width: 100%;
+    margin: 0;
+    display: block;
+  }
+  .time-marks {
+    position: absolute;
+    left: 0; right: 0; top: 0;
+    height: 18px;
+    pointer-events: none;
+  }
+  .time-mark {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 18px;
+    pointer-events: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: pointer;
+    color: inherit;
+  }
+  .time-mark:hover { filter: brightness(1.08); }
+  .time-mark:focus-visible { outline: 1px solid #6b5a45; outline-offset: 1px; }
+  .time-mark svg { width: 16px; height: 14px; display: block; overflow: visible; }
+  .time-mark { color: #2a241c; }
+  .time-mark .tick {
+    width: 1px;
+    height: 5px;
+    margin-top: 1px;
+    background: #6b5a45;
+    opacity: 0.7;
+  }
   #auth-badge, #shot-btn, #copy-url-btn {
     position: fixed; top: 14px; z-index: 12;
     width: 42px; height: 42px; padding: 0;
@@ -305,6 +385,53 @@
     display: none !important;
   }
 
+  /* Без inset:0 — иначе wheel/зум часто не доходит до canvas, хотя rotate работает. */
+  #scene-busy {
+    position: fixed;
+    left: 50%;
+    bottom: 22px;
+    transform: translateX(-50%);
+    z-index: 80;
+    display: block;
+    background: transparent;
+    pointer-events: none;
+  }
+  #scene-busy.blocking {
+    inset: 0;
+    left: 0;
+    bottom: 0;
+    transform: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(18, 20, 24, .38);
+    pointer-events: all;
+  }
+  #scene-busy[hidden] { display: none !important; }
+  #scene-busy .card {
+    min-width: 220px; max-width: min(360px, calc(100vw - 32px));
+    padding: 14px 16px 12px;
+    background: #fffef9; border: 1px solid #cfc8b8; border-radius: 10px;
+    color: #2a241c; box-shadow: 0 10px 28px rgba(0,0,0,.18);
+    text-align: center;
+    pointer-events: none;
+  }
+  #scene-busy .spin {
+    width: 28px; height: 28px; margin: 0 auto 10px;
+    border: 3px solid #e0d8c8; border-top-color: #6b5a45;
+    border-radius: 50%;
+    animation: scene-busy-spin .7s linear infinite;
+  }
+  @keyframes scene-busy-spin { to { transform: rotate(360deg); } }
+  #scene-busy .msg { font-size: 13.5px; line-height: 1.35; margin: 0 0 10px; }
+  #scene-busy .bar {
+    height: 6px; border-radius: 999px; background: #ebe4d6; overflow: hidden;
+  }
+  #scene-busy .bar > i {
+    display: block; height: 100%; width: 0%;
+    background: #6b5a45; border-radius: inherit;
+    transition: width .15s ease;
+  }
   #tour-furn-hint[hidden] { display: none; }
   #tour-furn-hint.place { background: rgba(28, 52, 92, .86); }
   #tour-furn-hint.delete { background: rgba(92, 28, 28, .86); }
@@ -421,9 +548,19 @@
   </div>
   <p id="blurb">Вариант A. Терраса и гостиная на юг, вход на север, детские на восток. Потолок 3,5 м. Жёлтые окна от 0,80 м, белые панорамные от 0,10 м. Крыша над крыльцом как над террасой.</p>
   <label>Дата <input id="date" type="date" value="2026-06-21"></label>
-  <label>Время <span id="clock">09:00</span>
-    <input id="time" type="range" min="0" max="1440" value="540" step="10">
-  </label>
+  <div class="time-block">
+    <div class="time-head">
+      <label for="time">Время <span id="clock">09:00</span></label>
+      <button type="button" id="time-play" aria-pressed="false" aria-label="Запустить время" title="Запустить время">
+        <svg data-icon="play" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M8 5v14l11-7z"/></svg>
+        <svg data-icon="pause" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+      </button>
+    </div>
+    <div class="time-scale">
+      <div id="time-marks" class="time-marks" aria-hidden="true"></div>
+      <input id="time" type="range" min="0" max="1440" value="540" step="10">
+    </div>
+  </div>
   <div class="row">
     <button type="button" data-date="2026-03-21">21 марта</button>
     <button type="button" data-date="2026-06-21">21 июня</button>
@@ -571,6 +708,13 @@
     <div id="furniture-catalog-filters"></div>
     <div id="furniture-catalog-grid"></div>
     <p id="furniture-catalog-status" role="status"></p>
+  </div>
+</div>
+<div id="scene-busy" hidden role="status" aria-live="polite" aria-busy="true">
+  <div class="card">
+    <div class="spin" aria-hidden="true"></div>
+    <p class="msg" id="scene-busy-msg">Готовим сцену…</p>
+    <div class="bar" aria-hidden="true"><i id="scene-busy-bar"></i></div>
   </div>
 </div>
 <div id="tour-furn-hint" hidden role="status"></div>
@@ -721,7 +865,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=1425");
+if (!window.__houseOpenStyles) import("./app.js?v=1559");
 </script>
 </body>
 </html>

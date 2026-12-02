@@ -2,7 +2,7 @@
 // помещения по agency/var3.1c.svg (хоз.блок, сдвинутые стены/двери/окна).
 // Масштаб: эталон кровати 2,20 м (uu→м как в var3.1c). Координаты — метры плана.
 import * as THREE from "three";
-import { addVar31FurnitureFloor, markHouseFloor, V31_FLOOR_WEST, V31_FLOOR_EAST } from "./var31c-furniture-floor.js?v=8";
+import { addVar31FurnitureFloor, markHouseFloor, V31_FLOOR_WEST, V31_FLOOR_EAST } from "./var31c-furniture-floor.js?v=9";
 
 export const V31C_BASE = { x: 0, y: 0 };
 
@@ -1353,8 +1353,8 @@ export const V31C_WINDOWS = [
   { x: 9.759, y: 18.072, dx: 0, dy: -1, h: 1.20, wide: 0.691 },
   { x: 6.786, y: 18.081, dx: 0, dy: -1, h: 1.20, wide: 1.072 },
   { x: 1.996, y: 18.081, dx: 0, dy: -1, h: 1.20, wide: 1.073 },
-  { x: 8.463, y: 3.750, dx: -1, dy: 0, h: 1.20, wide: 1.073 },
-  { x: 8.463, y: 6.136, dx: -1, dy: 0, h: 1.20, wide: 1.073 },
+  { x: 8.463, y: 3.750, dx: 1, dy: 0, h: 1.20, wide: 1.073 }, // двор→внутрь вост. крыла
+  { x: 8.463, y: 6.136, dx: 1, dy: 0, h: 1.20, wide: 1.073 },
   { x: 7.053, y: 9.511, dx: 0, dy: 1, h: 1.20, wide: 0.691 },
   { x: 12.569, y: 1.043, dx: 0, dy: 1, h: 1.20, wide: 1.379 },
   { x: 0.643, y: 7.522, dx: 0, dy: 1, h: 2.20, wide: 1.192 },

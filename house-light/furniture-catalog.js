@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
-import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=6";
+import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=7";
 import { prepareMirrorFurniture, needsMirrorPrep, ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=2";
 import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
 
@@ -197,8 +197,8 @@ export function mountFurnitureCatalog(hooks = {}) {
       cards.push(entry);
     }
     activeGroup = "all";
-    // Фоновый прогрев после первого idle — не на старте страницы.
-    idle(() => startWarm(), 2000);
+    // Превью не греем на старте страницы — иначе тихий parse дублирует
+    // warmEntireCatalog и фризит UI без scene-busy. Прогрев при открытии (M).
   }
 
   function applyFilter() {

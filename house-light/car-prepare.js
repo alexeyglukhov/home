@@ -3,7 +3,8 @@
  * Общая для addParkedModel и расстановки из каталога (Y01/Y02).
  *
  * Цвета кузова ЗАФИКСИРОВАНЫ (не из GLB/SpecGloss — там синий Coolray и бурая карта Mazda):
- *   Coolray → 0x3a3e44 (тёмно-серый), Mazda → 0x6e675e. Не «восстанавливать» цвет из файла.
+ *   Coolray → 0x5c616a (тёмно-серый; 0x3a3e44 с clearcoat читался чёрным), Mazda → 0x6e675e.
+ *   Не «восстанавливать» цвет из файла.
  */
 import * as THREE from "three";
 

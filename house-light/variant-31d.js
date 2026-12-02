@@ -2,7 +2,7 @@
 // помещения по agency/var3.1d.svg (хоз.блок, сдвинутые стены/двери/окна).
 // Масштаб: эталон кровати 2,20 м (uu→м как в var3.1c). Координаты — метры плана.
 import * as THREE from "three";
-import { addVar31FurnitureFloor, markHouseFloor, V31_FLOOR_WEST, V31_FLOOR_EAST } from "./var31d-furniture-floor.js?v=25";
+import { addVar31FurnitureFloor, markHouseFloor, V31_FLOOR_WEST, V31_FLOOR_EAST } from "./var31d-furniture-floor.js?v=26";
 
 export const V31D_BASE = { x: 0, y: 0 };
 
@@ -597,25 +597,13 @@ export function buildVariant31d(api) {
 
   addVar31FurnitureFloor(api, FLOOR);
 
-  // Потолочные точки по центрам помещений (план var3.1d).
-  if (typeof api.addRoomCeilingLights === "function") {
-    api.addRoomCeilingLights([
-      { name: "Кухня", x: -3.09, y: 16.19, distance: 5.8, intensity: 30 },
-      { name: "Гостиная", x: -1.01, y: 10.42, distance: 7.5, intensity: 28 },
-      { name: "Ванная", x: 7.16, y: 10.78, distance: 4.5 },
-      { name: "Коридор-1", x: 9.35, y: 9.21, distance: 5.0 },
-      { name: "Коридор-2", x: 5.68, y: 12.48, distance: 5.0 },
-      { name: "Кабинет", x: 10.37, y: 2.85, distance: 5.2 },
-      { name: "Спальня-1", x: 11.49, y: 4.83, distance: 5.5 },
-      { name: "Спальня-2", x: 11.46, y: 9.42, distance: 5.5 },
-      { name: "Мастер-спальня", x: 12.32, y: 15.20, distance: 6.0 },
-      { name: "Гардеробная", x: 12.10, y: 12.77, distance: 4.5 },
-      { name: "Гардероб-1", x: 13.18, y: 7.34, distance: 4.2 },
-      { name: "Гардероб-2", x: 11.13, y: 7.37, distance: 4.2 },
-      { name: "Гардероб-3", x: 6.36, y: 14.90, distance: 4.2 },
-      { name: "Постирочная", x: 6.89, y: 17.01, distance: 4.5 },
-      { name: "Тамбур", x: 4.11, y: 16.32, distance: 4.2 },
-    ], { floorY: FLOOR, ceilY: CEIL_BOT });
+  // Потолочные: геометрический центр помещения (max отступ от стен).
+  if (typeof api.addCeilingLightsFromWalls === "function") {
+    api.addCeilingLightsFromWalls(
+      WALLS,
+      [V31_FLOOR_WEST, V31_FLOOR_EAST],
+      { floorY: FLOOR, ceilY: CEIL_BOT, intensity: 15, targetArea: 12, mergeDist: 1.5 },
+    );
   }
 
   const world = (x, y, z) => {
@@ -1387,20 +1375,24 @@ export function buildVariant31d(api) {
   api.sectionHeight(saved);
 }
 
+/** Оконные Spot: центр проёма + нормаль внутрь комнаты (не во двор). */
 export const V31D_WINDOWS = [
-  { x: -2.918, y: 18.037, dx: 0, dy: -1, h: 1.20, wide: 1.371 },
-  { x: 14.476, y: 5.085, dx: -1, dy: 0, h: 1.20, wide: 1.371 },
+  { x: -2.918, y: 18.037, dx: 0, dy: -1, h: 1.20, wide: 1.371 }, // кухня С
+  { x: 14.476, y: 5.085, dx: -1, dy: 0, h: 1.20, wide: 1.371 }, // вост. крыло В
   { x: 14.476, y: 10.146, dx: -1, dy: 0, h: 1.20, wide: 1.371 },
-  { x: 14.476, y: 14.509, dx: -1, dy: 0, h: 1.20, wide: 1.296 },
-  { x: 9.566, y: 18.046, dx: 0, dy: -1, h: 1.20, wide: 0.687 },
-  { x: 6.708, y: 18.058, dx: 0, dy: -1, h: 1.20, wide: 1.067 },
-  { x: 1.339, y: 18.038, dx: 0, dy: -1, h: 1.20, wide: 1.066 },
-  { x: 8.38, y: 3.922, dx: -1, dy: 0, h: 1.20, wide: 1.018 },
-  { x: 8.38, y: 6.272, dx: -1, dy: 0, h: 1.20, wide: 0.975 },
+  { x: 14.476, y: 14.509, dx: -1, dy: 0, h: 1.20, wide: 1.360 },
+  { x: 9.565, y: 18.046, dx: 0, dy: -1, h: 1.20, wide: 0.900 }, // постирочная С
+  { x: 6.709, y: 18.058, dx: 0, dy: -1, h: 1.20, wide: 1.360 },
+  { x: 1.339, y: 18.038, dx: 0, dy: -1, h: 1.20, wide: 1.360 }, // топочная С
+  // западная грань вост. крыла (двор): внутрь = +X
+  { x: 8.380, y: 3.922, dx: 1, dy: 0, h: 1.20, wide: 1.018 },
+  { x: 8.380, y: 6.272, dx: 1, dy: 0, h: 1.20, wide: 0.975 },
+  // север двора: внутрь = +Y
   { x: 6.978, y: 9.561, dx: 0, dy: 1, h: 1.20, wide: 0.687 },
-  { x: 12.459, y: 0.595, dx: 0, dy: 1, h: 1.20, wide: 1.54 },
-  { x: 0.603, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186 },
-  { x: 1.814, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186 },
-  { x: -2.858, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186 },
-  { x: -4.072, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186 },
+  { x: 12.459, y: 0.595, dx: 0, dy: 1, h: 1.20, wide: 2.040 }, // кабинет Ю
+  // панорамы гостиной: низ у пола, верх — линия перемычек
+  { x: 0.603, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186, sill: 0.58, head: 2.45 },
+  { x: 1.814, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186, sill: 0.58, head: 2.45 },
+  { x: -2.858, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186, sill: 0.58, head: 2.45 },
+  { x: -4.072, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186, sill: 0.58, head: 2.45 },
 ];

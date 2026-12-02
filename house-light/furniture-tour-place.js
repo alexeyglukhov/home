@@ -4,12 +4,25 @@ import * as THREE from "three";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=2";
-import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=6";
+import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=7";
 import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=2";
 import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
+import {
+  parseGlbInWorker,
+  unpackGlbPayload,
+  glbWorkerAvailable,
+} from "./glb-parse-client.js?v=5";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
+// meshopt decode на запасном main-path — тоже в worker'ы decoder'а
+try {
+  if (typeof MeshoptDecoder.useWorkers === "function") {
+    MeshoptDecoder.useWorkers(Math.min(2, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)));
+  }
+} catch {
+  /* ignore */
+}
 const cache = new Map();
 const HINT_IDLE_TOUR =
   "WASD — ход · мышь — взгляд · −/= — узкий/широкий фокус · 1–9 — скорость · Esc — стоп · мебель — только в осмотре без крыши";
@@ -54,11 +67,28 @@ const PACK_CACHE = "house-furn-pack-v1";
 const packBufMap = new Map();
 let packEnsure = null;
 
-function parseGlbBuffer(buf) {
+function parseGlbBufferMain(buf) {
   const basePath = new URL("./furniture/", import.meta.url).href;
   return new Promise((resolve, reject) => {
     loader.parse(buf, basePath, (gltf) => resolve(gltf.scene), reject);
   });
+}
+
+/** Prefers Web Worker parse; falls back to main-thread GLTFLoader. */
+async function parseGlbBuffer(buf) {
+  const basePath = new URL("./furniture/", import.meta.url).href;
+  if (glbWorkerAvailable()) {
+    try {
+      const payload = await parseGlbInWorker(buf, basePath);
+      return await unpackGlbPayload(payload, {
+        chunk: 8,
+        yieldFn: () => yieldToInput(),
+      });
+    } catch (err) {
+      console.warn("glb worker parse → main", err?.message || err);
+    }
+  }
+  return parseGlbBufferMain(buf);
 }
 
 /**
@@ -156,27 +186,21 @@ function ensureFurnPack() {
   return packEnsure;
 }
 
-/** GLB из packBufMap / Cache Storage → parse; иначе fetch. */
-function loadModel(file, itemId = null) {
+/** Разобрать GLB в cache (без clone). Parse синхронный — yield до и после. */
+function ensureModelCached(file) {
   const hit = cache.get(file);
-  const after = (s) => {
-    const clone = s.clone(true);
-    const id = itemId || "";
-    if (isCarCatalogId(id) || /Y01|Y02|geely|coolray|mazda/i.test(file + id)) {
-      prepareCarModel(clone, id || file);
-    }
-    if (isTvCatalogId(id) || /E0[123]|flat-screen-tv/i.test(file + id)) {
-      prepareTvModel(clone, id || file);
-    }
-    if (needsMirrorPrep(id || file)) prepareMirrorFurniture(clone, null);
-    return clone;
-  };
-  if (hit) return hit.then(after);
+  if (hit) return hit;
   const url = fileUrl(file);
   const job = (async () => {
     await ensureFurnPack();
     const packed = packBufMap.get(file);
-    if (packed) return parseGlbBuffer(packed);
+    if (packed) {
+      await yieldToInput();
+      await yieldFrame();
+      const scene = await parseGlbBuffer(packed);
+      await yieldAfterHeavy(1);
+      return scene;
+    }
     let buf = null;
     try {
       if (typeof caches !== "undefined") {
@@ -192,34 +216,196 @@ function loadModel(file, itemId = null) {
     } catch (err) {
       console.warn("furn cache", file, err);
     }
-    if (buf) return parseGlbBuffer(buf);
-    return new Promise((resolve, reject) => {
+    if (buf) {
+      await yieldToInput();
+      await yieldFrame();
+      const scene = await parseGlbBuffer(buf);
+      await yieldAfterHeavy(1);
+      return scene;
+    }
+    await yieldToInput();
+    await yieldFrame();
+    const scene = await new Promise((resolve, reject) => {
       loader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
     });
+    await yieldAfterHeavy(1);
+    return scene;
   })();
   cache.set(file, job);
-  return job.then(after);
+  return job;
 }
 
-/** Параллельно прогреть уникальные GLB (после pack — выше параллелизм parse). */
-async function warmModelFiles(files) {
+/** Клон из уже разобранной сцены (+ prepare авто/ТВ/зеркало). */
+function clonePrepared(scene, file, itemId = null) {
+  const clone = scene.clone(true);
+  const id = itemId || "";
+  if (isCarCatalogId(id) || /Y01|Y02|geely|coolray|mazda/i.test(file + id)) {
+    prepareCarModel(clone, id || file);
+  }
+  if (isTvCatalogId(id) || /E0[123]|flat-screen-tv/i.test(file + id)) {
+    prepareTvModel(clone, id || file);
+  }
+  if (needsMirrorPrep(id || file)) prepareMirrorFurniture(clone, null);
+  return clone;
+}
+
+/**
+ * GLB из кэша → clone.
+ * opts.yieldBeforeClone — пауза перед sync clone (по умолчанию true для одиночных вставок).
+ */
+async function loadModel(file, itemId = null, opts = {}) {
+  const scene = await ensureModelCached(file);
+  if (opts.yieldBeforeClone !== false) await yieldFrame();
+  return clonePrepared(scene, file, itemId);
+}
+
+function withTimeout(promise, ms, label) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timeout ${ms}ms ${label || ""}`.trim())), ms);
+    promise.then(
+      (v) => { clearTimeout(t); resolve(v); },
+      (e) => { clearTimeout(t); reject(e); },
+    );
+  });
+}
+
+function yieldFrame() {
+  return new Promise((r) => {
+    if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => r());
+    else setTimeout(r, 16);
+  });
+}
+
+/** Отдать очередь вводу/рендеру (Chrome scheduler.yield), иначе кадр. */
+function yieldToInput() {
+  if (typeof scheduler !== "undefined" && typeof scheduler.yield === "function") {
+    return scheduler.yield();
+  }
+  return yieldFrame();
+}
+
+/** Два+ кадра — чтобы DOM/busy успели отрисоваться до следующего sync parse. */
+async function yieldPaint(frames = 2) {
+  const n = Math.max(1, frames | 0);
+  for (let i = 0; i < n; i++) await yieldFrame();
+}
+
+/** Ждём idle (или таймаут), чтобы прогрев не душил UI / слайдер времени. */
+function yieldIdle(ms = 400) {
+  return new Promise((r) => {
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(() => r(), { timeout: ms });
+    } else {
+      setTimeout(r, Math.min(48, ms));
+    }
+  });
+}
+
+/** После тяжёлой sync-работы: ввод + 1–2 кадра. */
+async function yieldAfterHeavy(extraFrames = 1) {
+  await yieldToInput();
+  await yieldPaint(extraFrames);
+}
+
+/**
+ * Раньше ждали «тишины» управления перед parse/reveal — из‑за этого
+ * «Пауза — управление…» и стоп прогрева при орбите/туре.
+ * Теперь только кадр уступки; прогрев не останавливается от ввода.
+ */
+function noteControlActivity() {
+  /* no-op: пауз прогрева при управлении больше нет */
+}
+
+async function waitControlSlot(_minQuietMs = 100, onWait = null) {
+  if (onWait) onWait(false);
+  await yieldFrame();
+}
+
+/**
+ * Отложенный busy: короткие прогревы (< delayMs) — без оверлея;
+ * длинные — бар появляется только когда уже ясно, что операция тянется.
+ */
+function createDeferredBusy(onBusy, delayMs = 450) {
+  let shown = false;
+  let timer = 0;
+  let lastMsg = "";
+  let lastProgress = 0;
+  // Мебель: всегда passthrough — камера/экскурсия не блокируются.
+  const showOpts = { block: false };
+  const paint = () => {
+    if (!onBusy || shown) return;
+    shown = true;
+    onBusy("show", lastMsg || "Готовим…", lastProgress, showOpts);
+  };
+  return {
+    update(msg, progress = null) {
+      if (!onBusy) return;
+      lastMsg = msg || lastMsg;
+      if (progress != null && Number.isFinite(progress)) lastProgress = progress;
+      if (shown) {
+        onBusy("update", lastMsg, lastProgress);
+        return;
+      }
+      if (!timer) {
+        timer = setTimeout(() => {
+          timer = 0;
+          paint();
+        }, delayMs);
+      }
+    },
+    /** Показать сразу (длинная фаза уже идёт — не ждать delay). */
+    ensure() {
+      if (!onBusy) return;
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      if (shown) onBusy("update", lastMsg, lastProgress);
+      else paint();
+    },
+    hide() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = 0;
+      }
+      if (shown && onBusy) onBusy("hide");
+      shown = false;
+    },
+  };
+}
+
+/**
+ * Прогрев уникальных GLB в cache (без clone).
+ * opts.concurrency — параллельность; opts.paceMs — пауза между задачами (фон каталога).
+ */
+async function warmModelFiles(files, onProgress, opts = {}) {
   await ensureFurnPack();
   const unique = [...new Set(files.filter(Boolean))];
   if (!unique.length) return;
-  const CONCURRENCY = 10;
+  const concurrency = Math.max(1, Math.min(opts.concurrency ?? 4, unique.length));
+  const paceMs = opts.paceMs ?? 0;
+  const WARM_TIMEOUT_MS = 12000;
   let cursor = 0;
+  let done = 0;
   async function worker() {
     while (cursor < unique.length) {
-      const file = unique[cursor++];
+      const i = cursor++;
+      const file = unique[i];
+      const short = String(file).split("/").pop() || file;
+      if (onProgress) onProgress(done, unique.length, short);
       try {
-        await loadModel(file);
+        await withTimeout(ensureModelCached(file), WARM_TIMEOUT_MS, short);
       } catch (err) {
-        console.warn("furn warm", file, err);
+        console.warn("furn warm skip", short, err);
+        cache.delete(file);
       }
+      done += 1;
+      if (onProgress) onProgress(done, unique.length, short);
+      if (paceMs > 0) await yieldIdle(paceMs);
+      else if (done % concurrency === 0) await yieldFrame();
     }
   }
-  const n = Math.min(CONCURRENCY, unique.length);
-  await Promise.all(Array.from({ length: n }, () => worker()));
+  await Promise.all(Array.from({ length: concurrency }, () => worker()));
 }
 
 function ghostify(root) {
@@ -265,10 +451,10 @@ function unghostify(root) {
 }
 
 /** Как у стен/колонн: мебель кидает и принимает тень. */
-function enableFurnitureShadows(root) {
+function enableFurnitureShadows(root, on = true) {
   root.traverse((obj) => {
     if (!obj.isMesh) return;
-    obj.castShadow = true;
+    obj.castShadow = !!on;
     obj.receiveShadow = true;
   });
 }
@@ -305,6 +491,7 @@ function footprintFromCm(cm) {
  * @param {() => boolean} opts.canEditFurniture — осмотр без крыши (не экскурсия)
  * @param {() => boolean} [opts.isTourActive] — для подсказок
  * @param {THREE.Camera} opts.camera
+ * @param {THREE.WebGLRenderer} [opts.renderer] — compileAsync при появлении мебели
  * @param {THREE.Scene} opts.scene
  * @param {THREE.Group} opts.bucket
  * @param {HTMLElement} [opts.domElement] — для клика по мебели в осмотре
@@ -319,7 +506,7 @@ export function createTourFurniturePlace(opts) {
     getVariant, planToWorld, worldToPlan, walkGround,
     canEditFurniture = opts.isTourActive || (() => false),
     isTourActive = () => false,
-    camera, scene, bucket, domElement = null, hitTargets,
+    camera, renderer = null, scene, bucket, domElement = null, hitTargets,
     getWallObstacles = () => [],
     waitInteriorExtras = async () => {},
     revealInteriorExtras = () => {},
@@ -2693,10 +2880,29 @@ export function createTourFurniturePlace(opts) {
   }
 
   /**
-   * Fit из model-meta; посадка ног всегда по вершинам (`seatModelFeet`),
-   * не по seatOffset из bake — иначе quantized GLB / вешалка уводят шкаф в пол.
+   * Быстрая посадка по AABB (не по вершинам) — для массовой загрузки варианта.
+   * Точный seatModelFeet оставляем правке/одиночной вставке.
    */
-  function fitAndSeatModel(model, id, target = null) {
+  function seatModelFeetFast(model, scaleX, scaleY, scaleZ) {
+    model.position.set(0, 0, 0);
+    model.rotation.set(0, 0, 0);
+    model.scale.set(scaleX, scaleY, scaleZ);
+    model.updateMatrixWorld(true);
+    measureMeshBox(model, _tmpBox);
+    if (_tmpBox.isEmpty()) return;
+    _tmpBox.getCenter(_center);
+    model.position.x -= _center.x;
+    model.position.z -= _center.z;
+    model.position.y -= _tmpBox.min.y;
+    model.updateMatrixWorld(true);
+  }
+
+  /**
+   * Fit из model-meta; посадка ног по вершинам (`seatModelFeet`),
+   * не по seatOffset из bake — иначе quantized GLB / вешалка уводят шкаф в пол.
+   * opts.fast — AABB без обхода вершин (bulk loadVariant).
+   */
+  function fitAndSeatModel(model, id, target = null, seatOpts = {}) {
     const meta = metaEntry(id);
     const native = nativeSizeOf(id);
     const tgt = target || catalogTargetOf(id);
@@ -2716,7 +2922,8 @@ export function createTourFurniturePlace(opts) {
         );
       }
     }
-    seatModelFeet(model, fit, fit, fit);
+    if (seatOpts.fast) seatModelFeetFast(model, fit, fit, fit);
+    else seatModelFeet(model, fit, fit, fit);
     return fit;
   }
 
@@ -4122,10 +4329,11 @@ export function createTourFurniturePlace(opts) {
     }
   }
 
-  function makeHolder(data, model) {
+  function makeHolder(data, model, holdOpts = {}) {
     const holder = new THREE.Group();
     holder.userData.tourFurn = true;
     holder.userData.furnId = data.uid;
+    const fastLoad = !!holdOpts.fastLoad;
     // seat при identity (ещё не в holder)
     model.position.set(0, 0, 0);
     model.scale.set(1, 1, 1);
@@ -4136,8 +4344,10 @@ export function createTourFurniturePlace(opts) {
       h: data.cmH || baseSize.h || 0.8,
     };
     const catTarget = catalogTargetOf(data.id) || target;
-    const fit = fitAndSeatModel(model, data.id, catTarget);
-    enableFurnitureShadows(model);
+    // bulk: без vertex-seat (Y01/Y02 иначе секунды на объект → «Загрузка» без прогресса).
+    const fit = fitAndSeatModel(model, data.id, catTarget, { fast: fastLoad });
+    // При массовой загрузке castShadow выкл. — иначе первый кадр с N мешами = фриз.
+    enableFurnitureShadows(model, holdOpts.shadows !== false);
     const wrap = new THREE.Group();
     {
       const sc = scaleFromData(data);
@@ -4155,19 +4365,23 @@ export function createTourFurniturePlace(opts) {
     // Сохранённый z (PgUp); затем только выталкиваем из пола — высоту не сбрасываем.
     holder.position.set(e, Number.isFinite(data.z) ? data.z : 0, n);
     holder.rotation.y = data.yaw || 0;
-    holder.updateMatrixWorld(true);
-    snapRootFeetToFloor(holder);
-    ensurePlacedClearances(holder, data);
-    // обновить data.cm* к каталожному fit (без sx) — чтобы следующий spawn не двоил масштаб
-    const native = nativeSizeOf(data.id);
-    if (native && fit > 0) {
-      data.cmW = Math.round(native.w * fit * 1000) / 1000;
-      data.cmD = Math.round(native.d * fit * 1000) / 1000;
-      data.cmH = Math.round(native.h * fit * 1000) / 1000;
+    // fastLoad + известный z: без raycast/snap (дорого на каждом объекте при bulk).
+    if (!fastLoad || !Number.isFinite(data.z) || data.wall) {
+      holder.updateMatrixWorld(true);
+      if (!fastLoad) snapRootFeetToFloor(holder);
+      ensurePlacedClearances(holder, data);
+      if (!data.wall) {
+        data.z = Math.round(holder.position.y * 1000) / 1000;
+      }
     }
-    // XZ не переписывать — иначе ложные сдвиги от стен; z только если подняли из пола
-    if (!data.wall) {
-      data.z = Math.round(holder.position.y * 1000) / 1000;
+    // обновить data.cm* к каталожному fit (без sx) — чтобы следующий spawn не двоил масштаб
+    if (!fastLoad) {
+      const native = nativeSizeOf(data.id);
+      if (native && fit > 0) {
+        data.cmW = Math.round(native.w * fit * 1000) / 1000;
+        data.cmD = Math.round(native.d * fit * 1000) / 1000;
+        data.cmH = Math.round(native.h * fit * 1000) / 1000;
+      }
     }
     return holder;
   }
@@ -4176,7 +4390,9 @@ export function createTourFurniturePlace(opts) {
     const model = await loadModel(item.file, item.id || data.id);
     const holder = makeHolder(data, model);
     placed.add(holder);
-    records.push({ uuid: holder.uuid, data, holder, itemId: item.id });
+    const rec = { uuid: holder.uuid, data, holder, itemId: item.id };
+    records.push(rec);
+    ensureHolderWalkPoly(rec);
     return holder;
   }
 
@@ -4305,6 +4521,7 @@ export function createTourFurniturePlace(opts) {
           m.rec.itemId = data.id;
           placed.add(holder);
           if (!records.includes(m.rec)) records.push(m.rec);
+          ensureHolderWalkPoly(m.rec);
         } else {
           ghostRoot.remove(m.wrap);
           disposeGhostTree(m.wrap);
@@ -4380,6 +4597,7 @@ export function createTourFurniturePlace(opts) {
         rec.itemId = data.id;
         placed.add(holder);
         if (!records.includes(rec)) records.push(rec);
+        ensureHolderWalkPoly(rec);
         editingRec = null;
         rememberPoseForId(data.id, data);
         resetGhostFlags();
@@ -4459,59 +4677,234 @@ export function createTourFurniturePlace(opts) {
       if (!item.file) continue;
       spawnJobs.push({ data, item });
     }
-    // Мебель + топочная (и прочий interior extra) — одним кадром.
+    // 1) parse уникальных — лёгкие раньше, машины (Y01/Y02) в конце.
+    // 2) clone+посадка скрытой группы; машины — после hide бара (иначе UI мёртв).
     placed.visible = false;
-    const warmFurn = warmModelFiles(spawnJobs.map((j) => j.item.file));
+    const onBusy = opts.onBusy;
+    const nPlace = spawnJobs.length;
+    const busy = nPlace ? createDeferredBusy(onBusy, 400) : null;
     const warmExtra = Promise.resolve().then(() => waitInteriorExtras());
-    await Promise.all([warmFurn, warmExtra]);
-    if (seq !== loadSeq) {
-      placed.visible = true;
-      revealInteriorExtras();
-      return;
-    }
-    const built = await Promise.all(
-      spawnJobs.map(async ({ data, item }) => {
+    const isCarJob = (job) => isCarCatalogId(job?.item?.id || job?.data?.id || "");
+    try {
+      await ensureFurnPack();
+      if (seq !== loadSeq) {
+        placed.visible = true;
+        revealInteriorExtras();
+        return;
+      }
+      const lightJobs = spawnJobs.filter((j) => !isCarJob(j));
+      const carJobs = spawnJobs.filter((j) => isCarJob(j));
+      // Машины (Y01/Y02 ~6–10 MB) — после hide бара (sync parse иначе клинит UI).
+      const byFile = new Map();
+      for (const job of lightJobs) {
+        const f = job.item.file;
+        if (!f) continue;
+        if (!byFile.has(f)) byFile.set(f, []);
+        byFile.get(f).push(job);
+      }
+      const uniqueFiles = [...byFile.keys()];
+      const nLight = lightJobs.length;
+      let placedCount = 0;
+
+      async function spawnOne(data, item, { yieldBeforeClone = false } = {}) {
+        const model = await loadModel(item.file, item.id || data.id, { yieldBeforeClone });
+        const holder = makeHolder(data, model, { shadows: false, fastLoad: true });
+        holder.visible = false;
+        placed.add(holder);
+        const rec = { uuid: holder.uuid, data, holder, itemId: item.id };
+        records.push(rec);
+        ensureHolderWalkPoly(rec);
+        return holder;
+      }
+
+      busy?.ensure();
+      // Прогрев не ждёт тишины управления — только кадр между задачами.
+      const SPAWN_BUDGET_MS = 6;
+      const progressOf = () => 0.08 + 0.84 * (placedCount / Math.max(1, nLight));
+      const slot = () => waitControlSlot(0);
+      for (let fi = 0; fi < uniqueFiles.length; fi++) {
+        if (seq !== loadSeq) break;
+        const file = uniqueFiles[fi];
+        const short = file.replace(/^models\//, "");
+        const jobs = byFile.get(file) || [];
+        busy?.update(
+          `Мебель… ${placedCount}/${nLight} · ${short}`,
+          progressOf(),
+        );
+        await slot();
+        if (seq !== loadSeq) break;
+        await yieldPaint(1);
+        const tParse = performance.now();
         try {
-          const model = await loadModel(item.file, item.id || data.id);
-          return { data, item, model };
+          await withTimeout(ensureModelCached(file), 20000, file);
         } catch (err) {
-          console.warn("furn load", data.id, err);
-          return null;
+          console.warn("furn warm", file, err);
+          cache.delete(file);
+          continue;
         }
-      }),
-    );
-    if (seq !== loadSeq) {
+        await yieldAfterHeavy(performance.now() - tParse > 40 ? 2 : 1);
+        for (let ji = 0; ji < jobs.length; ji++) {
+          if (seq !== loadSeq) break;
+          await slot();
+          if (seq !== loadSeq) break;
+          const { data, item } = jobs[ji];
+          const t0 = performance.now();
+          try {
+            await spawnOne(data, item, { yieldBeforeClone: true });
+            placedCount += 1;
+          } catch (err) {
+            console.warn("furn load", data.id, err);
+          }
+          busy?.update(
+            `Мебель… ${placedCount}/${nLight} · ${short}`,
+            progressOf(),
+          );
+          const spent = performance.now() - t0;
+          if (spent > SPAWN_BUDGET_MS) await yieldAfterHeavy(1);
+          else await yieldToInput();
+        }
+      }
+      if (seq !== loadSeq) {
+        for (const rec of records) if (rec.holder) rec.holder.visible = true;
+        placed.visible = true;
+        revealInteriorExtras();
+        return;
+      }
+      // Сразу убрать бар и отдать управление. Машины/reveal — позже (Y02 parse ~5 с).
+      busy?.hide();
       placed.visible = true;
-      revealInteriorExtras();
-      return;
+      await yieldPaint(3);
+
+      // Появление мебели и коллизии — в idle, не в том же тике что hide.
+      const finishSeq = seq;
+      const scheduleIdle = (fn, timeoutMs) => {
+        if (typeof requestIdleCallback === "function") {
+          requestIdleCallback(() => { if (finishSeq === loadSeq) fn(); }, { timeout: timeoutMs });
+        } else {
+          setTimeout(() => { if (finishSeq === loadSeq) fn(); }, Math.min(120, timeoutMs));
+        }
+      };
+      scheduleIdle(() => revealPlacedDeferred(finishSeq), 400);
+      scheduleIdle(() => {
+        Promise.resolve(warmExtra).then(
+          () => { if (finishSeq === loadSeq) revealInteriorExtras(); },
+          () => { if (finishSeq === loadSeq) revealInteriorExtras(); },
+        );
+      }, 800);
+      scheduleIdle(() => {
+        if (typeof opts.afterFurnitureReveal === "function") {
+          try { opts.afterFurnitureReveal(); } catch (err) { console.warn("afterFurnitureReveal", err); }
+        }
+      }, 1000);
+
+      // Машины: отложенно, без паузы на управление.
+      if (carJobs.length && seq === loadSeq) {
+        const carSeq = seq;
+        setTimeout(() => {
+          if (carSeq !== loadSeq) return;
+          (async () => {
+            for (const job of carJobs) {
+              if (carSeq !== loadSeq) break;
+              await waitControlSlot(0);
+              if (carSeq !== loadSeq) break;
+              await yieldIdle(400);
+              await yieldPaint(2);
+              if (carSeq !== loadSeq) break;
+              await waitControlSlot(0);
+              if (carSeq !== loadSeq) break;
+              const t0 = performance.now();
+              try {
+                await spawnOne(job.data, job.item, { yieldBeforeClone: true });
+              } catch (err) {
+                console.warn("furn load", job.data?.id, err);
+              }
+              await yieldAfterHeavy(performance.now() - t0 > 80 ? 3 : 2);
+              if (carSeq === loadSeq) await revealPlacedDeferred(carSeq);
+              await yieldIdle(700);
+            }
+          })().catch((err) => console.warn("furn cars", err));
+        }, 5000);
+      }
+
+      if (seq !== loadSeq) return;
+      if (items.length < rawItems.length) await saveAll();
+    } finally {
+      busy?.hide();
+      placed.visible = true;
     }
-    for (const row of built) {
-      if (!row) continue;
-      const holder = makeHolder(row.data, row.model);
-      placed.add(holder);
-      records.push({ uuid: holder.uuid, data: row.data, holder, itemId: row.item.id });
-      rememberPoseForId(row.data.id, row.data);
-    }
-    placed.visible = true;
-    revealInteriorExtras();
-    if (seq !== loadSeq) return;
-    // зазоры 1 см применяются в makeHolder каждый load; сохранить только если убрали дубли
-    if (items.length < rawItems.length) await saveAll();
   }
 
-  /** Весь каталог: pack уже в bufMap; parse в фоне для каталога/вставки. */
-  async function warmEntireCatalog() {
+  /**
+   * Появление по одному объекту: compileAsync (если есть) + пауза.
+   * Первый кадр с новым GLB = upload/шейдеры — без паузы сцена «замирает».
+   */
+  async function revealPlacedDeferred(seq) {
+    for (let i = 0; i < records.length; i++) {
+      if (seq !== loadSeq) {
+        for (const rec of records) if (rec.holder) rec.holder.visible = true;
+        return;
+      }
+      const rec = records[i];
+      const holder = rec?.holder;
+      if (!holder || holder.visible) continue;
+      const heavy = isCarCatalogId(rec.itemId || rec.data?.id);
+      await waitControlSlot(0);
+      if (seq !== loadSeq) return;
+      holder.visible = true;
+      holder.updateMatrixWorld(true);
+      if (renderer && typeof renderer.compileAsync === "function" && camera) {
+        try {
+          await renderer.compileAsync(holder, camera);
+        } catch {
+          /* ignore — покажем как есть */
+        }
+      }
+      await yieldPaint(heavy ? 3 : 1);
+      if (heavy) await yieldIdle(320);
+      else if (i % 3 === 2) await yieldToInput();
+    }
+  }
+
+  let warmCatalogRunning = null;
+  let catalogWarmDone = false;
+
+  /** Весь каталог по запросу (открытие M / вручную). Не из focus/idle. */
+  async function warmEntireCatalog({ quiet = true } = {}) {
+    if (catalogWarmDone) return;
+    if (warmCatalogRunning) return warmCatalogRunning;
     const files = [...catalogById.values()].map((it) => it.file).filter(Boolean);
-    await warmModelFiles(files);
+    if (!files.length) return;
+    const onBusy = opts.onBusy;
+    const setStatus = opts.setStatus;
+    const tourNow = typeof opts.isTourActive === "function" && opts.isTourActive();
+    const useBusy = !quiet && !tourNow && onBusy;
+    warmCatalogRunning = (async () => {
+      const busy = useBusy ? createDeferredBusy(onBusy, 500) : null;
+      try {
+        await warmModelFiles(
+          files,
+          (done, total, file) => {
+            const name = file ? ` · ${file}` : "";
+            const msg = `Прогрев моделей… ${done}/${total}${name}`;
+            if (busy) busy.update(msg, done / Math.max(1, total));
+            else if (setStatus) setStatus(msg);
+          },
+          { concurrency: 2, paceMs: 400 },
+        );
+        catalogWarmDone = true;
+        if (setStatus) setStatus("Прогрев моделей готов");
+      } finally {
+        busy?.hide();
+        warmCatalogRunning = null;
+      }
+    })();
+    return warmCatalogRunning;
   }
 
   function setCatalog(items) {
     catalogById = new Map(items.map((it) => [it.id, it]));
-    // сразу байты пакета; полный parse — позже, чтобы не тормозить расстановку варианта
+    catalogWarmDone = false;
     ensureFurnPack().catch((err) => console.warn("furn pack", err));
-    setTimeout(() => {
-      warmEntireCatalog().catch((err) => console.warn("furn warm catalog", err));
-    }, 2800);
   }
 
   function onKey(code, down, event) {
@@ -4934,20 +5327,37 @@ export function createTourFurniturePlace(opts) {
     }
   }
 
-  /** Ориентированный прямоугольник мебели в мире [e,n] для коллизий экскурсии. */
-  function furnitureWalkPoly(rec) {
-    const data = rec?.data;
-    const holder = rec?.holder;
-    if (!data || !holder || data.wall) return null;
-    const w = Math.max(0.15, (data.cmW || 0.8) * Math.abs(data.sx || 1));
-    const d = Math.max(0.15, (data.cmD || 0.8) * Math.abs(data.sz || 1));
+  /** Шкафы / гардеробы / кухня (K/H) / G — непроходимы в экскурсии как стены. */
+  const BLOCK_WALK_GROUPS = new Set(["W", "G", "H", "K"]);
+
+  function furnitureBlocksWalk(recOrId, data) {
+    const id = typeof recOrId === "string"
+      ? recOrId
+      : (recOrId?.data?.id || recOrId?.itemId || data?.id || "");
+    const item = catalogById.get(id);
+    const g = item?.group || (typeof id === "string" && id.length ? id[0] : "");
+    return BLOCK_WALK_GROUPS.has(g);
+  }
+
+  /**
+   * Пятно по cmW/cmD × scale и world-матрице holder.
+   * Без обхода вершин GLB — иначе после «Расставляем» главный поток мертво виснет.
+   * PAD наружу небольшой: дверки внутри; стык зеркальных шкафов не должен
+   * раздуваться в «упор» (клинил скольжение). Щели режет tour soft/GAP.
+   */
+  function dataWalkPoly(data, holder) {
+    const PAD = 0.01;
+    const w = Math.max(0.25, (data.cmW || 0.8) * Math.abs(data.sx || 1) + 2 * PAD);
+    const d = Math.max(0.25, (data.cmD || 0.8) * Math.abs(data.sz || 1) + 2 * PAD);
     const hw = w * 0.5;
     const hd = d * 0.5;
-    const yaw = holder.rotation.y || 0;
+    holder.updateWorldMatrix(true, false);
+    const e = holder.matrixWorld.elements;
+    const cx = e[12];
+    const cz = e[14];
+    const yaw = Math.atan2(e[8], e[10]);
     const c = Math.cos(yaw);
     const s = Math.sin(yaw);
-    const cx = holder.position.x;
-    const cz = holder.position.z;
     const corners = [
       [-hw, -hd],
       [hw, -hd],
@@ -4968,16 +5378,340 @@ export function createTourFurniturePlace(opts) {
     }
     corners.minEdge = minEdge;
     corners.maxEdge = maxEdge;
-    corners.kind = "furn";
+    corners.kind = "furn-wall";
     return corners;
   }
 
-  /** Пятна мебели для экскурсии (не проходить насквозь). */
+  function ensureHolderWalkPoly(rec) {
+    const data = rec?.data;
+    const holder = rec?.holder;
+    // wall:true — навесные (проход под ними).
+    if (!data || !holder || data.wall) {
+      if (holder) delete holder.userData.furnWalk;
+      return null;
+    }
+    if (!furnitureBlocksWalk(rec, data)) {
+      delete holder.userData.furnWalk;
+      return null;
+    }
+    const poly = dataWalkPoly(data, holder);
+    if (poly) holder.userData.furnWalk = poly;
+    else delete holder.userData.furnWalk;
+    return poly;
+  }
+
+  function pointInFurnPoly(px, py, poly) {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const xi = poly[i][0];
+      const yi = poly[i][1];
+      const xj = poly[j][0];
+      const yj = poly[j][1];
+      if (((yi > py) !== (yj > py))
+        && (px < ((xj - xi) * (py - yi)) / ((yj - yi) || 1e-12) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  /** Два шкафа налазят / почти стык и смотрят в одну сторону — один объём. */
+  function furnPolysShouldMerge(a, b) {
+    if (!a?.length || !b?.length) return false;
+    let overlap = false;
+    for (const [x, y] of a) {
+      if (pointInFurnPoly(x, y, b)) { overlap = true; break; }
+    }
+    if (!overlap) {
+      for (const [x, y] of b) {
+        if (pointInFurnPoly(x, y, a)) { overlap = true; break; }
+      }
+    }
+    // центры
+    let acx = 0;
+    let acy = 0;
+    let bcx = 0;
+    let bcy = 0;
+    for (const [x, y] of a) { acx += x; acy += y; }
+    for (const [x, y] of b) { bcx += x; bcy += y; }
+    acx /= a.length;
+    acy /= a.length;
+    bcx /= b.length;
+    bcy /= b.length;
+    const dist = Math.hypot(bcx - acx, bcy - acy);
+    const near = dist < ((a.maxEdge || 1) + (b.maxEdge || 1)) * 0.55 + 0.12;
+    if (!overlap && !near) return false;
+    // длинные рёбра соосны (один ряд)
+    const longDir = (poly) => {
+      let best = 0;
+      let tx = 1;
+      let ty = 0;
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (len > best) {
+          best = len;
+          tx = (q[0] - p[0]) / (len || 1);
+          ty = (q[1] - p[1]) / (len || 1);
+        }
+      }
+      return [tx, ty];
+    };
+    const [ax, ay] = longDir(a);
+    const [bx, by] = longDir(b);
+    return Math.abs(ax * bx + ay * by) > 0.85;
+  }
+
+  function unionFurnCluster(cluster) {
+    // локальные оси по самому длинному ребру кластера
+    let tx = 1;
+    let ty = 0;
+    let best = 0;
+    for (const poly of cluster) {
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (len > best) {
+          best = len;
+          tx = (q[0] - p[0]) / (len || 1);
+          ty = (q[1] - p[1]) / (len || 1);
+        }
+      }
+    }
+    const nx = -ty;
+    const ny = tx;
+    let minT = Infinity;
+    let maxT = -Infinity;
+    let minN = Infinity;
+    let maxN = -Infinity;
+    let ox = cluster[0][0][0];
+    let oy = cluster[0][0][1];
+    for (const poly of cluster) {
+      for (const [x, y] of poly) {
+        const t = (x - ox) * tx + (y - oy) * ty;
+        const n = (x - ox) * nx + (y - oy) * ny;
+        if (t < minT) minT = t;
+        if (t > maxT) maxT = t;
+        if (n < minN) minN = n;
+        if (n > maxN) maxN = n;
+      }
+    }
+    const corners = [
+      [ox + tx * minT + nx * minN, oy + ty * minT + ny * minN],
+      [ox + tx * maxT + nx * minN, oy + ty * maxT + ny * minN],
+      [ox + tx * maxT + nx * maxN, oy + ty * maxT + ny * maxN],
+      [ox + tx * minT + nx * maxN, oy + ty * minT + ny * maxN],
+    ];
+    const w = maxT - minT;
+    const d = maxN - minN;
+    corners.minEdge = Math.min(w, d);
+    corners.maxEdge = Math.max(w, d);
+    corners.kind = "furn-wall";
+    corners.merged = true;
+    return corners;
+  }
+
+  /** Пятна непроходимой мебели (W/G/H/K). Пересекающиеся в ряду — один объём. */
   function collectWalkPolys() {
-    const out = [];
+    const raw = [];
     for (const rec of records) {
-      const poly = furnitureWalkPoly(rec);
-      if (poly) out.push(poly);
+      const poly = ensureHolderWalkPoly(rec);
+      if (poly) raw.push(poly);
+    }
+    // Стены: шкафы по разные стороны стены не сливаем, иначе общий
+    // прямоугольник кластера перекрывает стену вместе с дверным проёмом.
+    let walls = [];
+    try { walls = getWallObstacles() || []; } catch { walls = []; }
+    const centroidOf = (poly) => {
+      let cx = 0;
+      let cy = 0;
+      for (const [x, y] of poly) { cx += x; cy += y; }
+      return [cx / (poly.length || 1), cy / (poly.length || 1)];
+    };
+    const segIntersects = (ax, ay, bx, by, cx, cy, dx, dy) => {
+      const d1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+      const d2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+      const d3 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+      const d4 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+      return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+    };
+    const segCrossesPoly = (ax, ay, bx, by, poly) => {
+      if (pointInFurnPoly(ax, ay, poly) || pointInFurnPoly(bx, by, poly)) return true;
+      for (let i = 0; i < poly.length; i++) {
+        const [cx, cy] = poly[i];
+        const [dx, dy] = poly[(i + 1) % poly.length];
+        if (segIntersects(ax, ay, bx, by, cx, cy, dx, dy)) return true;
+      }
+      return false;
+    };
+    const segCrossesWall = (ax, ay, bx, by) => {
+      for (const w of walls) {
+        if (w?.length >= 3 && segCrossesPoly(ax, ay, bx, by, w)) return true;
+      }
+      return false;
+    };
+    const polyCrossesWall = (poly) => {
+      // чуть сжатый контур: мебель вплотную к стене — касание, не пересечение
+      const [ccx, ccy] = centroidOf(poly);
+      const shrunk = poly.map(([x, y]) => {
+        const vx = ccx - x;
+        const vy = ccy - y;
+        const l = Math.hypot(vx, vy) || 1;
+        const k = Math.min(0.04, l * 0.25);
+        return [x + vx / l * k, y + vy / l * k];
+      });
+      for (const w of walls) {
+        if (!w?.length) continue;
+        for (const [x, y] of w) {
+          if (pointInFurnPoly(x, y, shrunk)) return true;
+        }
+        for (const [x, y] of shrunk) {
+          if (pointInFurnPoly(x, y, w)) return true;
+        }
+        for (let i = 0; i < shrunk.length; i++) {
+          const [ax, ay] = shrunk[i];
+          const [bx, by] = shrunk[(i + 1) % shrunk.length];
+          if (segCrossesPoly(ax, ay, bx, by, w)) return true;
+        }
+      }
+      return false;
+    };
+    // Дверные проёмы: зазоры между соосными стенами. Общий прямоугольник
+    // кластера не должен перекрывать проём и полосу перед ним — иначе
+    // шкафы по обе стороны двери «запечатывают» её одним пятном.
+    const doorZones = [];
+    {
+      const infos = [];
+      for (const w of walls) {
+        if (!w || w.length < 3) continue;
+        const [cx, cy] = centroidOf(w);
+        let best = 0;
+        let tx = 1;
+        let ty = 0;
+        for (let i = 0; i < w.length; i++) {
+          const p = w[i];
+          const q = w[(i + 1) % w.length];
+          const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          if (len > best) {
+            best = len;
+            tx = (q[0] - p[0]) / (len || 1);
+            ty = (q[1] - p[1]) / (len || 1);
+          }
+        }
+        let halfT = 0;
+        let halfN = 0;
+        for (const [x, y] of w) {
+          const t = Math.abs((x - cx) * tx + (y - cy) * ty);
+          const n = Math.abs((x - cx) * -ty + (y - cy) * tx);
+          if (t > halfT) halfT = t;
+          if (n > halfN) halfN = n;
+        }
+        if (best >= 0.3) infos.push({ cx, cy, tx, ty, halfT, halfN });
+      }
+      const FRONT = 0.55;
+      for (let i = 0; i < infos.length; i++) {
+        for (let j = i + 1; j < infos.length; j++) {
+          const A = infos[i];
+          const B = infos[j];
+          if (Math.abs(A.tx * B.tx + A.ty * B.ty) < 0.98) continue;
+          const dx = B.cx - A.cx;
+          const dy = B.cy - A.cy;
+          const offN = dx * -A.ty + dy * A.tx;
+          if (Math.abs(offN) > 0.08) continue;
+          const tB = dx * A.tx + dy * A.ty;
+          const ivA = [-A.halfT, A.halfT];
+          const ivB = [tB - B.halfT, tB + B.halfT];
+          const first = ivA[0] <= ivB[0] ? ivA : ivB;
+          const second = first === ivA ? ivB : ivA;
+          const gap = second[0] - first[1];
+          if (gap <= 0.35 || gap >= 3.0) continue;
+          // между стенами не должно быть третьей (иначе это не проём пары)
+          let blocked = false;
+          for (const K of infos) {
+            if (K === A || K === B) continue;
+            if (Math.abs(K.tx * A.tx + K.ty * A.ty) < 0.98) continue;
+            const kx = K.cx - A.cx;
+            const ky = K.cy - A.cy;
+            if (Math.abs(kx * -A.ty + ky * A.tx) > 0.08) continue;
+            const tK = kx * A.tx + ky * A.ty;
+            if (tK - K.halfT > first[1] + 0.05 && tK + K.halfT < second[0] - 0.05) {
+              blocked = true;
+              break;
+            }
+          }
+          if (blocked) continue;
+          const gapMid = (first[1] + second[0]) / 2;
+          const halfThick = Math.max(A.halfN, B.halfN) + FRONT;
+          const mx = A.cx + A.tx * gapMid + -A.ty * (offN / 2);
+          const my = A.cy + A.ty * gapMid + A.tx * (offN / 2);
+          const hg = gap / 2;
+          doorZones.push([
+            [mx + A.tx * -hg + -A.ty * -halfThick, my + A.ty * -hg + A.tx * -halfThick],
+            [mx + A.tx * hg + -A.ty * -halfThick, my + A.ty * hg + A.tx * -halfThick],
+            [mx + A.tx * hg + -A.ty * halfThick, my + A.ty * hg + A.tx * halfThick],
+            [mx + A.tx * -hg + -A.ty * halfThick, my + A.ty * -hg + A.tx * halfThick],
+          ]);
+        }
+      }
+    }
+    const polysOverlap = (a, b) => {
+      for (const [x, y] of a) if (pointInFurnPoly(x, y, b)) return true;
+      for (const [x, y] of b) if (pointInFurnPoly(x, y, a)) return true;
+      for (let i = 0; i < a.length; i++) {
+        const [ax, ay] = a[i];
+        const [bx, by] = a[(i + 1) % a.length];
+        if (segCrossesPoly(ax, ay, bx, by, b)) return true;
+      }
+      return false;
+    };
+    const unionBlocksDoor = (union) => {
+      if (!doorZones.length) return false;
+      const [ccx, ccy] = centroidOf(union);
+      const shrunk = union.map(([x, y]) => {
+        const vx = ccx - x;
+        const vy = ccy - y;
+        const l = Math.hypot(vx, vy) || 1;
+        const k = Math.min(0.03, l * 0.25);
+        return [x + vx / l * k, y + vy / l * k];
+      });
+      return doorZones.some((z) => polysOverlap(shrunk, z));
+    };
+    const used = new Set();
+    const out = [];
+    for (let i = 0; i < raw.length; i++) {
+      if (used.has(i)) continue;
+      const cluster = [raw[i]];
+      used.add(i);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (let j = 0; j < raw.length; j++) {
+          if (used.has(j)) continue;
+          const cand = raw[j];
+          const [jx, jy] = centroidOf(cand);
+          const mergeOk = cluster.some((c) => {
+            if (!furnPolysShouldMerge(c, cand)) return false;
+            const [cx, cy] = centroidOf(c);
+            return !segCrossesWall(cx, cy, jx, jy);
+          });
+          if (mergeOk) {
+            cluster.push(cand);
+            used.add(j);
+            grew = true;
+          }
+        }
+      }
+      if (cluster.length === 1) {
+        out.push(cluster[0]);
+      } else {
+        const union = unionFurnCluster(cluster);
+        // общий прямоугольник не должен залезать в стену или перекрывать
+        // дверной проём и подход к нему (запечатает дверь)
+        if (polyCrossesWall(union) || unionBlocksDoor(union)) out.push(...cluster);
+        else out.push(union);
+      }
     }
     return out;
   }
@@ -5006,6 +5740,8 @@ export function createTourFurniturePlace(opts) {
     setCatalog,
     warmEntireCatalog,
     beginPlace,
+    /** Совместимость: раньше откладывал прогрев при вводе — теперь no-op. */
+    noteControlActivity,
     tick,
     onKey,
     onWheel,
