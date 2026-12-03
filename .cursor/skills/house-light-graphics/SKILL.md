@@ -37,7 +37,7 @@ description: >-
 
 ## Первый кадр мебели
 
-Не включать все предметы одним кадром, пока текстуры не залиты. `warmPlacedTextures` порциями, пока мебель скрыта; шейдеры — `compileAsync` до показа. `renderer.debug.checkShaderErrors = false`: иначе `getProgramInfoLog` на первом кадре синхронно ждёт линковку. После правок JS поднять `?v=` у импорта в `app.js` и `app.js?v=` в `index.html`.
+Не включать все предметы одним кадром, пока текстуры не залиты. `warmPlacedTextures` порциями, пока мебель скрыта. Шейдеры — `compileObjectsSliced`: кусками по мешу, с отдачей ввода, `targetScene` — сцена дома (не группа мебели: без ламп программы чужие, и первый кадр собирает их заново). `renderer.debug.checkShaderErrors = false`: иначе `getProgramInfoLog` на первом кадре синхронно ждёт линковку. После правок JS поднять `?v=` у импорта в `app.js` и `app.js?v=` в `index.html`.
 
 ## Формат моделей (обязательно)
 

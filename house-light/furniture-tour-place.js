@@ -293,6 +293,58 @@ function yieldFrame() {
   });
 }
 
+/**
+ * Корень только из уже собранных мешей: compile() не должен заново
+ * обходить детей и весь дом на каждый кусок.
+ */
+function meshesAsCompileRoot(meshes) {
+  return {
+    traverse(fn) {
+      for (let i = 0; i < meshes.length; i++) fn(meshes[i]);
+    },
+  };
+}
+
+/**
+ * Шейдеры мебели — короткими кусками, со светом настоящей сцены.
+ * Один compile() на всё сразу держит UI, пока строятся все программы.
+ * Кусок дольше ~12 мс отдаёт кадр, чтобы орбита и кнопки жили.
+ * targetScene — сцена дома: иначе программы без ламп, и первый кадр
+ * собирает их заново уже со всеми светильниками.
+ */
+async function compileObjectsSliced(renderer, camera, targetScene, root, onStep) {
+  if (!renderer || typeof renderer.compile !== "function" || !camera || !targetScene || !root) return;
+  const meshes = [];
+  root.traverse((obj) => {
+    if (obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite) meshes.push(obj);
+  });
+  if (!meshes.length) return;
+  if (pageHidden()) {
+    try { await renderer.compileAsync?.(meshesAsCompileRoot(meshes), camera, targetScene); } catch { /* ignore */ }
+    return;
+  }
+  // scheduler.yield отдаёт ввод, но может не пустить кадр — орбита тогда стоит.
+  // Кадр между кусками: controls.update и отрисовка успевают.
+  const budget = 12;
+  let i = 0;
+  while (i < meshes.length) {
+    const batch = [];
+    const t0 = performance.now();
+    while (i < meshes.length) {
+      batch.push(meshes[i]);
+      try { renderer.compile(meshesAsCompileRoot([meshes[i]]), camera, targetScene); } catch { /* битый материал не стопорит остальные */ }
+      i += 1;
+      if (performance.now() - t0 >= budget) break;
+    }
+    if (typeof onStep === "function") onStep(i, meshes.length);
+    // Линковка этого куска — в фоне; poll не держит поток. Кадр — чтобы орбита шла.
+    if (typeof renderer.compileAsync === "function") {
+      try { await renderer.compileAsync(meshesAsCompileRoot(batch), camera, targetScene); } catch { /* ignore */ }
+    }
+    await yieldFrame();
+  }
+}
+
 /** Залить текстуры мелкими порциями, пока мебель ещё скрыта. */
 const FURN_MAP_KEYS = ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap", "bumpMap", "alphaMap"];
 async function warmPlacedTextures(root, renderer, onStep) {
@@ -5398,17 +5450,23 @@ export function createTourFurniturePlace(opts) {
         revealInteriorExtras();
         return;
       }
-      // Шейдеры — пока мебель скрыта. Иначе первый кадр показа ждёт линковку.
+      // Шейдеры — пока мебель скрыта, кусками и со светом дома.
+      // Иначе один compile() или первый кадр показа держит управление.
       for (const rec of records) {
         if (rec.holder) enableFurnitureShadows(rec.holder);
       }
-      if (!pageHidden() && renderer && typeof renderer.compileAsync === "function" && camera) {
+      if (renderer && camera && scene) {
         busy?.update("Мебель… шейдеры", 0.96);
-        try {
-          await renderer.compileAsync(placed, camera);
-        } catch {
-          /* ignore — покажем как есть */
+        await yieldPaint(1);
+        if (seq !== loadSeq) {
+          for (const rec of records) if (rec.holder) rec.holder.visible = true;
+          placed.visible = true;
+          revealInteriorExtras();
+          return;
         }
+        await compileObjectsSliced(renderer, camera, scene, placed, (done, total) => {
+          if (seq === loadSeq) busy?.update(`Мебель… шейдеры ${done}/${total}`, 0.96 + 0.03 * (done / Math.max(1, total)));
+        });
       }
       if (seq !== loadSeq) {
         for (const rec of records) if (rec.holder) rec.holder.visible = true;
@@ -5503,9 +5561,9 @@ export function createTourFurniturePlace(opts) {
       if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
       holder.visible = true;
       holder.updateMatrixWorld(true);
-      if (!pageHidden() && renderer && typeof renderer.compileAsync === "function" && camera) {
+      if (!pageHidden() && renderer && camera && scene) {
         try {
-          await renderer.compileAsync(holder, camera);
+          await compileObjectsSliced(renderer, camera, scene, holder);
         } catch {
           /* ignore — покажем как есть */
         }
