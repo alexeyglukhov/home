@@ -2,17 +2,42 @@
 name: house-light-graphics
 description: >-
   Архитектура графики и управления house-light: meshopt GLB, каталог мебели,
-  машины (группа Y), орбита/зум, расстановка. Use when adding furniture or car
-  models, optimizing GLB, MeshoptDecoder, furniture-tour-place, catalog.json,
+  машины (группа Y), орбита/зум, расстановка, свет внутри. День — споты в
+  верхней части окон, ночь — потолочные точки в центрах комнат; не заменять их
+  светом с камеры и не гасить. Use when adding furniture or car models,
+  optimizing GLB, MeshoptDecoder, furniture-tour-place, catalog.json,
   model-meta.json, nativeM/cm bounds, FOOT_CLEAR/WALL_CLEAR 1cm, crooked
-  dimensions, loadModel, warmModelFiles, orbit after select, or house-light
-  graphics pipeline. Always re-verify visible bounds (bake + catalog cm) when
-  touching furniture models.
+  dimensions, loadModel, warmModelFiles, orbit after select, shadows, тени,
+  экскурсия, свет, ночь, день, окна, потолок, or the house-light graphics
+  pipeline. Always re-verify visible bounds (bake + catalog cm) when touching
+  furniture models.
 ---
 
 # house-light: графика и управление
 
 Источник правды для ассетов и ввода. Дом (стены/крыша) строится кодом в `variant-*.js`, не из GLB. GLB — мебель, машины, мелочь топочной.
+
+## Свет внутри — не заменять и не гасить
+
+Два набора уже в сцене. Меняется только `intensity` в `syncInteriorLights` / `setElevation`. Не добавлять свет на камеру и не приглушать эти лампы ради теней.
+
+- **День** (солнце выше ~4°): светят `SpotLight` в **верхней части окон**. `createTourDaylight` в `tour-d2.js`: высота `spotY = head − рама`, луч вниз в комнату. Потолочные почти выключены.
+- **Ночь** (к −4° полная яркость): светят `PointLight` в **центрах комнат** у потолка. Центр — `ceilingLightPolesFromWalls`: точка с максимальным отступом от стен, не угол и не камера. Ставит `addCeilingLightsFromWalls` (3.1d и остальные варианты с этим вызовом). Оконные пятна гаснут.
+- `tourHeadLight` — только дополнительный фонарь экскурсии на потолке над игроком. Он не вместо ламп комнат и не вместо окон.
+- `castShadow` у оконных и потолочных ламп не включать и не переключать в рантайме. Смена `NUM_*_LIGHTS` / `NUM_*_SHADOWS` пересобирает все шейдеры и на секунды блокирует UI.
+- Солнце — направленные тени снаружи. Под крышей до пола не доходит. Это не повод убирать оконный дневной свет и ночные потолочные.
+
+## Настольные предметы
+
+`seat: "table"` в каталоге (монитор, принтер, клавиатура, посуда, ваза) после загрузки сажается низом на столешницу под своим центром (`seatAllTabletopItems`). Сохранённый `z` для них не высота стола. Столешница — группы S/P/J, имя «стол», кухонные тумбы и острова. Нет стола под центром — высоту не меняем.
+
+## Проход в экскурсии
+
+Непроходимы как стены: **W** шкафы, **G** гардеробы, **H** кухня (`BLOCK_WALK_GROUPS`). **K — кровати, их проходят.** K не кухня.
+
+## Первый кадр мебели
+
+Не включать все предметы одним кадром, пока текстуры не залиты. `warmPlacedTextures` порциями, пока мебель скрыта; шейдеры — `compileAsync` до показа. `renderer.debug.checkShaderErrors = false`: иначе `getProgramInfoLog` на первом кадре синхронно ждёт линковку. После правок JS поднять `?v=` у импорта в `app.js` и `app.js?v=` в `index.html`.
 
 ## Формат моделей (обязательно)
 
@@ -264,6 +289,7 @@ Capture `pointerdown` на canvas: `onPointerDown` → `stopImmediatePropagation
 
 ## Что не трогать без нужды
 
+- Дневные оконные споты и ночные потолочные в центрах комнат — не гасить, не переносить на камеру. См. раздел «Свет внутри».
 - Геометрию дома через GLB — её нет; правки в `variant-*.js` / `geometry.js`.
 - Сырые несжатые GLB в репозиторий — только после optimize.
 - Отключение MeshoptDecoder «для совместимости» — сломает bake.

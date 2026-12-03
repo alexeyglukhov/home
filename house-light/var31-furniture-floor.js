@@ -156,7 +156,7 @@ export function addVar31FurnitureFloor(api, floorZ) {
     polygonOffsetUnits: 2,
   });
   mesh.castShadow = false;
-  mesh.receiveShadow = false;
+  mesh.receiveShadow = true;
   mesh.renderOrder = -1;
   mesh.userData.furniturePlan = true;
   delete mesh.userData.finish;

@@ -121,7 +121,8 @@ export function addVar31FurnitureFloor(api, floorZ) {
     // подложка уходит вглубь за пол/цоколь и пропадает.
   });
   mesh.castShadow = false;
-  mesh.receiveShadow = false;
+  // Подложка лежит на полу: без receiveShadow тень мебели на ней не видна.
+  mesh.receiveShadow = true;
   mesh.renderOrder = -1;
   mesh.userData.furniturePlan = true;
   delete mesh.userData.finish;

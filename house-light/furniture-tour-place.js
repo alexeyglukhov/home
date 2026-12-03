@@ -293,6 +293,37 @@ function yieldFrame() {
   });
 }
 
+/** Залить текстуры мелкими порциями, пока мебель ещё скрыта. */
+const FURN_MAP_KEYS = ["map", "normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap", "bumpMap", "alphaMap"];
+async function warmPlacedTextures(root, renderer, onStep) {
+  if (!renderer || typeof renderer.initTexture !== "function" || !root) return;
+  const textures = [];
+  const seen = new Set();
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      for (const key of FURN_MAP_KEYS) {
+        const val = mat[key];
+        if (!val || !val.isTexture || seen.has(val.uuid)) continue;
+        seen.add(val.uuid);
+        textures.push(val);
+      }
+    }
+  });
+  const budget = 12;
+  let t0 = performance.now();
+  for (let i = 0; i < textures.length; i++) {
+    try { renderer.initTexture(textures[i]); } catch { /* одна битая карта не стопорит остальные */ }
+    if (performance.now() - t0 >= budget) {
+      if (typeof onStep === "function") onStep(i + 1, textures.length);
+      await yieldFrame();
+      t0 = performance.now();
+    }
+  }
+}
+
 /** Отдать очередь вводу/рендеру (Chrome scheduler.yield), иначе кадр. */
 function yieldToInput() {
   if (pageHidden()) return yieldMacrotask();
@@ -1486,20 +1517,52 @@ export function createTourFurniturePlace(opts) {
 
   /** Верх столешницы под точкой, или null. */
   function tableTopYAt(x, z) {
-    if (!placed?.children?.length) return null;
-    raycaster.set(_tmp.set(x, 12, z), _n.set(0, -1, 0));
-    raycaster.far = 16;
-    const hits = raycaster.intersectObjects(placed.children, true);
     let best = null;
-    for (const h of hits) {
-      if (!h.face) continue;
-      const holder = furnHolderFromObject(h.object);
+    if (placed?.children?.length) {
+      raycaster.set(_tmp.set(x, 12, z), _n.set(0, -1, 0));
+      raycaster.far = 16;
+      const hits = raycaster.intersectObjects(placed.children, true);
+      for (const h of hits) {
+        if (!h.face) continue;
+        const holder = furnHolderFromObject(h.object);
+        if (!holder || !isTableHolder(holder)) continue;
+        const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+        if (n.y < 0.65) continue;
+        if (best == null || h.point.y > best) best = h.point.y;
+      }
+    }
+    if (best != null) return best;
+    // Центр у края столешницы — луч мимо меша, но точка в пятне стола.
+    const pad = 0.12;
+    for (const rec of records) {
+      const holder = rec?.holder;
       if (!holder || !isTableHolder(holder)) continue;
-      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
-      if (n.y < 0.65) continue;
-      if (best == null || h.point.y > best) best = h.point.y;
+      holder.updateMatrixWorld(true);
+      _tmpBox.setFromObject(holder);
+      if (_tmpBox.isEmpty()) continue;
+      if (x < _tmpBox.min.x - pad || x > _tmpBox.max.x + pad) continue;
+      if (z < _tmpBox.min.z - pad || z > _tmpBox.max.z + pad) continue;
+      if (best == null || _tmpBox.max.y > best) best = _tmpBox.max.y;
     }
     return best;
+  }
+
+  /** seat=table: низ на столешницу под центром. Без стола высоту не трогаем. */
+  function seatAllTabletopItems() {
+    for (const rec of records) {
+      const data = rec?.data;
+      const holder = rec?.holder;
+      if (!data || !holder || data.wall) continue;
+      if (catalogById.get(data.id)?.seat !== "table") continue;
+      holder.updateMatrixWorld(true);
+      measureMeshBoxPrecise(holder, _box);
+      if (_box.isEmpty()) _center.copy(holder.position);
+      else _box.getCenter(_center);
+      const top = tableTopYAt(_center.x, _center.z);
+      if (top == null) continue;
+      snapRootFeetToFloor(holder, { stickToFloor: true, tabletop: true });
+      data.z = Math.round(holder.position.y * 1000) / 1000;
+    }
   }
 
   /**
@@ -5324,22 +5387,42 @@ export function createTourFurniturePlace(opts) {
         revealInteriorExtras();
         return;
       }
-      // Мебель уже на сцене: показ всем сразу (без поштучных пауз) + одна компиляция шейдеров.
-      // Машины — позже (Y02 parse ~5 с).
-      for (const rec of records) {
-        if (!rec.holder) continue;
-        enableFurnitureShadows(rec.holder);
-        rec.holder.visible = true;
+      // Текстуры заливаются до показа: иначе первый кадр всех 110 предметов
+      // синхронно грузит их в GPU и UI замирает на несколько секунд.
+      await warmPlacedTextures(placed, renderer, (done, total) => {
+        if (seq === loadSeq) busy?.update(`Мебель… прогрев текстур ${done}/${total}`, 0.9);
+      });
+      if (seq !== loadSeq) {
+        for (const rec of records) if (rec.holder) rec.holder.visible = true;
+        placed.visible = true;
+        revealInteriorExtras();
+        return;
       }
-      placed.visible = true;
-      if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+      // Шейдеры — пока мебель скрыта. Иначе первый кадр показа ждёт линковку.
+      for (const rec of records) {
+        if (rec.holder) enableFurnitureShadows(rec.holder);
+      }
       if (!pageHidden() && renderer && typeof renderer.compileAsync === "function" && camera) {
+        busy?.update("Мебель… шейдеры", 0.96);
         try {
           await renderer.compileAsync(placed, camera);
         } catch {
           /* ignore — покажем как есть */
         }
       }
+      if (seq !== loadSeq) {
+        for (const rec of records) if (rec.holder) rec.holder.visible = true;
+        placed.visible = true;
+        revealInteriorExtras();
+        return;
+      }
+      for (const rec of records) {
+        if (rec.holder) rec.holder.visible = true;
+      }
+      placed.visible = true;
+      // Монитор, принтер и прочие seat=table — на столешницу, не на сохранённый z.
+      seatAllTabletopItems();
+      if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
       busy?.hide();
       await yieldPaint(1);
 
@@ -5993,8 +6076,9 @@ export function createTourFurniturePlace(opts) {
     }
   }
 
-  /** Шкафы / гардеробы / кухня (K/H) / G — непроходимы в экскурсии как стены. */
-  const BLOCK_WALK_GROUPS = new Set(["W", "G", "H", "K"]);
+  /** Шкафы, гардеробы и кухня (H) — непроходимы в экскурсии как стены.
+   *  K — кровати, сквозь них ходят, как раньше. */
+  const BLOCK_WALK_GROUPS = new Set(["W", "G", "H"]);
 
   function furnitureBlocksWalk(recOrId, data) {
     const id = typeof recOrId === "string"
@@ -6179,7 +6263,7 @@ export function createTourFurniturePlace(opts) {
     return corners;
   }
 
-  /** Пятна непроходимой мебели (W/G/H/K). Пересекающиеся в ряду — один объём. */
+  /** Пятна непроходимой мебели (W/G/H). Пересекающиеся в ряду — один объём. */
   function collectWalkPolys() {
     const raw = [];
     for (const rec of records) {
