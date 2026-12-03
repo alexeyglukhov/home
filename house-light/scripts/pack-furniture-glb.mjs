@@ -18,7 +18,7 @@ const OUT_BIN = path.join(FURN, "furn-pack.bin");
 const OUT_JSON = path.join(FURN, "furn-pack.json");
 
 /** Должен совпадать с FURN_GLB_V в furniture-tour-place.js (cache bust). */
-const GLB_V = 6;
+const GLB_V = 16;
 
 const MAGIC = Buffer.from("HLFP", "ascii");
 

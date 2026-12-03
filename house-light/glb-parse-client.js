@@ -14,53 +14,70 @@ const TYPED = {
   Uint8ClampedArray,
 };
 
-let worker = null;
 let workerFailed = false;
 let reqId = 0;
-const pending = new Map();
+// Пул воркеров: разбор GLB — самая долгая часть загрузки, один воркер
+// упирается в одно ядро. 3 воркера дают ~2–3× по разбору на многоядерных CPU.
+const MAX_WORKERS = 3;
+const workerSlots = [];
 
-function getWorker() {
-  if (workerFailed) return null;
-  if (worker) return worker;
+function createWorkerSlot() {
+  const slot = { worker: null, pending: new Map(), failed: false };
   try {
-    worker = new Worker(new URL("./glb-parse-worker.js?v=4", import.meta.url), {
+    const w = new Worker(new URL("./glb-parse-worker.js?v=4", import.meta.url), {
       type: "module",
     });
+    slot.worker = w;
+    w.onmessage = (ev) => {
+      const data = ev.data || {};
+      const p = slot.pending.get(data.id);
+      if (!p) return;
+      slot.pending.delete(data.id);
+      if (data.ok) p.resolve(data.payload);
+      else p.reject(new Error(data.error || "glb worker failed"));
+    };
+    w.onerror = (err) => {
+      const detail = [
+        err?.message,
+        err?.filename,
+        err?.lineno != null ? `:${err.lineno}` : "",
+        err?.colno != null ? `:${err.colno}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      console.warn("glb worker error", detail || err);
+      slot.failed = true;
+      for (const [, p] of slot.pending) {
+        p.reject(new Error(detail ? `glb worker crashed: ${detail}` : "glb worker crashed"));
+      }
+      slot.pending.clear();
+      try { w.terminate(); } catch { /* ignore */ }
+      if (workerSlots.every((s) => s.failed)) workerFailed = true;
+    };
+    w.onmessageerror = (err) => {
+      console.warn("glb worker messageerror", err);
+    };
   } catch (err) {
     console.warn("glb worker create", err);
-    workerFailed = true;
-    return null;
+    slot.failed = true;
+    if (workerSlots.length && workerSlots.every((s) => s.failed)) workerFailed = true;
   }
-  worker.onmessage = (ev) => {
-    const data = ev.data || {};
-    const slot = pending.get(data.id);
-    if (!slot) return;
-    pending.delete(data.id);
-    if (data.ok) slot.resolve(data.payload);
-    else slot.reject(new Error(data.error || "glb worker failed"));
-  };
-  worker.onerror = (err) => {
-    const detail = [
-      err?.message,
-      err?.filename,
-      err?.lineno != null ? `:${err.lineno}` : "",
-      err?.colno != null ? `:${err.colno}` : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-    console.warn("glb worker error", detail || err);
-    workerFailed = true;
-    for (const [, slot] of pending) {
-      slot.reject(new Error(detail ? `glb worker crashed: ${detail}` : "glb worker crashed"));
-    }
-    pending.clear();
-    try { worker.terminate(); } catch { /* ignore */ }
-    worker = null;
-  };
-  worker.onmessageerror = (err) => {
-    console.warn("glb worker messageerror", err);
-  };
-  return worker;
+  workerSlots.push(slot);
+  return slot;
+}
+
+function getWorkerSlot() {
+  if (workerFailed) return null;
+  if (!workerSlots.length) {
+    const n = Math.max(1, Math.min(MAX_WORKERS, (navigator.hardwareConcurrency || 4) - 1));
+    for (let i = 0; i < n; i++) createWorkerSlot();
+  }
+  let best = null;
+  for (const s of workerSlots) {
+    if (s.failed) continue;
+    if (!best || s.pending.size < best.pending.size) best = s;
+  }
+  return best;
 }
 
 function typedFrom(desc) {
@@ -161,17 +178,17 @@ export async function unpackGlbPayload(payload, { chunk = 6, yieldFn = null } = 
  * @param {string} [path]
  */
 export function parseGlbInWorker(buffer, path = "") {
-  const w = getWorker();
-  if (!w) return Promise.reject(new Error("no worker"));
+  const slot = getWorkerSlot();
+  if (!slot) return Promise.reject(new Error("no worker"));
   const id = ++reqId;
   return new Promise((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    slot.pending.set(id, { resolve, reject });
     // Transfer a copy so caller can keep original if needed
     const copy = buffer.slice(0);
     try {
-      w.postMessage({ id, buffer: copy, path }, [copy]);
+      slot.worker.postMessage({ id, buffer: copy, path }, [copy]);
     } catch (err) {
-      pending.delete(id);
+      slot.pending.delete(id);
       reject(err);
     }
   });

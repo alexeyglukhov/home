@@ -28,6 +28,16 @@
   button.active { background: #e4d7bf; border-color: #6b5a45; }
   button:disabled { opacity: 0.45; cursor: default; }
   button:disabled:hover { background: #f4efe4; }
+  #furn-tone {
+    position: absolute; right: 12px; bottom: 12px; width: 230px; z-index: 6;
+    background: #fffef9; border: 1px solid #cfc8b8; border-radius: 6px;
+    padding: 10px 12px 8px; color: #222; box-sizing: border-box;
+  }
+  #furn-tone[hidden] { display: none !important; }
+  #furn-tone h2 { font-size: 13px; margin: 0 0 2px; font-weight: 600; }
+  #furn-tone .note { margin: 0 0 6px; font-size: 11px; color: #5c564c; }
+  #furn-tone label { display: flex; justify-content: space-between; margin-top: 6px; }
+  #furn-tone .row { margin-top: 8px; }
   html[data-variants] #var-v2,
   html[data-variants] #var-d2,
   html[data-variants] #var-b,
@@ -352,7 +362,9 @@
   }
   .catalog-card canvas {
     width: 100%; height: 148px; display: block; border-radius: 4px; background: #e7e0d2;
+    cursor: grab; touch-action: none;
   }
+  .catalog-card canvas:active { cursor: grabbing; }
   .catalog-card.failed canvas { outline: 1px solid #a33; }
   .catalog-card.picked { border-color: #6b5a45; background: #efe4d0; }
   .catalog-id { font-size: 18px; font-weight: 700; letter-spacing: 0.04em; }
@@ -408,6 +420,13 @@
     pointer-events: all;
   }
   #scene-busy[hidden] { display: none !important; }
+  #perf-diag {
+    position: fixed; left: 10px; bottom: 10px; z-index: 60;
+    font: 11px/1.5 ui-monospace, monospace; color: #e8e2d2;
+    background: rgba(18, 20, 24, .78); border-radius: 6px; padding: 4px 8px;
+    pointer-events: none; white-space: nowrap;
+  }
+  #perf-diag[hidden] { display: none !important; }
   #scene-busy .card {
     min-width: 220px; max-width: min(360px, calc(100vw - 32px));
     padding: 14px 16px 12px;
@@ -710,12 +729,22 @@
     <p id="furniture-catalog-status" role="status"></p>
   </div>
 </div>
+<div id="perf-diag" hidden></div>
 <div id="scene-busy" hidden role="status" aria-live="polite" aria-busy="true">
   <div class="card">
     <div class="spin" aria-hidden="true"></div>
     <p class="msg" id="scene-busy-msg">Готовим сцену…</p>
     <div class="bar" aria-hidden="true"><i id="scene-busy-bar"></i></div>
   </div>
+</div>
+<div id="furn-tone" hidden>
+  <h2>Яркость и контраст</h2>
+  <p class="note">0 — как в модели. Только этот предмет.</p>
+  <label>Яркость <span id="furn-tone-b-val">0</span></label>
+  <input id="furn-tone-b" type="range" min="-100" max="100" value="0" aria-label="Яркость">
+  <label>Контраст <span id="furn-tone-c-val">0</span></label>
+  <input id="furn-tone-c" type="range" min="-100" max="100" value="0" aria-label="Контраст">
+  <div class="row"><button type="button" id="furn-tone-reset">Сброс</button></div>
 </div>
 <div id="tour-furn-hint" hidden role="status"></div>
 <div id="tour-hud" hidden aria-live="polite"></div>
@@ -865,7 +894,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=1573");
+if (!window.__houseOpenStyles) import("./app.js?v=1607");
 </script>
 </body>
 </html>

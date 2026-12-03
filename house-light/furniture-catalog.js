@@ -7,7 +7,14 @@ import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
-const SPIN = 0.28;
+const SPIN = 0.42;
+const VIEW_KEY = "house-light-catalog-views";
+const VIEW_TARGET = new THREE.Vector3(0, 0.5, 0);
+const VIEW_RADIUS = 3.55;
+const PHI_MIN = 0.28;
+const PHI_MAX = Math.PI * 0.49;
+const PHI_DEFAULT = 0.98;
+const THETA_DEFAULT = 0.75;
 const LOAD_CONCURRENCY = 1; // одна модель за раз — без фриза главного потока
 const RENDER_BUDGET = 2; // сколько превью крутить за кадр
 const modelCache = new Map(); // file -> Promise<THREE.Object3D>
@@ -30,6 +37,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     return { setOnPick() {}, getItems: () => [], setOnReady() {}, setOpen() {}, isOpen: () => false, toggle() {} };
   }
   let onPick = hooks.onPick || null;
+  const loadModelScene = hooks.loadModelScene || null;
   let onReady = hooks.onReady || null;
   let onOpenChange = hooks.onOpenChange || null;
   let itemsRef = [];
@@ -60,8 +68,12 @@ export function mountFurnitureCatalog(hooks = {}) {
     fill.position.set(-2.2, 1.4, -1.2);
     stage.add(fill);
     camera = new THREE.PerspectiveCamera(32, 400 / 280, 0.02, 40);
-    camera.position.set(2.35, 1.42, 2.55);
-    camera.lookAt(0, 0.42, 0);
+    camera.position.set(
+      VIEW_TARGET.x + VIEW_RADIUS * Math.sin(PHI_DEFAULT) * Math.sin(THETA_DEFAULT),
+      VIEW_TARGET.y + VIEW_RADIUS * Math.cos(PHI_DEFAULT),
+      VIEW_TARGET.z + VIEW_RADIUS * Math.sin(PHI_DEFAULT) * Math.cos(THETA_DEFAULT),
+    );
+    camera.lookAt(VIEW_TARGET);
     window.addEventListener("pagehide", () => {
       running = false;
       warmStop = true;
@@ -82,9 +94,152 @@ export function mountFurnitureCatalog(hooks = {}) {
   let warmScheduled = false;
   let spinCursor = 0;
   let readyCount = 0;
+  let orbitDrag = null;
+  const entryByCanvas = new WeakMap();
+  const catalogViews = loadCatalogViews();
+  const _axisX = new THREE.Vector3();
+  const _axisY = new THREE.Vector3();
+
+  function clampPhi(phi) {
+    return Math.min(PHI_MAX, Math.max(PHI_MIN, phi));
+  }
+
+  function loadCatalogViews() {
+    const map = new Map();
+    try {
+      const raw = localStorage.getItem(VIEW_KEY);
+      if (!raw) return map;
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== "object" || Number.isFinite(data.theta)) return map;
+      for (const [id, view] of Object.entries(data)) {
+        if (!view || !Number.isFinite(view.theta) || !Number.isFinite(view.phi)) continue;
+        map.set(id, view);
+      }
+    } catch {
+      /* нет сохранённых ракурсов */
+    }
+    return map;
+  }
+
+  function rememberEntryView(entry) {
+    catalogViews.set(entry.item.id, {
+      theta: entry.theta,
+      phi: entry.phi,
+      tx: entry.target.x,
+      ty: entry.target.y,
+      tz: entry.target.z,
+    });
+    try {
+      localStorage.setItem(VIEW_KEY, JSON.stringify(Object.fromEntries(catalogViews)));
+    } catch {
+      /* приватный режим */
+    }
+  }
+
+  function viewForItem(item) {
+    const saved = catalogViews.get(item.id);
+    const target = new THREE.Vector3(
+      Number.isFinite(saved?.tx) ? saved.tx : VIEW_TARGET.x,
+      Number.isFinite(saved?.ty) ? saved.ty : VIEW_TARGET.y,
+      Number.isFinite(saved?.tz) ? saved.tz : VIEW_TARGET.z,
+    );
+    return {
+      theta: Number.isFinite(saved?.theta) ? saved.theta : THETA_DEFAULT,
+      phi: clampPhi(Number.isFinite(saved?.phi) ? saved.phi : PHI_DEFAULT),
+      target,
+    };
+  }
+
+  /** Камера одной карточки: орбита вокруг её цели. */
+  function placeEntryCamera(entry) {
+    if (!camera) return;
+    const sinPhi = Math.sin(entry.phi);
+    const target = entry.target;
+    camera.position.set(
+      target.x + VIEW_RADIUS * sinPhi * Math.sin(entry.theta),
+      target.y + VIEW_RADIUS * Math.cos(entry.phi),
+      target.z + VIEW_RADIUS * sinPhi * Math.cos(entry.theta),
+    );
+    camera.lookAt(target);
+    camera.updateMatrixWorld(true);
+  }
+
+  /** Сдвиг правой кнопкой, как pan у дома: сцена едет за курсором в плоскости экрана. */
+  function panEntry(entry, dx, dy, height) {
+    placeEntryCamera(entry);
+    const dist = camera.position.distanceTo(entry.target) * Math.tan((camera.fov / 2) * Math.PI / 180);
+    const h = height || 148;
+    const left = (2 * dx * dist) / h;
+    const up = (2 * dy * dist) / h;
+    _axisX.setFromMatrixColumn(camera.matrixWorld, 0);
+    _axisY.setFromMatrixColumn(camera.matrixWorld, 1);
+    entry.target.addScaledVector(_axisX, -left);
+    entry.target.addScaledVector(_axisY, up);
+    placeEntryCamera(entry);
+  }
+
+  function onPreviewPointerDown(event) {
+    if (event.button !== 0 && event.button !== 2) return;
+    const canvas = event.currentTarget;
+    const entry = entryByCanvas.get(canvas);
+    if (!entry) return;
+    orbitDrag = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      moved: false,
+      canvas,
+      entry,
+      mode: event.button === 2 ? "pan" : "rotate",
+    };
+    canvas.setPointerCapture(event.pointerId);
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function onPreviewPointerMove(event) {
+    if (!orbitDrag || event.pointerId !== orbitDrag.id) return;
+    const dx = event.clientX - orbitDrag.x;
+    const dy = event.clientY - orbitDrag.y;
+    if (dx * dx + dy * dy > 16) orbitDrag.moved = true;
+    const h = orbitDrag.canvas.clientHeight || 148;
+    const entry = orbitDrag.entry;
+    if (orbitDrag.mode === "pan") panEntry(entry, dx, dy, h);
+    else {
+      entry.theta -= (2 * Math.PI * dx) / h;
+      entry.phi = clampPhi(entry.phi - (2 * Math.PI * dy) / h);
+      placeEntryCamera(entry);
+    }
+    orbitDrag.x = event.clientX;
+    orbitDrag.y = event.clientY;
+    event.preventDefault();
+  }
+
+  function onPreviewPointerUp(event) {
+    if (!orbitDrag || event.pointerId !== orbitDrag.id) return;
+    if (orbitDrag.moved) {
+      orbitDrag.entry.suppressPickUntil = performance.now() + 450;
+      rememberEntryView(orbitDrag.entry);
+    }
+    orbitDrag = null;
+  }
+
+  function onPreviewClick(event) {
+    const entry = entryByCanvas.get(event.currentTarget);
+    if (!entry || performance.now() > (entry.suppressPickUntil || 0)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }
+
+  function onPreviewContextMenu(event) {
+    event.preventDefault();
+    event.stopPropagation();
+  }
 
   function fileUrl(file) {
-    return new URL("./furniture/" + file, import.meta.url).href;
+    const u = new URL("./furniture/" + file, import.meta.url);
+    u.searchParams.set("v", "16");
+    return u.href;
   }
 
   function sizeLabel(cm) {
@@ -104,6 +259,10 @@ export function mountFurnitureCatalog(hooks = {}) {
   }
 
   function loadScene(file, itemId = "") {
+    // Общий путь: разбор в воркерах и кэш расстановки. Иначе каталог разбирал
+    // каждый GLB второй раз синхронно на главном потоке (meshopt + GLTFLoader)
+    // и вешал UI на всё время «прогрева» превью.
+    if (loadModelScene) return Promise.resolve(loadModelScene(file, itemId));
     const hit = modelCache.get(file);
     const after = (scene) => {
       const clone = scene.clone(true);
@@ -190,9 +349,21 @@ export function mountFurnitureCatalog(hooks = {}) {
       const meta = document.createElement("span");
       meta.className = "catalog-meta";
       meta.textContent = sizeLabel(item.cm);
+      canvas.addEventListener("pointerdown", onPreviewPointerDown);
+      canvas.addEventListener("pointermove", onPreviewPointerMove);
+      canvas.addEventListener("pointerup", onPreviewPointerUp);
+      canvas.addEventListener("pointercancel", onPreviewPointerUp);
+      canvas.addEventListener("click", onPreviewClick, true);
+      canvas.addEventListener("dblclick", onPreviewClick, true);
+      canvas.addEventListener("contextmenu", onPreviewContextMenu);
       card.append(canvas, caption, name, meta);
       grid.append(card);
-      const entry = { item, card, canvas, ctx, pivot: null, ready: false, failed: false, queued: false };
+      const view = viewForItem(item);
+      const entry = {
+        item, card, canvas, ctx, pivot: null, ready: false, failed: false, queued: false,
+        theta: view.theta, phi: view.phi, target: view.target,
+      };
+      entryByCanvas.set(canvas, entry);
       paintPlaceholder(entry);
       cards.push(entry);
     }
@@ -373,16 +544,33 @@ export function mountFurnitureCatalog(hooks = {}) {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
     tickTvCartoon(dt);
+    for (const entry of cards) {
+      if (!entry.ready || entry === orbitDrag?.entry) continue;
+      entry.theta += SPIN * dt;
+    }
     const shown = visibleEntries().filter((entry) => entry.ready && entry.pivot);
-    if (shown.length) {
-      const budget = Math.min(RENDER_BUDGET, shown.length);
-      for (let n = 0; n < budget; n++) {
+    const dragged = orbitDrag?.entry;
+    if (shown.length || (dragged?.ready && dragged.pivot && !dragged.card.hidden)) {
+      const budget = Math.min(RENDER_BUDGET, Math.max(shown.length, 1));
+      const batch = [];
+      if (dragged?.ready && dragged.pivot && !dragged.card.hidden) batch.push(dragged);
+      let guard = 0;
+      while (batch.length < budget && shown.length && guard < shown.length + 2) {
         const entry = shown[spinCursor % shown.length];
         spinCursor += 1;
+        guard += 1;
+        if (batch.includes(entry)) continue;
+        // Первая отрисовка карточки — загрузка её текстур в GPU, дорогая.
+        // Не больше одной такой за кадр, иначе превью висят пачками.
+        if (!entry._rendered && batch.some((b) => !b._rendered)) continue;
+        batch.push(entry);
+      }
+      for (const entry of batch) {
         try {
-          entry.pivot.rotation.y += SPIN * dt * (shown.length / budget);
+          placeEntryCamera(entry);
           stage.add(entry.pivot);
           renderer.render(stage, camera);
+          entry._rendered = true;
           entry.ctx.globalCompositeOperation = "copy";
           entry.ctx.drawImage(renderer.domElement, 0, 0, entry.canvas.width, entry.canvas.height);
           entry.ctx.globalCompositeOperation = "source-over";
@@ -440,9 +628,11 @@ export function mountFurnitureCatalog(hooks = {}) {
     applyFilter();
   });
   grid.addEventListener("scroll", () => schedulePump(), { passive: true });
-  grid.addEventListener("click", async (event) => {
+  grid.addEventListener("dblclick", async (event) => {
     const card = event.target.closest(".catalog-card");
     if (!card) return;
+    const picked = cards.find((entry) => entry.card === card);
+    if (picked && performance.now() <= (picked.suppressPickUntil || 0)) return;
     const id = card.dataset.id;
     const item = itemsRef.find((it) => it.id === id) || null;
     for (const node of grid.querySelectorAll(".catalog-card")) node.classList.toggle("picked", node === card);
@@ -474,7 +664,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     }
   }, true);
 
-  fetch(fileUrl("catalog.json") + "?v=23")
+  fetch(fileUrl("catalog.json") + "?v=31")
     .then((response) => response.json())
     .then(build)
     .catch(() => {

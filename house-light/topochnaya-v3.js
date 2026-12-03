@@ -1668,12 +1668,15 @@ async function buildEquipment(group, shell) {
   add(group, k1, L.port.k1[0], 0.01, L.port.k1[2]);
   wallTag(group, "К1", [L.port.k1[0], 0.02, L.port.k1[2]], "N", { y: 0.28, front: 0.07, scale: 0.28 });
 
-  const win = makeWindowInWall(shell.winW, shell.winH, WALL * 0.95);
-  add(group, win, shell.winX, shell.winSill + shell.winH / 2, shell.zS, Math.PI);
-  const winLabel = `окно ${(shell.winW).toFixed(2)}×${(shell.winH).toFixed(2)}`;
-  wallTag(group, winLabel, [shell.winX, shell.winSill + shell.winH / 2, zS], "S", {
-    y: shell.winSill + shell.winH + 0.12, front: 0.07,
-  });
+  // В доме раму даёт стена 3.1d. Своя рама оставалась над срезом, когда крышу снимали.
+  if (!shell.embed) {
+    const win = makeWindowInWall(shell.winW, shell.winH, WALL * 0.95);
+    add(group, win, shell.winX, shell.winSill + shell.winH / 2, shell.zS, Math.PI);
+    const winLabel = `окно ${(shell.winW).toFixed(2)}×${(shell.winH).toFixed(2)}`;
+    wallTag(group, winLabel, [shell.winX, shell.winSill + shell.winH / 2, zS], "S", {
+      y: shell.winSill + shell.winH + 0.12, front: 0.07,
+    });
+  }
 
   {
     const vx = L.vent.x;

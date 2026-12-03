@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated": "2026-12-01T22:37:48.348Z",
+  "updated": "2026-12-03T15:49:51.393Z",
   "models": {
     "D01": {
       "file": "models/D01.glb",
@@ -41,7 +41,7 @@
         -0.005
       ],
       "feetY": 0.005,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -89,7 +89,7 @@
         -0.009
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -155,37 +155,37 @@
       ],
       "fit": 1,
       "fittedM": {
-        "w": 2.398,
-        "d": 0.807,
+        "w": 2.418,
+        "d": 0.888,
         "h": 0.93
       },
       "nativeM": {
-        "w": 2.398,
-        "d": 0.807,
+        "w": 2.418,
+        "d": 0.888,
         "h": 0.93
       },
       "nativeMin": [
-        -1.199,
+        -1.209,
         0,
-        -0.368
+        -0.442
       ],
       "nativeMax": [
-        1.199,
+        1.209,
         0.93,
-        0.439
+        0.445
       ],
       "nativeCenter": [
         0,
         0.465,
-        0.036
+        0.002
       ],
       "seatOffset": [
         0,
         0,
-        -0.036
+        -0.002
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -201,39 +201,39 @@
         87,
         100
       ],
-      "fit": 1.026,
+      "fit": 1,
       "fittedM": {
-        "w": 1.963,
-        "d": 0.717,
-        "h": 1
+        "w": 2.329,
+        "d": 0.865,
+        "h": 0.975
       },
       "nativeM": {
-        "w": 1.913,
-        "d": 0.699,
+        "w": 2.329,
+        "d": 0.865,
         "h": 0.975
       },
       "nativeMin": [
-        -0.957,
+        -1.164,
         0,
-        -0.296
+        -0.425
       ],
       "nativeMax": [
-        0.957,
+        1.164,
         0.975,
-        0.403
+        0.441
       ],
       "nativeCenter": [
         0,
         0.488,
-        0.053
+        0.008
       ],
       "seatOffset": [
         0,
         0,
-        -0.053
+        -0.008
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -297,39 +297,39 @@
         95,
         88
       ],
-      "fit": 1.003,
+      "fit": 1,
       "fittedM": {
-        "w": 2.17,
-        "d": 0.824,
-        "h": 0.88
+        "w": 2.209,
+        "d": 0.945,
+        "h": 0.877
       },
       "nativeM": {
-        "w": 2.164,
-        "d": 0.822,
+        "w": 2.209,
+        "d": 0.945,
         "h": 0.877
       },
       "nativeMin": [
-        -1.082,
+        -1.105,
         0,
-        -0.435
+        -0.495
       ],
       "nativeMax": [
-        1.082,
+        1.104,
         0.877,
-        0.387
+        0.45
       ],
       "nativeCenter": [
         0,
         0.438,
-        -0.024
+        -0.023
       ],
       "seatOffset": [
         0,
         0,
-        0.024
+        0.023
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -395,24 +395,24 @@
       ],
       "fit": 1,
       "fittedM": {
-        "w": 1.64,
-        "d": 2.04,
+        "w": 1.83,
+        "d": 2.54,
         "h": 1.16
       },
       "nativeM": {
-        "w": 1.64,
-        "d": 2.04,
+        "w": 1.83,
+        "d": 2.54,
         "h": 1.16
       },
       "nativeMin": [
-        -0.82,
+        -0.915,
         0,
-        -1.02
+        -1.27
       ],
       "nativeMax": [
-        0.82,
+        0.915,
         1.16,
-        1.02
+        1.27
       ],
       "nativeCenter": [
         0,
@@ -425,7 +425,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.9,
         "sy": 0.9,
@@ -473,7 +473,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -521,7 +521,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 5,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -540,12 +540,12 @@
       "fit": 1,
       "fittedM": {
         "w": 1.08,
-        "d": 1.997,
+        "d": 2.06,
         "h": 1.27
       },
       "nativeM": {
         "w": 1.08,
-        "d": 1.997,
+        "d": 2.06,
         "h": 1.27
       },
       "nativeMin": [
@@ -556,20 +556,20 @@
       "nativeMax": [
         0.54,
         1.27,
-        0.95
+        1.013
       ],
       "nativeCenter": [
         0,
         0.635,
-        -0.049
+        -0.017
       ],
       "seatOffset": [
         0,
         0,
-        0.049
+        0.017
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -587,37 +587,37 @@
       ],
       "fit": 1,
       "fittedM": {
-        "w": 1.105,
-        "d": 2.097,
+        "w": 1.135,
+        "d": 2.16,
         "h": 1.27
       },
       "nativeM": {
-        "w": 1.105,
-        "d": 2.097,
+        "w": 1.135,
+        "d": 2.16,
         "h": 1.27
       },
       "nativeMin": [
-        -0.565,
+        -0.595,
         0,
         -1.097
       ],
       "nativeMax": [
         0.54,
         1.27,
-        1
+        1.062
       ],
       "nativeCenter": [
-        -0.012,
+        -0.027,
         0.635,
-        -0.049
+        -0.017
       ],
       "seatOffset": [
-        0.012,
+        0.027,
         0,
-        0.049
+        0.017
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -665,7 +665,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -683,37 +683,37 @@
       ],
       "fit": 1,
       "fittedM": {
-        "w": 2.58,
-        "d": 2.765,
+        "w": 2.65,
+        "d": 2.815,
         "h": 1.35
       },
       "nativeM": {
-        "w": 2.58,
-        "d": 2.765,
+        "w": 2.65,
+        "d": 2.815,
         "h": 1.35
       },
       "nativeMin": [
-        -1.29,
+        -1.325,
         0,
-        -1.08
+        -1.12
       ],
       "nativeMax": [
-        1.29,
+        1.325,
         1.35,
-        1.685
+        1.695
       ],
       "nativeCenter": [
         0,
         0.675,
-        0.303
+        0.287
       ],
       "seatOffset": [
         0,
         0,
-        -0.303
+        -0.287
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -729,15 +729,15 @@
         67,
         210
       ],
-      "fit": 1,
+      "fit": 0.994,
       "fittedM": {
-        "w": 1.2,
-        "d": 0.633,
-        "h": 2.1
+        "w": 1.193,
+        "d": 0.67,
+        "h": 2.087
       },
       "nativeM": {
         "w": 1.2,
-        "d": 0.633,
+        "d": 0.674,
         "h": 2.1
       },
       "nativeMin": [
@@ -748,20 +748,20 @@
       "nativeMax": [
         0.6,
         2.1,
-        0.333
+        0.374
       ],
       "nativeCenter": [
         0,
         1.05,
-        0.016
+        0.037
       ],
       "seatOffset": [
         0,
         0,
-        -0.016
+        -0.037
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.984,
         "sy": 0.781,
@@ -777,15 +777,15 @@
         67,
         210
       ],
-      "fit": 1,
+      "fit": 0.994,
       "fittedM": {
-        "w": 1.8,
-        "d": 0.633,
-        "h": 2.1
+        "w": 1.789,
+        "d": 0.67,
+        "h": 2.087
       },
       "nativeM": {
         "w": 1.8,
-        "d": 0.633,
+        "d": 0.674,
         "h": 2.1
       },
       "nativeMin": [
@@ -796,20 +796,20 @@
       "nativeMax": [
         0.9,
         2.1,
-        0.333
+        0.374
       ],
       "nativeCenter": [
         0,
         1.05,
-        0.016
+        0.037
       ],
       "seatOffset": [
         0,
         0,
-        -0.016
+        -0.037
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -825,15 +825,15 @@
         71,
         230
       ],
-      "fit": 1,
+      "fit": 0.996,
       "fittedM": {
-        "w": 2.4,
-        "d": 0.701,
-        "h": 2.3
+        "w": 2.39,
+        "d": 0.71,
+        "h": 2.291
       },
       "nativeM": {
         "w": 2.4,
-        "d": 0.701,
+        "d": 0.713,
         "h": 2.3
       },
       "nativeMin": [
@@ -844,20 +844,20 @@
       "nativeMax": [
         1.2,
         2.3,
-        0.376
+        0.388
       ],
       "nativeCenter": [
         0,
         1.15,
-        0.025
+        0.032
       ],
       "seatOffset": [
         0,
         0,
-        -0.025
+        -0.032
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -876,12 +876,12 @@
       "fit": 1,
       "fittedM": {
         "w": 1.23,
-        "d": 0.641,
+        "d": 0.675,
         "h": 2.117
       },
       "nativeM": {
         "w": 1.23,
-        "d": 0.641,
+        "d": 0.675,
         "h": 2.117
       },
       "nativeMin": [
@@ -892,20 +892,20 @@
       "nativeMax": [
         0.615,
         2.117,
-        0.336
+        0.37
       ],
       "nativeCenter": [
         0,
         1.058,
-        0.015
+        0.032
       ],
       "seatOffset": [
         0,
         0,
-        -0.015
+        -0.032
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.911,
         "sy": 0.938,
@@ -953,7 +953,7 @@
         -0.006
       ],
       "feetY": 0.006,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1001,7 +1001,7 @@
         -0.009
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1020,12 +1020,12 @@
       "fit": 0.999,
       "fittedM": {
         "w": 1.67,
-        "d": 0.684,
+        "d": 0.69,
         "h": 2.034
       },
       "nativeM": {
         "w": 1.672,
-        "d": 0.685,
+        "d": 0.691,
         "h": 2.036
       },
       "nativeMin": [
@@ -1036,20 +1036,20 @@
       "nativeMax": [
         0.836,
         2.036,
-        0.364
+        0.371
       ],
       "nativeCenter": [
         0,
         1.018,
-        0.022
+        0.025
       ],
       "seatOffset": [
         0,
         0,
-        -0.022
+        -0.025
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1065,15 +1065,15 @@
         52,
         148
       ],
-      "fit": 1.002,
+      "fit": 0.998,
       "fittedM": {
-        "w": 0.868,
-        "d": 0.478,
-        "h": 1.48
+        "w": 0.864,
+        "d": 0.52,
+        "h": 1.474
       },
       "nativeM": {
         "w": 0.866,
-        "d": 0.477,
+        "d": 0.521,
         "h": 1.477
       },
       "nativeMin": [
@@ -1084,26 +1084,122 @@
       "nativeMax": [
         0.433,
         1.477,
-        0.249
+        0.294
       ],
       "nativeCenter": [
         0,
         0.739,
-        0.011
+        0.033
       ],
       "seatOffset": [
         0,
         0,
-        -0.011
+        -0.033
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.3200419000673569,
         "sy": 0.9778618672663615,
         "sz": 0.9778618672663615,
         "mirror": false,
         "mirrorZ": true
+      }
+    },
+    "W09": {
+      "file": "models/W09.glb",
+      "catalogCm": [
+        115,
+        65,
+        204
+      ],
+      "fit": 0.943,
+      "fittedM": {
+        "w": 1.13,
+        "d": 0.65,
+        "h": 1.919
+      },
+      "nativeM": {
+        "w": 1.198,
+        "d": 0.689,
+        "h": 2.035
+      },
+      "nativeMin": [
+        -0.599,
+        0,
+        -0.315
+      ],
+      "nativeMax": [
+        0.599,
+        2.035,
+        0.374
+      ],
+      "nativeCenter": [
+        0,
+        1.018,
+        0.029
+      ],
+      "seatOffset": [
+        0,
+        0,
+        -0.029
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.1,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "W10": {
+      "file": "models/W10.glb",
+      "catalogCm": [
+        115,
+        65,
+        204
+      ],
+      "fit": 0.943,
+      "fittedM": {
+        "w": 1.13,
+        "d": 0.65,
+        "h": 1.919
+      },
+      "nativeM": {
+        "w": 1.198,
+        "d": 0.689,
+        "h": 2.035
+      },
+      "nativeMin": [
+        -0.599,
+        0,
+        -0.315
+      ],
+      "nativeMax": [
+        0.599,
+        2.035,
+        0.374
+      ],
+      "nativeCenter": [
+        0,
+        1.018,
+        0.029
+      ],
+      "seatOffset": [
+        0,
+        0,
+        -0.029
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.1,
+        "sy": 0.95,
+        "sz": 1.07,
+        "mirror": false,
+        "mirrorZ": false
       }
     },
     "G01": {
@@ -1116,12 +1212,12 @@
       "fit": 0.999,
       "fittedM": {
         "w": 1.72,
-        "d": 0.557,
+        "d": 0.578,
         "h": 2.078
       },
       "nativeM": {
         "w": 1.722,
-        "d": 0.558,
+        "d": 0.579,
         "h": 2.08
       },
       "nativeMin": [
@@ -1132,20 +1228,20 @@
       "nativeMax": [
         0.861,
         2.08,
-        0.28
+        0.301
       ],
       "nativeCenter": [
         0,
         1.04,
-        0.001
+        0.011
       ],
       "seatOffset": [
         0,
         0,
-        -0.001
+        -0.011
       ],
       "feetY": 0,
-      "droppedMeshes": 12,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.075,
         "sy": 0.6,
@@ -1163,24 +1259,24 @@
       ],
       "fit": 0.999,
       "fittedM": {
-        "w": 1.199,
-        "d": 0.044,
+        "w": 1.339,
+        "d": 0.48,
         "h": 1.67
       },
       "nativeM": {
-        "w": 1.2,
-        "d": 0.044,
+        "w": 1.34,
+        "d": 0.48,
         "h": 1.672
       },
       "nativeMin": [
-        -0.6,
+        -0.67,
         0,
-        -0.022
+        -0.24
       ],
       "nativeMax": [
-        0.6,
+        0.67,
         1.672,
-        0.022
+        0.24
       ],
       "nativeCenter": [
         0,
@@ -1193,7 +1289,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 12,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1241,7 +1337,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 12,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.1,
         "sy": 0.903,
@@ -1289,7 +1385,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 4,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 0.903,
@@ -1305,15 +1401,15 @@
         62,
         120
       ],
-      "fit": 1,
+      "fit": 0.994,
       "fittedM": {
-        "w": 0.9,
-        "d": 0.585,
-        "h": 1.2
+        "w": 0.895,
+        "d": 0.62,
+        "h": 1.193
       },
       "nativeM": {
         "w": 0.9,
-        "d": 0.585,
+        "d": 0.624,
         "h": 1.2
       },
       "nativeMin": [
@@ -1324,20 +1420,20 @@
       "nativeMax": [
         0.45,
         1.2,
-        0.31
+        0.349
       ],
       "nativeCenter": [
         0,
         0.6,
-        0.017
+        0.037
       ],
       "seatOffset": [
         0,
         0,
-        -0.017
+        -0.037
       ],
       "feetY": 0,
-      "droppedMeshes": 14,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1385,7 +1481,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 5,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1433,7 +1529,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 20,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.984,
         "sy": 0.763,
@@ -1463,12 +1559,12 @@
       "nativeMin": [
         -0.149,
         0,
-        -0.146
+        -0.147
       ],
       "nativeMax": [
         0.149,
         1.096,
-        0.146
+        0.147
       ],
       "nativeCenter": [
         0,
@@ -1481,7 +1577,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1529,7 +1625,7 @@
         0.034
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1545,14 +1641,14 @@
         59,
         98
       ],
-      "fit": 0.998,
+      "fit": 0.996,
       "fittedM": {
         "w": 0.55,
-        "d": 0.585,
-        "h": 0.973
+        "d": 0.584,
+        "h": 0.971
       },
       "nativeM": {
-        "w": 0.551,
+        "w": 0.552,
         "d": 0.586,
         "h": 0.975
       },
@@ -1577,7 +1673,7 @@
         0.02
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1625,7 +1721,7 @@
         0.019
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1673,7 +1769,7 @@
         0.028
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.05,
@@ -1721,7 +1817,7 @@
         0.012
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1769,7 +1865,7 @@
         0.027
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1817,7 +1913,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1835,24 +1931,24 @@
       ],
       "fit": 1,
       "fittedM": {
-        "w": 1.476,
-        "d": 0.592,
+        "w": 2.1,
+        "d": 1.05,
         "h": 0.75
       },
       "nativeM": {
-        "w": 1.476,
-        "d": 0.592,
+        "w": 2.1,
+        "d": 1.05,
         "h": 0.75
       },
       "nativeMin": [
-        -0.738,
+        -1.05,
         0,
-        -0.296
+        -0.525
       ],
       "nativeMax": [
-        0.738,
+        1.05,
         0.75,
-        0.296
+        0.525
       ],
       "nativeCenter": [
         0,
@@ -1865,7 +1961,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1913,7 +2009,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -1931,24 +2027,24 @@
       ],
       "fit": 1,
       "fittedM": {
-        "w": 0.756,
-        "d": 0.5,
+        "w": 1.6,
+        "d": 0.92,
         "h": 0.75
       },
       "nativeM": {
-        "w": 0.756,
-        "d": 0.5,
+        "w": 1.6,
+        "d": 0.92,
         "h": 0.75
       },
       "nativeMin": [
-        -0.378,
+        -0.8,
         0,
-        -0.25
+        -0.46
       ],
       "nativeMax": [
-        0.378,
+        0.8,
         0.75,
-        0.25
+        0.46
       ],
       "nativeCenter": [
         0,
@@ -1961,7 +2057,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2057,7 +2153,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2105,7 +2201,7 @@
         0.056
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2169,39 +2265,39 @@
         87,
         89
       ],
-      "fit": 1.001,
+      "fit": 0.997,
       "fittedM": {
-        "w": 0.573,
-        "d": 0.573,
-        "h": 0.89
+        "w": 0.899,
+        "d": 0.87,
+        "h": 0.886
       },
       "nativeM": {
-        "w": 0.572,
-        "d": 0.572,
+        "w": 0.902,
+        "d": 0.873,
         "h": 0.889
       },
       "nativeMin": [
-        -0.286,
+        -0.451,
         0,
-        -0.286
+        -0.451
       ],
       "nativeMax": [
-        0.286,
+        0.451,
         0.889,
-        0.286
+        0.422
       ],
       "nativeCenter": [
         0,
         0.444,
-        0
+        -0.014
       ],
       "seatOffset": [
         0,
         0,
-        0
+        0.014
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2249,7 +2345,7 @@
         -0.056
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2297,13 +2393,13 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1.751,
+        "sy": 3.7,
+        "sz": 1.2,
         "mirror": false,
-        "mirrorZ": false
+        "mirrorZ": true
       }
     },
     "P03": {
@@ -2347,9 +2443,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 0.65,
-        "sy": 1.0,
-        "sz": 0.7,
+        "sx": 1.0650000000000002,
+        "sy": 1.1,
+        "sz": 0.72,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2393,7 +2489,7 @@
         0.027
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2409,39 +2505,39 @@
         47,
         143
       ],
-      "fit": 1.004,
+      "fit": 1,
       "fittedM": {
-        "w": 1.029,
-        "d": 0.388,
-        "h": 1.431
+        "w": 1.1,
+        "d": 0.47,
+        "h": 1.425
       },
       "nativeM": {
-        "w": 1.025,
-        "d": 0.386,
+        "w": 1.1,
+        "d": 0.47,
         "h": 1.425
       },
       "nativeMin": [
-        -0.512,
+        -0.55,
         0,
-        -0.191
+        -0.235
       ],
       "nativeMax": [
-        0.512,
+        0.55,
         1.425,
-        0.195
+        0.235
       ],
       "nativeCenter": [
         0,
         0.713,
-        0.002
+        0
       ],
       "seatOffset": [
         0,
         0,
-        -0.002
+        0
       ],
       "feetY": 0,
-      "droppedMeshes": 4,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.2000000000000002,
         "sy": 1.0,
@@ -2489,7 +2585,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2507,24 +2603,24 @@
       ],
       "fit": 0.993,
       "fittedM": {
-        "w": 1.382,
-        "d": 0.49,
+        "w": 1.502,
+        "d": 0.506,
         "h": 0.67
       },
       "nativeM": {
-        "w": 1.392,
-        "d": 0.493,
+        "w": 1.513,
+        "d": 0.51,
         "h": 0.675
       },
       "nativeMin": [
-        -0.696,
+        -0.757,
         0,
-        -0.247
+        -0.255
       ],
       "nativeMax": [
-        0.696,
+        0.757,
         0.675,
-        0.247
+        0.255
       ],
       "nativeCenter": [
         0,
@@ -2537,7 +2633,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2555,24 +2651,24 @@
       ],
       "fit": 0.993,
       "fittedM": {
-        "w": 1.499,
-        "d": 0.448,
+        "w": 1.529,
+        "d": 0.534,
         "h": 0.53
       },
       "nativeM": {
-        "w": 1.51,
-        "d": 0.451,
+        "w": 1.54,
+        "d": 0.538,
         "h": 0.534
       },
       "nativeMin": [
-        -0.755,
+        -0.77,
         0,
-        -0.225
+        -0.269
       ],
       "nativeMax": [
-        0.755,
+        0.77,
         0.534,
-        0.225
+        0.269
       ],
       "nativeCenter": [
         0,
@@ -2585,7 +2681,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2651,22 +2747,22 @@
       ],
       "fit": 0.991,
       "fittedM": {
-        "w": 0.972,
+        "w": 1.016,
         "d": 0.43,
         "h": 0.543
       },
       "nativeM": {
-        "w": 0.981,
+        "w": 1.025,
         "d": 0.434,
         "h": 0.548
       },
       "nativeMin": [
-        -0.491,
+        -0.512,
         0,
         -0.217
       ],
       "nativeMax": [
-        0.491,
+        0.513,
         0.548,
         0.217
       ],
@@ -2681,7 +2777,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 4,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2729,7 +2825,7 @@
         -0.132
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -2745,39 +2841,39 @@
         70,
         90
       ],
-      "fit": 1,
+      "fit": 0.997,
       "fittedM": {
-        "w": 1.155,
-        "d": 0.622,
-        "h": 0.9
+        "w": 1.21,
+        "d": 0.698,
+        "h": 0.897
       },
       "nativeM": {
-        "w": 1.155,
-        "d": 0.622,
+        "w": 1.214,
+        "d": 0.7,
         "h": 0.9
       },
       "nativeMin": [
         -0.614,
         0,
-        -0.285
+        -0.35
       ],
       "nativeMax": [
-        0.541,
+        0.6,
         0.9,
-        0.337
+        0.35
       ],
       "nativeCenter": [
-        -0.037,
+        -0.007,
         0.45,
-        0.026
+        0
       ],
       "seatOffset": [
-        0.037,
+        0.007,
         0,
-        -0.026
+        0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.5,
         "sy": 0.85,
@@ -2793,39 +2889,39 @@
         57,
         91
       ],
-      "fit": 1.008,
+      "fit": 0.997,
       "fittedM": {
-        "w": 0.67,
-        "d": 0.402,
-        "h": 0.91
+        "w": 1.05,
+        "d": 0.529,
+        "h": 0.9
       },
       "nativeM": {
-        "w": 0.665,
-        "d": 0.399,
+        "w": 1.053,
+        "d": 0.531,
         "h": 0.903
       },
       "nativeMin": [
-        -0.333,
+        -0.525,
         0,
-        -0.151
+        -0.243
       ],
       "nativeMax": [
-        0.333,
+        0.529,
         0.903,
-        0.248
+        0.288
       ],
       "nativeCenter": [
-        0,
+        0.002,
         0.452,
-        0.048
+        0.023
       ],
       "seatOffset": [
+        -0.002,
         0,
-        0,
-        -0.048
+        -0.023
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3074,6 +3170,294 @@
         "mirrorZ": false
       }
     },
+    "H20": {
+      "file": "models/H20.glb",
+      "catalogCm": [
+        63,
+        74,
+        85
+      ],
+      "fit": 0.994,
+      "fittedM": {
+        "w": 0.63,
+        "d": 0.739,
+        "h": 0.846
+      },
+      "nativeM": {
+        "w": 0.634,
+        "d": 0.743,
+        "h": 0.851
+      },
+      "nativeMin": [
+        -0.334,
+        0,
+        -0.393
+      ],
+      "nativeMax": [
+        0.3,
+        0.851,
+        0.35
+      ],
+      "nativeCenter": [
+        -0.017,
+        0.426,
+        -0.022
+      ],
+      "seatOffset": [
+        0.017,
+        0,
+        0.022
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "H21": {
+      "file": "models/H21.glb",
+      "catalogCm": [
+        67,
+        82,
+        85
+      ],
+      "fit": 0.994,
+      "fittedM": {
+        "w": 0.668,
+        "d": 0.82,
+        "h": 0.846
+      },
+      "nativeM": {
+        "w": 0.672,
+        "d": 0.825,
+        "h": 0.851
+      },
+      "nativeMin": [
+        -0.334,
+        0,
+        -0.497
+      ],
+      "nativeMax": [
+        0.338,
+        0.851,
+        0.328
+      ],
+      "nativeCenter": [
+        0.002,
+        0.426,
+        -0.085
+      ],
+      "seatOffset": [
+        -0.002,
+        0,
+        0.085
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "H18": {
+      "file": "models/H18.glb",
+      "catalogCm": [
+        60,
+        76,
+        185
+      ],
+      "fit": 0.993,
+      "fittedM": {
+        "w": 0.599,
+        "d": 0.76,
+        "h": 1.837
+      },
+      "nativeM": {
+        "w": 0.603,
+        "d": 0.765,
+        "h": 1.85
+      },
+      "nativeMin": [
+        -0.303,
+        0,
+        -0.402
+      ],
+      "nativeMax": [
+        0.3,
+        1.85,
+        0.363
+      ],
+      "nativeCenter": [
+        -0.002,
+        0.925,
+        -0.02
+      ],
+      "seatOffset": [
+        0.002,
+        0,
+        0.02
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "H19": {
+      "file": "models/H19.glb",
+      "catalogCm": [
+        91,
+        89,
+        180
+      ],
+      "fit": 1,
+      "fittedM": {
+        "w": 0.907,
+        "d": 0.887,
+        "h": 1.8
+      },
+      "nativeM": {
+        "w": 0.907,
+        "d": 0.887,
+        "h": 1.8
+      },
+      "nativeMin": [
+        -0.453,
+        0,
+        -0.462
+      ],
+      "nativeMax": [
+        0.453,
+        1.8,
+        0.426
+      ],
+      "nativeCenter": [
+        0,
+        0.9,
+        -0.018
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0.018
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.1,
+        "sy": 0.8999999999999999,
+        "sz": 1.1,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "H22": {
+      "file": "models/H22.glb",
+      "catalogCm": [
+        112,
+        83,
+        86
+      ],
+      "fit": 0.996,
+      "fittedM": {
+        "w": 1.116,
+        "d": 0.83,
+        "h": 0.857
+      },
+      "nativeM": {
+        "w": 1.12,
+        "d": 0.833,
+        "h": 0.86
+      },
+      "nativeMin": [
+        -0.56,
+        0,
+        -0.43
+      ],
+      "nativeMax": [
+        0.56,
+        0.86,
+        0.403
+      ],
+      "nativeCenter": [
+        0,
+        0.43,
+        -0.014
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0.014
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 0.7499999999999998,
+        "sz": 0.95,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "H23": {
+      "file": "models/H23.glb",
+      "catalogCm": [
+        130,
+        72,
+        97
+      ],
+      "fit": 1,
+      "fittedM": {
+        "w": 1.3,
+        "d": 0.719,
+        "h": 0.97
+      },
+      "nativeM": {
+        "w": 1.3,
+        "d": 0.719,
+        "h": 0.97
+      },
+      "nativeMin": [
+        -0.65,
+        0,
+        -0.35
+      ],
+      "nativeMax": [
+        0.65,
+        0.97,
+        0.369
+      ],
+      "nativeCenter": [
+        0,
+        0.485,
+        0.009
+      ],
+      "seatOffset": [
+        0,
+        0,
+        -0.009
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
     "H10": {
       "file": "models/H10.glb",
       "catalogCm": [
@@ -3081,39 +3465,39 @@
         70,
         93
       ],
-      "fit": 0.999,
+      "fit": 0.996,
       "fittedM": {
-        "w": 0.599,
-        "d": 0.638,
-        "h": 0.93
+        "w": 0.607,
+        "d": 0.7,
+        "h": 0.927
       },
       "nativeM": {
-        "w": 0.6,
-        "d": 0.639,
+        "w": 0.609,
+        "d": 0.703,
         "h": 0.931
       },
       "nativeMin": [
-        -0.3,
+        -0.305,
         0,
-        -0.308
+        -0.31
       ],
       "nativeMax": [
-        0.3,
+        0.305,
         0.931,
-        0.331
+        0.392
       ],
       "nativeCenter": [
         0,
         0.465,
-        0.012
+        0.041
       ],
       "seatOffset": [
         0,
         0,
-        -0.012
+        -0.041
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3225,39 +3609,39 @@
         65,
         106
       ],
-      "fit": 1.005,
+      "fit": 1,
       "fittedM": {
-        "w": 1.46,
-        "d": 0.542,
-        "h": 1.06
+        "w": 1.6,
+        "d": 0.65,
+        "h": 1.055
       },
       "nativeM": {
-        "w": 1.453,
-        "d": 0.539,
+        "w": 1.6,
+        "d": 0.65,
         "h": 1.055
       },
       "nativeMin": [
-        -0.731,
+        -0.8,
         0,
-        -0.265
+        -0.325
       ],
       "nativeMax": [
-        0.721,
+        0.8,
         1.055,
-        0.274
+        0.325
       ],
       "nativeCenter": [
-        -0.005,
+        0,
         0.528,
-        0.004
+        0
       ],
       "seatOffset": [
-        0.005,
         0,
-        -0.004
+        0,
+        0
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 0.6999999999999997,
@@ -3276,12 +3660,12 @@
       "fit": 0.996,
       "fittedM": {
         "w": 1.813,
-        "d": 0.484,
+        "d": 0.515,
         "h": 0.78
       },
       "nativeM": {
         "w": 1.82,
-        "d": 0.486,
+        "d": 0.517,
         "h": 0.783
       },
       "nativeMin": [
@@ -3292,20 +3676,20 @@
       "nativeMax": [
         0.91,
         0.783,
-        0.249
+        0.28
       ],
       "nativeCenter": [
         0,
         0.391,
-        0.006
+        0.021
       ],
       "seatOffset": [
         0,
         0,
-        -0.006
+        -0.021
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3324,12 +3708,12 @@
       "fit": 0.998,
       "fittedM": {
         "w": 1.118,
-        "d": 0.459,
+        "d": 0.5,
         "h": 0.8
       },
       "nativeM": {
         "w": 1.12,
-        "d": 0.46,
+        "d": 0.501,
         "h": 0.802
       },
       "nativeMin": [
@@ -3340,20 +3724,20 @@
       "nativeMax": [
         0.56,
         0.802,
-        0.23
+        0.271
       ],
       "nativeCenter": [
         0,
         0.401,
-        0
+        0.021
       ],
       "seatOffset": [
         0,
         0,
-        0
+        -0.021
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3413,15 +3797,15 @@
     "H17": {
       "file": "models/H17.glb",
       "catalogCm": [
-        80,
-        45,
-        75
+        114,
+        49,
+        188
       ],
-      "fit": 0.399,
+      "fit": 0.999,
       "fittedM": {
-        "w": 0.455,
-        "d": 0.195,
-        "h": 0.751
+        "w": 1.14,
+        "d": 0.488,
+        "h": 1.879
       },
       "nativeM": {
         "w": 1.141,
@@ -3465,15 +3849,15 @@
         48,
         55
       ],
-      "fit": 1,
+      "fit": 0.998,
       "fittedM": {
-        "w": 0.51,
-        "d": 0.445,
-        "h": 0.545
+        "w": 0.509,
+        "d": 0.48,
+        "h": 0.544
       },
       "nativeM": {
         "w": 0.51,
-        "d": 0.445,
+        "d": 0.481,
         "h": 0.545
       },
       "nativeMin": [
@@ -3484,20 +3868,20 @@
       "nativeMax": [
         0.255,
         0.545,
-        0.228
+        0.263
       ],
       "nativeCenter": [
         0,
         0.273,
-        0.005
+        0.023
       ],
       "seatOffset": [
         0,
         0,
-        -0.005
+        -0.023
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3545,7 +3929,7 @@
         -0.016
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.8,
         "sy": 0.85,
@@ -3593,7 +3977,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3609,14 +3993,14 @@
         54,
         40
       ],
-      "fit": 1,
+      "fit": 0.999,
       "fittedM": {
         "w": 0.96,
-        "d": 0.54,
+        "d": 0.539,
         "h": 0.4
       },
       "nativeM": {
-        "w": 0.96,
+        "w": 0.961,
         "d": 0.54,
         "h": 0.4
       },
@@ -3626,7 +4010,7 @@
         -0.27
       ],
       "nativeMax": [
-        0.48,
+        0.481,
         0.4,
         0.27
       ],
@@ -3641,7 +4025,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3689,7 +4073,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 1,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3785,7 +4169,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3833,7 +4217,7 @@
         -0.084
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3881,7 +4265,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3929,7 +4313,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -3977,7 +4361,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.8999999999999999,
         "sy": 1.0,
@@ -4025,7 +4409,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4041,15 +4425,15 @@
         95,
         197
       ],
-      "fit": 0.993,
+      "fit": 0.963,
       "fittedM": {
-        "w": 0.947,
-        "d": 0.947,
-        "h": 1.969
+        "w": 0.919,
+        "d": 0.95,
+        "h": 1.91
       },
       "nativeM": {
         "w": 0.954,
-        "d": 0.954,
+        "d": 0.987,
         "h": 1.983
       },
       "nativeMin": [
@@ -4060,20 +4444,20 @@
       "nativeMax": [
         0.477,
         1.983,
-        0.477
+        0.51
       ],
       "nativeCenter": [
         0,
         0.991,
-        0
+        0.016
       ],
       "seatOffset": [
         0,
         0,
-        0
+        -0.016
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.842,
         "sy": 1.0,
@@ -4085,43 +4469,43 @@
     "V06": {
       "file": "models/V06.glb",
       "catalogCm": [
-        90,
-        2,
-        198
+        92,
+        75,
+        199
       ],
-      "fit": 0.997,
+      "fit": 1.002,
       "fittedM": {
-        "w": 0.895,
-        "d": 0.012,
-        "h": 1.98
+        "w": 0.92,
+        "d": 0.748,
+        "h": 1.99
       },
       "nativeM": {
-        "w": 0.898,
-        "d": 0.012,
+        "w": 0.918,
+        "d": 0.747,
         "h": 1.986
       },
       "nativeMin": [
-        -0.449,
+        -0.469,
         0,
-        -0.006
+        -0.723
       ],
       "nativeMax": [
         0.449,
         1.986,
-        0.006
+        0.025
       ],
       "nativeCenter": [
-        0,
+        -0.01,
         0.993,
-        0
+        -0.349
       ],
       "seatOffset": [
+        0.01,
         0,
-        0,
-        0
+        0.349
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4137,39 +4521,39 @@
         74,
         93
       ],
-      "fit": 0.998,
+      "fit": 0.995,
       "fittedM": {
-        "w": 0.385,
-        "d": 0.728,
-        "h": 0.93
+        "w": 0.43,
+        "d": 0.737,
+        "h": 0.927
       },
       "nativeM": {
-        "w": 0.386,
-        "d": 0.729,
+        "w": 0.432,
+        "d": 0.741,
         "h": 0.932
       },
       "nativeMin": [
-        -0.193,
+        -0.216,
         0,
         -0.456
       ],
       "nativeMax": [
-        0.193,
+        0.216,
         0.932,
-        0.273
+        0.285
       ],
       "nativeCenter": [
         0,
         0.466,
-        -0.091
+        -0.085
       ],
       "seatOffset": [
         0,
         0,
-        0.091
+        0.085
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.8499999999999999,
         "sy": 1.0,
@@ -4185,39 +4569,39 @@
         67,
         81
       ],
-      "fit": 0.996,
+      "fit": 0.995,
       "fittedM": {
-        "w": 0.384,
-        "d": 0.653,
-        "h": 0.81
+        "w": 0.43,
+        "d": 0.665,
+        "h": 0.809
       },
       "nativeM": {
-        "w": 0.386,
-        "d": 0.656,
+        "w": 0.432,
+        "d": 0.668,
         "h": 0.813
       },
       "nativeMin": [
-        -0.193,
+        -0.216,
         0,
         -0.383
       ],
       "nativeMax": [
-        0.193,
+        0.216,
         0.813,
-        0.273
+        0.285
       ],
       "nativeCenter": [
         0,
         0.407,
-        -0.055
+        -0.049
       ],
       "seatOffset": [
         0,
         0,
-        0.055
+        0.049
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4236,12 +4620,12 @@
       "fit": 0.994,
       "fittedM": {
         "w": 0.52,
-        "d": 0.792,
+        "d": 0.805,
         "h": 1.904
       },
       "nativeM": {
         "w": 0.523,
-        "d": 0.797,
+        "d": 0.81,
         "h": 1.915
       },
       "nativeMin": [
@@ -4252,20 +4636,20 @@
       "nativeMax": [
         0.261,
         1.915,
-        0.273
+        0.285
       ],
       "nativeCenter": [
         0,
         0.958,
-        -0.126
+        -0.12
       ],
       "seatOffset": [
         0,
         0,
-        0.126
+        0.12
       ],
       "feetY": 0,
-      "droppedMeshes": 4,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4281,21 +4665,21 @@
         51,
         97
       ],
-      "fit": 1.005,
+      "fit": 1.004,
       "fittedM": {
-        "w": 0.609,
-        "d": 0.507,
-        "h": 0.97
+        "w": 0.608,
+        "d": 0.51,
+        "h": 0.969
       },
       "nativeM": {
         "w": 0.606,
-        "d": 0.504,
+        "d": 0.508,
         "h": 0.965
       },
       "nativeMin": [
         -0.303,
         0,
-        -0.262
+        -0.266
       ],
       "nativeMax": [
         0.303,
@@ -4305,15 +4689,15 @@
       "nativeCenter": [
         0,
         0.483,
-        -0.01
+        -0.012
       ],
       "seatOffset": [
         0,
         0,
-        0.01
+        0.012
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4329,39 +4713,39 @@
         56,
         117
       ],
-      "fit": 1.003,
+      "fit": 0.998,
       "fittedM": {
-        "w": 0.899,
-        "d": 0.509,
-        "h": 1.169
+        "w": 0.934,
+        "d": 0.56,
+        "h": 1.164
       },
       "nativeM": {
-        "w": 0.896,
-        "d": 0.507,
+        "w": 0.936,
+        "d": 0.561,
         "h": 1.166
       },
       "nativeMin": [
-        -0.448,
+        -0.468,
         0,
-        -0.24
+        -0.26
       ],
       "nativeMax": [
-        0.448,
+        0.468,
         1.166,
-        0.267
+        0.301
       ],
       "nativeCenter": [
         0,
         0.583,
-        0.013
+        0.02
       ],
       "seatOffset": [
         0,
         0,
-        -0.013
+        -0.02
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.8499999999999999,
         "sy": 0.7999999999999998,
@@ -4409,7 +4793,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.4500000000000004,
         "sy": 0.7999999999999998,
@@ -4457,7 +4841,7 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4667,37 +5051,37 @@
       ],
       "fit": 0.98,
       "fittedM": {
-        "w": 0.463,
-        "d": 0.306,
+        "w": 0.468,
+        "d": 0.351,
         "h": 0.24
       },
       "nativeM": {
-        "w": 0.472,
-        "d": 0.312,
+        "w": 0.478,
+        "d": 0.358,
         "h": 0.245
       },
       "nativeMin": [
-        -0.236,
+        -0.239,
         0,
-        -0.156
+        -0.172
       ],
       "nativeMax": [
-        0.236,
+        0.239,
         0.245,
-        0.156
+        0.186
       ],
       "nativeCenter": [
         0,
         0.123,
-        0
+        0.007
       ],
       "seatOffset": [
         0,
         0,
-        0
+        -0.007
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4761,39 +5145,39 @@
         52,
         50
       ],
-      "fit": 1.01,
+      "fit": 1,
       "fittedM": {
-        "w": 0.768,
-        "d": 0.481,
-        "h": 0.5
+        "w": 0.83,
+        "d": 0.516,
+        "h": 0.495
       },
       "nativeM": {
-        "w": 0.76,
-        "d": 0.476,
+        "w": 0.83,
+        "d": 0.516,
         "h": 0.495
       },
       "nativeMin": [
-        -0.38,
+        -0.415,
         0,
-        -0.228
+        -0.247
       ],
       "nativeMax": [
-        0.38,
+        0.415,
         0.495,
-        0.248
+        0.269
       ],
       "nativeCenter": [
         0,
         0.247,
-        0.01
+        0.011
       ],
       "seatOffset": [
         0,
         0,
-        -0.01
+        -0.011
       ],
       "feetY": 0,
-      "droppedMeshes": 5,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4841,7 +5225,7 @@
         0.04
       ],
       "feetY": 0,
-      "droppedMeshes": 2,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -4860,12 +5244,12 @@
       "fit": 0.999,
       "fittedM": {
         "w": 1.451,
-        "d": 0.088,
+        "d": 0.089,
         "h": 0.826
       },
       "nativeM": {
         "w": 1.452,
-        "d": 0.088,
+        "d": 0.089,
         "h": 0.827
       },
       "nativeMin": [
@@ -4876,7 +5260,7 @@
       "nativeMax": [
         0.726,
         0.827,
-        0
+        0.001
       ],
       "nativeCenter": [
         0,
@@ -4889,7 +5273,7 @@
         0.044
       ],
       "feetY": 0,
-      "droppedMeshes": 1,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.25,
         "sy": 1.25,
@@ -4908,36 +5292,84 @@
       "fit": 0.994,
       "fittedM": {
         "w": 0.72,
-        "d": 0.072,
+        "d": 0.197,
         "h": 0.488
       },
       "nativeM": {
         "w": 0.724,
-        "d": 0.072,
+        "d": 0.198,
         "h": 0.491
       },
       "nativeMin": [
         -0.362,
         0,
-        -0.072
+        -0.123
       ],
       "nativeMax": [
         0.362,
         0.491,
-        0
+        0.075
       ],
       "nativeCenter": [
         0,
         0.246,
-        -0.036
+        -0.024
       ],
       "seatOffset": [
         0,
         0,
-        0.036
+        0.024
       ],
       "feetY": 0,
-      "droppedMeshes": 3,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "E04": {
+      "file": "models/E04.glb",
+      "catalogCm": [
+        28,
+        30,
+        110
+      ],
+      "fit": 1.73,
+      "fittedM": {
+        "w": 0.256,
+        "d": 0.256,
+        "h": 1.1
+      },
+      "nativeM": {
+        "w": 0.148,
+        "d": 0.148,
+        "h": 0.636
+      },
+      "nativeMin": [
+        0,
+        0,
+        -0.148
+      ],
+      "nativeMax": [
+        0.148,
+        0.636,
+        0
+      ],
+      "nativeCenter": [
+        0.074,
+        0.318,
+        -0.074
+      ],
+      "seatOffset": [
+        -0.074,
+        0,
+        0.074
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
@@ -5042,272 +5474,188 @@
         "mirrorZ": false
       }
     },
-    "H20": {
-      "file": "models/H20.glb",
+    "F01": {
+      "file": "models/F01.glb",
       "catalogCm": [
-        63,
-        74,
-        85
+        22,
+        18,
+        47
       ],
-      "fit": 0.994,
+      "fit": 0.991,
       "fittedM": {
-        "w": 0.63,
-        "d": 0.739,
-        "h": 0.846
+        "w": 0.22,
+        "d": 0.178,
+        "h": 0.466
       },
       "nativeM": {
-        "w": 0.634,
-        "d": 0.743,
-        "h": 0.851
+        "w": 0.222,
+        "d": 0.18,
+        "h": 0.47
       },
       "nativeMin": [
-        -0.334,
+        -0.111,
         0,
-        -0.393
+        -0.09
       ],
       "nativeMax": [
-        0.3,
-        0.851,
-        0.35
-      ],
-      "nativeCenter": [
-        -0.017,
-        0.426,
-        -0.022
-      ],
-      "seatOffset": [
-        0.017,
-        0,
-        0.022
-      ],
-      "feetY": 0,
-      "droppedMeshes": 0,
-      "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
-        "mirror": false,
-        "mirrorZ": false
-      }
-    },
-    "H21": {
-      "file": "models/H21.glb",
-      "catalogCm": [
-        67,
-        82,
-        85
-      ],
-      "fit": 0.994,
-      "fittedM": {
-        "w": 0.668,
-        "d": 0.82,
-        "h": 0.846
-      },
-      "nativeM": {
-        "w": 0.672,
-        "d": 0.825,
-        "h": 0.851
-      },
-      "nativeMin": [
-        -0.334,
-        0,
-        -0.497
-      ],
-      "nativeMax": [
-        0.338,
-        0.851,
-        0.328
-      ],
-      "nativeCenter": [
-        0.002,
-        0.426,
-        -0.085
-      ],
-      "seatOffset": [
-        -0.002,
-        0,
-        0.085
-      ],
-      "feetY": 0,
-      "droppedMeshes": 0,
-      "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
-        "mirror": false,
-        "mirrorZ": false
-      }
-    },
-    "W09": {
-      "file": "models/W09.glb",
-      "catalogCm": [
-        115,
-        65,
-        204
-      ],
-      "fit": 1.002,
-      "fittedM": {
-        "w": 1.149,
-        "d": 0.648,
-        "h": 2.039
-      },
-      "nativeM": {
-        "w": 1.147,
-        "d": 0.647,
-        "h": 2.035
-      },
-      "nativeMin": [
-        -0.573,
-        0,
-        -0.293
-      ],
-      "nativeMax": [
-        0.573,
-        2.035,
-        0.354
+        0.111,
+        0.47,
+        0.09
       ],
       "nativeCenter": [
         0,
-        1.018,
-        0.03
-      ],
-      "seatOffset": [
-        0,
-        0,
-        -0.03
-      ],
-      "feetY": 0,
-      "droppedMeshes": 26,
-      "lastPose": {
-        "sx": 1.1,
-        "sy": 1.0,
-        "sz": 1.0,
-        "mirror": false,
-        "mirrorZ": false
-      }
-    },
-    "V07": {
-      "file": "models/V07.glb",
-      "catalogCm": [
-        98,
-        38,
-        90
-      ],
-      "fit": 0.992,
-      "nativeM": {
-        "w": 0.979,
-        "d": 0.383,
-        "h": 0.896
-      },
-      "nativeMin": [
-        -0.489,
-        0,
-        -0.122
-      ],
-      "nativeMax": [
-        0.489,
-        0.896,
-        0.261
-      ],
-      "nativeCenter": [
-        0,
-        0.448,
-        0.069
-      ],
-      "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
-        "mirror": false,
-        "mirrorZ": false
-      }
-    },
-    "H19": {
-      "file": "models/H19.glb",
-      "catalogCm": [
-        91,
-        89,
-        180
-      ],
-      "fit": 1,
-      "fittedM": {
-        "w": 0.907,
-        "d": 0.887,
-        "h": 1.8
-      },
-      "nativeM": {
-        "w": 0.907,
-        "d": 0.887,
-        "h": 1.8
-      },
-      "nativeMin": [
-        -0.453,
-        0,
-        -0.462
-      ],
-      "nativeMax": [
-        0.453,
-        1.8,
-        0.426
-      ],
-      "nativeCenter": [
-        0,
-        0.9,
-        -0.018
-      ],
-      "seatOffset": [
-        0,
-        0,
-        0.018
-      ],
-      "feetY": 0,
-      "droppedMeshes": 1,
-      "lastPose": {
-        "sx": 1.1,
-        "sy": 0.8999999999999999,
-        "sz": 1.1,
-        "mirror": false,
-        "mirrorZ": false
-      }
-    },
-    "E04": {
-      "file": "models/E04.glb",
-      "catalogCm": [
-        28,
-        30,
-        110
-      ],
-      "fit": 1.73,
-      "fittedM": {
-        "w": 0.256,
-        "d": 0.256,
-        "h": 1.1
-      },
-      "nativeM": {
-        "w": 0.148,
-        "d": 0.148,
-        "h": 0.636
-      },
-      "nativeMin": [
-        0,
-        0,
-        -0.148
-      ],
-      "nativeMax": [
-        0.148,
-        0.636,
+        0.235,
         0
       ],
-      "nativeCenter": [
-        0.074,
-        0.318,
-        -0.074
-      ],
       "seatOffset": [
-        -0.074,
         0,
+        0,
+        0
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F02": {
+      "file": "models/F02.glb",
+      "catalogCm": [
+        10,
+        14,
+        20
+      ],
+      "fit": 0.985,
+      "fittedM": {
+        "w": 0.096,
+        "d": 0.14,
+        "h": 0.2
+      },
+      "nativeM": {
+        "w": 0.097,
+        "d": 0.142,
+        "h": 0.203
+      },
+      "nativeMin": [
+        -0.054,
+        0,
+        -0.068
+      ],
+      "nativeMax": [
+        0.044,
+        0.203,
         0.074
       ],
+      "nativeCenter": [
+        -0.005,
+        0.102,
+        0.003
+      ],
+      "seatOffset": [
+        0.005,
+        0,
+        -0.003
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 2.785962590401644,
+        "sy": 2.785962590401644,
+        "sz": 2.785962590401644,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F03": {
+      "file": "models/F03.glb",
+      "catalogCm": [
+        70,
+        66,
+        84
+      ],
+      "fit": 0.999,
+      "fittedM": {
+        "w": 0.7,
+        "d": 0.656,
+        "h": 0.84
+      },
+      "nativeM": {
+        "w": 0.701,
+        "d": 0.657,
+        "h": 0.841
+      },
+      "nativeMin": [
+        -0.397,
+        0,
+        -0.42
+      ],
+      "nativeMax": [
+        0.304,
+        0.841,
+        0.237
+      ],
+      "nativeCenter": [
+        -0.046,
+        0.421,
+        -0.092
+      ],
+      "seatOffset": [
+        0.046,
+        0,
+        0.092
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 0.6983372960937497,
+        "sy": 0.6983372960937497,
+        "sz": 0.6983372960937497,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F04": {
+      "file": "models/F04.glb",
+      "catalogCm": [
+        77,
+        80,
+        99
+      ],
+      "fit": 0.999,
+      "fittedM": {
+        "w": 0.768,
+        "d": 0.799,
+        "h": 0.99
+      },
+      "nativeM": {
+        "w": 0.769,
+        "d": 0.8,
+        "h": 0.991
+      },
+      "nativeMin": [
+        -0.389,
+        0,
+        -0.389
+      ],
+      "nativeMax": [
+        0.38,
+        0.991,
+        0.411
+      ],
+      "nativeCenter": [
+        -0.004,
+        0.495,
+        0.011
+      ],
+      "seatOffset": [
+        0.004,
+        0,
+        -0.011
+      ],
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
@@ -5318,91 +5666,139 @@
         "mirrorZ": false
       }
     },
-    "W10": {
-      "file": "models/W10.glb",
+    "F05": {
+      "file": "models/F05.glb",
       "catalogCm": [
-        115,
-        65,
-        204
+        103,
+        95,
+        150
       ],
-      "fit": 1.002,
+      "fit": 0.996,
       "fittedM": {
-        "w": 1.149,
-        "d": 0.648,
-        "h": 2.039
+        "w": 1.025,
+        "d": 0.95,
+        "h": 1.489
       },
       "nativeM": {
-        "w": 1.147,
-        "d": 0.647,
-        "h": 2.035
+        "w": 1.029,
+        "d": 0.954,
+        "h": 1.495
       },
       "nativeMin": [
-        -0.573,
+        -0.518,
         0,
-        -0.293
+        -0.527
       ],
       "nativeMax": [
-        0.573,
-        2.035,
-        0.354
+        0.511,
+        1.495,
+        0.428
       ],
       "nativeCenter": [
-        0,
-        1.018,
-        0.03
+        -0.003,
+        0.748,
+        -0.05
       ],
       "seatOffset": [
+        0.003,
         0,
-        0,
-        -0.03
+        0.05
       ],
       "feetY": 0,
-      "droppedMeshes": 26,
+      "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.1,
-        "sy": 0.95,
-        "sz": 1.07,
+        "sx": 1.2022434360937777,
+        "sy": 1.2022434360937777,
+        "sz": 1.2022434360937777,
         "mirror": false,
         "mirrorZ": false
       }
     },
-    "H18": {
-      "file": "models/H18.glb",
+    "F06": {
+      "file": "models/F06.glb",
       "catalogCm": [
-        60,
-        76,
-        185
+        78,
+        22,
+        64
       ],
-      "fit": 0.993,
+      "fit": 0.998,
       "fittedM": {
-        "w": 0.599,
-        "d": 0.76,
-        "h": 1.837
+        "w": 0.774,
+        "d": 0.22,
+        "h": 0.64
       },
       "nativeM": {
-        "w": 0.603,
-        "d": 0.765,
-        "h": 1.85
+        "w": 0.776,
+        "d": 0.22,
+        "h": 0.641
       },
       "nativeMin": [
-        -0.303,
+        -0.39,
         0,
-        -0.402
+        -0.11
       ],
       "nativeMax": [
-        0.3,
-        1.85,
-        0.363
+        0.386,
+        0.641,
+        0.11
       ],
       "nativeCenter": [
         -0.002,
-        0.925,
-        -0.02
+        0.32,
+        0
       ],
       "seatOffset": [
         0.002,
         0,
-        0.02
+        0
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 0.7350918906249998,
+        "sy": 0.7350918906249998,
+        "sz": 0.7350918906249998,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F07": {
+      "file": "models/F07.glb",
+      "catalogCm": [
+        32,
+        32,
+        58
+      ],
+      "fit": 0.121,
+      "fittedM": {
+        "w": 0.319,
+        "d": 0.319,
+        "h": 0.571
+      },
+      "nativeM": {
+        "w": 2.64,
+        "d": 2.64,
+        "h": 4.72
+      },
+      "nativeMin": [
+        -1.32,
+        0,
+        -1.32
+      ],
+      "nativeMax": [
+        1.32,
+        4.72,
+        1.32
+      ],
+      "nativeCenter": [
+        0,
+        2.36,
+        0
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0
       ],
       "feetY": 0,
       "droppedMeshes": 0,
@@ -5414,37 +5810,325 @@
         "mirrorZ": false
       }
     },
-    "H22": {
-      "file": "models/H22.glb",
+    "F08": {
+      "file": "models/F08.glb",
       "catalogCm": [
-        112,
-        68,
-        86
+        46,
+        46,
+        60
+      ],
+      "fit": 0.592,
+      "fittedM": {
+        "w": 0.44,
+        "d": 0.46,
+        "h": 0.548
+      },
+      "nativeM": {
+        "w": 0.743,
+        "d": 0.777,
+        "h": 0.926
+      },
+      "nativeMin": [
+        -0.363,
+        0,
+        -0.416
+      ],
+      "nativeMax": [
+        0.38,
+        0.926,
+        0.361
+      ],
+      "nativeCenter": [
+        0.009,
+        0.463,
+        -0.028
+      ],
+      "seatOffset": [
+        -0.009,
+        0,
+        0.028
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 2.7720501897158254,
+        "sy": 2.7720501897158254,
+        "sz": 2.7720501897158254,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F09": {
+      "file": "models/F09.glb",
+      "catalogCm": [
+        51,
+        51,
+        70
+      ],
+      "fit": 0.381,
+      "fittedM": {
+        "w": 0.506,
+        "d": 0.506,
+        "h": 0.7
+      },
+      "nativeM": {
+        "w": 1.327,
+        "d": 1.329,
+        "h": 1.837
+      },
+      "nativeMin": [
+        -0.668,
+        0,
+        -0.654
+      ],
+      "nativeMax": [
+        0.659,
+        1.837,
+        0.675
+      ],
+      "nativeCenter": [
+        -0.005,
+        0.918,
+        0.011
+      ],
+      "seatOffset": [
+        0.005,
+        0,
+        -0.011
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.6500000000000006,
+        "sy": 2.6999999999999984,
+        "sz": 1.6000000000000005,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F10": {
+      "file": "models/F10.glb",
+      "catalogCm": [
+        36,
+        33,
+        25
       ],
       "fit": 1,
       "fittedM": {
-        "w": 1.12,
-        "d": 0.68,
-        "h": 0.86
+        "w": 0.36,
+        "d": 0.326,
+        "h": 0.246
       },
       "nativeM": {
-        "w": 1.12,
-        "d": 0.68,
-        "h": 0.86
+        "w": 0.36,
+        "d": 0.326,
+        "h": 0.246
       },
       "nativeMin": [
-        -0.56,
+        -0.18,
         0,
-        -0.34
+        -0.204
       ],
       "nativeMax": [
-        0.56,
-        0.86,
-        0.34
+        0.18,
+        0.246,
+        0.122
       ],
       "nativeCenter": [
         0,
-        0.43,
+        0.123,
+        -0.041
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0.041
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F11": {
+      "file": "models/F11.glb",
+      "catalogCm": [
+        61,
+        20,
+        47
+      ],
+      "fit": 0.998,
+      "fittedM": {
+        "w": 0.61,
+        "d": 0.195,
+        "h": 0.47
+      },
+      "nativeM": {
+        "w": 0.611,
+        "d": 0.195,
+        "h": 0.471
+      },
+      "nativeMin": [
+        -0.306,
+        0.001,
+        -0.097
+      ],
+      "nativeMax": [
+        0.306,
+        0.472,
+        0.097
+      ],
+      "nativeCenter": [
+        0,
+        0.237,
+        0
+      ],
+      "seatOffset": [
+        0,
+        -0.001,
+        0
+      ],
+      "feetY": 0.001,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.2762815625000004,
+        "sy": 1.2762815625000004,
+        "sz": 1.2762815625000004,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F12": {
+      "file": "models/F12.glb",
+      "catalogCm": [
+        54,
+        18,
+        42
+      ],
+      "fit": 0.998,
+      "fittedM": {
+        "w": 0.54,
+        "d": 0.18,
+        "h": 0.415
+      },
+      "nativeM": {
+        "w": 0.541,
+        "d": 0.18,
+        "h": 0.416
+      },
+      "nativeMin": [
+        -0.27,
+        0,
+        -0.138
+      ],
+      "nativeMax": [
+        0.27,
+        0.416,
+        0.042
+      ],
+      "nativeCenter": [
+        0,
+        0.208,
+        -0.048
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0.048
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.2730908585937504,
+        "sy": 1.2730908585937504,
+        "sz": 1.2730908585937504,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F15": {
+      "file": "models/F15.glb",
+      "catalogCm": [
+        30,
+        16,
+        16
+      ],
+      "fit": 0.997,
+      "fittedM": {
+        "w": 0.3,
+        "d": 0.16,
+        "h": 0.159
+      },
+      "nativeM": {
+        "w": 0.301,
+        "d": 0.16,
+        "h": 0.159
+      },
+      "nativeMin": [
+        -0.128,
+        0,
+        -0.08
+      ],
+      "nativeMax": [
+        0.173,
+        0.159,
+        0.08
+      ],
+      "nativeCenter": [
+        0.023,
+        0.079,
+        0
+      ],
+      "seatOffset": [
+        -0.023,
+        0,
+        0
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F16": {
+      "file": "models/F16.glb",
+      "catalogCm": [
+        28,
+        28,
+        22
+      ],
+      "fit": 1,
+      "fittedM": {
+        "w": 0.28,
+        "d": 0.28,
+        "h": 0.218
+      },
+      "nativeM": {
+        "w": 0.28,
+        "d": 0.28,
+        "h": 0.218
+      },
+      "nativeMin": [
+        -0.14,
+        0,
+        -0.14
+      ],
+      "nativeMax": [
+        0.14,
+        0.218,
+        0.14
+      ],
+      "nativeCenter": [
+        0,
+        0.109,
         0
       ],
       "seatOffset": [
@@ -5453,46 +6137,334 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 7,
+      "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
         "sy": 1.0,
-        "sz": 0.95,
+        "sz": 1.0,
         "mirror": false,
         "mirrorZ": false
       }
     },
-    "H23": {
-      "file": "models/H23.glb",
+    "F17": {
+      "file": "models/F17.glb",
       "catalogCm": [
-        130,
-        72,
-        97
+        40,
+        40,
+        12
       ],
       "fit": 1,
       "fittedM": {
-        "w": 1.3,
-        "d": 0.719,
-        "h": 0.97
+        "w": 0.4,
+        "d": 0.4,
+        "h": 0.116
       },
       "nativeM": {
-        "w": 1.3,
-        "d": 0.719,
-        "h": 0.97
+        "w": 0.4,
+        "d": 0.4,
+        "h": 0.116
       },
       "nativeMin": [
-        -0.65,
+        -0.2,
         0,
-        -0.35
+        -0.2
       ],
       "nativeMax": [
-        0.65,
-        0.97,
-        0.369
+        0.2,
+        0.116,
+        0.2
       ],
       "nativeCenter": [
         0,
-        0.485,
+        0.058,
+        0
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F18": {
+      "file": "models/F18.glb",
+      "catalogCm": [
+        31,
+        31,
+        9
+      ],
+      "fit": 1.006,
+      "fittedM": {
+        "w": 0.31,
+        "d": 0.308,
+        "h": 0.089
+      },
+      "nativeM": {
+        "w": 0.308,
+        "d": 0.306,
+        "h": 0.088
+      },
+      "nativeMin": [
+        -0.153,
+        0,
+        -0.153
+      ],
+      "nativeMax": [
+        0.155,
+        0.088,
+        0.153
+      ],
+      "nativeCenter": [
+        0.001,
+        0.044,
+        0
+      ],
+      "seatOffset": [
+        -0.001,
+        0,
+        0
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F19": {
+      "file": "models/F19.glb",
+      "catalogCm": [
+        41,
+        44,
+        23
+      ],
+      "fit": 0.99,
+      "fittedM": {
+        "w": 0.41,
+        "d": 0.437,
+        "h": 0.228
+      },
+      "nativeM": {
+        "w": 0.414,
+        "d": 0.441,
+        "h": 0.23
+      },
+      "nativeMin": [
+        -0.207,
+        0,
+        -0.154
+      ],
+      "nativeMax": [
+        0.207,
+        0.231,
+        0.288
+      ],
+      "nativeCenter": [
+        0,
+        0.115,
+        0.067
+      ],
+      "seatOffset": [
+        0,
+        0,
+        -0.067
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F20": {
+      "file": "models/F20.glb",
+      "catalogCm": [
+        36,
+        34,
+        28
+      ],
+      "fit": 0.994,
+      "fittedM": {
+        "w": 0.36,
+        "d": 0.337,
+        "h": 0.275
+      },
+      "nativeM": {
+        "w": 0.362,
+        "d": 0.339,
+        "h": 0.277
+      },
+      "nativeMin": [
+        -0.181,
+        0,
+        -0.149
+      ],
+      "nativeMax": [
+        0.181,
+        0.277,
+        0.19
+      ],
+      "nativeCenter": [
+        0,
+        0.139,
+        0.02
+      ],
+      "seatOffset": [
+        0,
+        0,
+        -0.02
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F21": {
+      "file": "models/F21.glb",
+      "catalogCm": [
+        29,
+        12,
+        2
+      ],
+      "fit": 1,
+      "fittedM": {
+        "w": 0.289,
+        "d": 0.12,
+        "h": 0.012
+      },
+      "nativeM": {
+        "w": 0.289,
+        "d": 0.12,
+        "h": 0.012
+      },
+      "nativeMin": [
+        -0.145,
+        0,
+        -0.06
+      ],
+      "nativeMax": [
+        0.145,
+        0.012,
+        0.06
+      ],
+      "nativeCenter": [
+        0,
+        0.006,
+        0
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.4071004226562505,
+        "sy": 1.4071004226562505,
+        "sz": 1.4071004226562505,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F22": {
+      "file": "models/F22.glb",
+      "catalogCm": [
+        6,
+        11,
+        4
+      ],
+      "fit": 1.017,
+      "fittedM": {
+        "w": 0.06,
+        "d": 0.107,
+        "h": 0.037
+      },
+      "nativeM": {
+        "w": 0.059,
+        "d": 0.105,
+        "h": 0.036
+      },
+      "nativeMin": [
+        -0.03,
+        0,
+        -0.052
+      ],
+      "nativeMax": [
+        0.03,
+        0.036,
+        0.052
+      ],
+      "nativeCenter": [
+        0,
+        0.018,
+        0
+      ],
+      "seatOffset": [
+        0,
+        0,
+        0
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "F23": {
+      "file": "models/F23.glb",
+      "catalogCm": [
+        21,
+        28,
+        34
+      ],
+      "fit": 1.014,
+      "fittedM": {
+        "w": 0.208,
+        "d": 0.28,
+        "h": 0.34
+      },
+      "nativeM": {
+        "w": 0.205,
+        "d": 0.276,
+        "h": 0.335
+      },
+      "nativeMin": [
+        -0.103,
+        0,
+        -0.129
+      ],
+      "nativeMax": [
+        0.103,
+        0.335,
+        0.147
+      ],
+      "nativeCenter": [
+        0,
+        0.167,
         0.009
       ],
       "seatOffset": [
@@ -5504,6 +6476,54 @@
       "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.0,
+        "sy": 1.0,
+        "sz": 1.0,
+        "mirror": false,
+        "mirrorZ": false
+      }
+    },
+    "L01": {
+      "file": "models/L01.glb",
+      "catalogCm": [
+        84,
+        48,
+        200
+      ],
+      "fit": 1.046,
+      "fittedM": {
+        "w": 0.837,
+        "d": 0.48,
+        "h": 1.987
+      },
+      "nativeM": {
+        "w": 0.8,
+        "d": 0.459,
+        "h": 1.9
+      },
+      "nativeMin": [
+        -0.4,
+        0,
+        -0.2
+      ],
+      "nativeMax": [
+        0.4,
+        1.9,
+        0.259
+      ],
+      "nativeCenter": [
+        0,
+        0.95,
+        0.03
+      ],
+      "seatOffset": [
+        0,
+        0,
+        -0.03
+      ],
+      "feetY": 0,
+      "droppedMeshes": 0,
+      "lastPose": {
+        "sx": 1.6500000000000006,
         "sy": 1.0,
         "sz": 1.0,
         "mirror": false,

@@ -21,9 +21,9 @@ import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_B
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=125";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=93";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=50";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=203";
-import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=100";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=64";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=229";
+import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
 
 const panel = document.getElementById("panel");
@@ -97,7 +97,7 @@ function createRenderer() {
       depth: true,
       stencil: false,
       preserveDrawingBuffer: false,
-      powerPreference: "default",
+      powerPreference: "high-performance",
       failIfMajorPerformanceCaveat: false,
     });
     return created;
@@ -117,6 +117,8 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.localClippingEnabled = true;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Тени — каждый кадр, как раньше: «заморозка» карты теней убивала тени мебели.
+// Ускорение — не тенями, а отсечением невидимой/дальней мебели (furniture-tour-place).
 renderer.setClearColor(0xd5e2ef);
 document.body.appendChild(renderer.domElement);
 let frameHandle = 0;
@@ -182,6 +184,28 @@ sun.shadow.normalBias = 0.04;
 }
 scene.add(sun);
 scene.add(sun.target);
+let _shadowSunPos = null;
+
+// Тексель солнечной тени ≈ 110 м / 2048 ≈ 5,4 см. Меши радиусом мельче ~3 см
+// читаемой тени всё равно не дают, а вызовы в shadow pass дают — снимаем с них
+// castShadow. Длинные тонкие предметы (перила, стойки) имеют большой радиус
+// ограничивающей сферы и не трогаются.
+const _pruneScale = new THREE.Vector3();
+function pruneTinyShadowCasters(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.castShadow || obj.userData._casterChecked) return;
+    obj.userData._casterChecked = true;
+    const geo = obj.geometry;
+    if (!geo) return;
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const bs = geo.boundingSphere;
+    if (!bs) return;
+    obj.getWorldScale(_pruneScale);
+    const r = bs.radius * Math.max(Math.abs(_pruneScale.x), Math.abs(_pruneScale.y), Math.abs(_pruneScale.z));
+    if (r < 0.032) obj.castShadow = false;
+  });
+}
 
 /** Фонарь экскурсии — всегда в сцене (dim), без смены NUM_POINT_LIGHTS.
  *  Не на камере: каждый кадр стоит на потолке над игроком (XZ камеры, Y ≈ потолок). */
@@ -1513,6 +1537,11 @@ function applySun(geo) {
   sun.position.copy(dir).multiplyScalar(90);
   sun.target.position.set(0, 1, 0);
   sun.target.updateMatrixWorld();
+  // Солнце сдвинулось (время/ползунок/проигрывание) — один пересчёт карты теней.
+  if (!_shadowSunPos || _shadowSunPos.distanceToSquared(sun.position) > 0.0025) {
+    _shadowSunPos = (_shadowSunPos || new THREE.Vector3()).copy(sun.position);
+    renderer.shadowMap.needsUpdate = true;
+  }
   const above = el > -0.8;
   const morning = az < 180;
   // Закат/рассвет: свет теплее и слабее; ночью — 0
@@ -6929,7 +6958,16 @@ function addVariant31dScene() {
     variant31dGroup.add(embedded.group);
     pendingTopoEmbed = {
       group: embedded.group,
-      ready: Promise.resolve(embedded.ready).catch((err) => {
+      ready: Promise.resolve(embedded.ready).then(() => {
+        // Чуть выше стен: середина корпусов ГАЗ (низ 1.15, h 0.68) и ЭЛ (низ 1.12, h 0.72).
+        // section хранится как у стен: плоскость мира = section / 2.
+        const gasMid = 1.15 + 0.68 / 2;
+        const elMid = 1.12 + 0.72 / 2;
+        const topoCutY = FLOOR_Y + (gasMid + elMid) / 2 + 0.10;
+        stampTopoEmbedSection(embedded.group, topoCutY * 2);
+        const roofOn = !roofToggle || roofToggle.checked;
+        if (!roofOn) applyTopoSectionNow(embedded.group);
+      }).catch((err) => {
         console.warn("topo embed", err);
       }),
     };
@@ -6964,6 +7002,25 @@ function addVariant31cScene() {
 
 /** Embed топочной 3.1d: ждём ready и показываем вместе с мебелью. */
 let pendingTopoEmbed = null;
+
+/** Содержимое котельной режется своей плоскостью. Свои материалы — не общий GLB с видом topo3. */
+function stampTopoEmbedSection(root, section) {
+  root.traverse((obj) => {
+    if (!obj.isMesh && !obj.isSprite) return;
+    if (!obj.material) return;
+    obj.userData.section = section;
+    if (Array.isArray(obj.material)) obj.material = obj.material.map((m) => (m ? m.clone() : m));
+    else obj.material = obj.material.clone();
+  });
+}
+
+function applyTopoSectionNow(root) {
+  root.traverse((obj) => {
+    if ((obj.isMesh || obj.isSprite) && obj.userData.section != null && !obj.userData.sectionCap) {
+      applySectionCutToMesh(obj, true);
+    }
+  });
+}
 
 async function waitInteriorExtras() {
   if (!pendingTopoEmbed?.ready) return;
@@ -7003,6 +7060,47 @@ function ensureHeavyVariant(id) {
   } finally {
     hideSceneBusy();
   }
+}
+
+/** Серая крышка среза: чёрные и белые диагональные полосы, одна на все грани разреза. */
+let sectionHatchMat = null;
+function sectionHatchMaterial() {
+  if (sectionHatchMat) return sectionHatchMat;
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext("2d");
+  g.fillStyle = "#8d8d8d";
+  g.fillRect(0, 0, size, size);
+  const period = 16;
+  for (let i = -size; i < size * 2; i += period) {
+    g.strokeStyle = "#111111";
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(i, size);
+    g.lineTo(i + size, 0);
+    g.stroke();
+    g.strokeStyle = "#f4f4f4";
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(i + period / 2, size);
+    g.lineTo(i + period / 2 + size, 0);
+    g.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  sectionHatchMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    side: THREE.DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
+  return sectionHatchMat;
 }
 
 function buildSectionCap(mesh, worldY) {
@@ -7104,20 +7202,34 @@ function buildSectionCap(mesh, worldY) {
   const toWorld = mesh.matrixWorld;
   const sink = new THREE.Vector3(0, -0.0015, 0);
   const out = [];
+  const uvs = [];
+  const hatch = 2.5; // повторов штриховки на метр плана
   for (const loop of loops) {
-    const poly = loop.map((id) => points[id].clone().applyMatrix4(toWorld).add(sink).applyMatrix4(inv));
+    const worldPts = loop.map((id) => points[id].clone().applyMatrix4(toWorld).add(sink));
+    const poly = worldPts.map((w) => w.clone().applyMatrix4(inv));
     const c = new THREE.Vector3();
-    for (const p of poly) c.add(p);
+    const cw = new THREE.Vector3();
+    for (let i = 0; i < poly.length; i++) {
+      c.add(poly[i]);
+      cw.add(worldPts[i]);
+    }
     c.multiplyScalar(1 / poly.length);
+    cw.multiplyScalar(1 / poly.length);
+    const uv = (w) => [w.x * hatch, w.z * hatch];
+    const cu = uv(cw);
     for (let i = 0; i < poly.length; i++) {
       const p = poly[i];
       const q = poly[(i + 1) % poly.length];
+      const pu = uv(worldPts[i]);
+      const qu = uv(worldPts[(i + 1) % worldPts.length]);
       out.push(c.x, c.y, c.z, p.x, p.y, p.z, q.x, q.y, q.z);
+      uvs.push(cu[0], cu[1], pu[0], pu[1], qu[0], qu[1]);
     }
   }
   if (!out.length) return null;
   const capGeom = new THREE.BufferGeometry();
   capGeom.setAttribute("position", new THREE.Float32BufferAttribute(out, 3));
+  capGeom.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
   const up = new THREE.Vector3(0, 1, 0).transformDirection(inv);
   const normals = [];
   for (let i = 0; i < out.length / 3; i++) normals.push(up.x, up.y, up.z);
@@ -7129,7 +7241,7 @@ function buildSectionCap(mesh, worldY) {
 function collectSectionMeshes() {
   const meshes = [];
   scene.traverse((obj) => {
-    if (obj.isMesh && obj.userData.section != null && !obj.userData.sectionCap) meshes.push(obj);
+    if ((obj.isMesh || obj.isSprite) && obj.userData.section != null && !obj.userData.sectionCap) meshes.push(obj);
   });
   return meshes;
 }
@@ -7157,12 +7269,12 @@ function applySectionCutToMesh(obj, on) {
     mat.needsUpdate = true;
   }
   let cap = obj.userData.capMesh;
-  if (on) {
+  if (on && obj.isMesh && !obj.userData.sectionNoCap) {
     if (!obj.userData.capTried) {
       obj.userData.capTried = true;
       const capGeom = buildSectionCap(obj, obj.userData.section * 0.5);
-      if (capGeom && !Array.isArray(obj.material)) {
-        cap = new THREE.Mesh(capGeom, obj.material);
+      if (capGeom) {
+        cap = new THREE.Mesh(capGeom, sectionHatchMaterial());
         cap.userData.sectionCap = true;
         cap.castShadow = false;
         cap.receiveShadow = true;
@@ -7832,6 +7944,7 @@ window.addEventListener("beforeunload", () => {
 roofToggle.addEventListener("change", () => {
   if (tourActive && !roofToggle.checked) stopTour(true);
   showRoofs(roofToggle.checked);
+  renderer.shadowMap.needsUpdate = true;
   if (tourFurniturePlace) tourFurniturePlace.tick(0);
   syncFurnitureOrbitLock();
   saveView();
@@ -7841,6 +7954,7 @@ roofToggle.addEventListener("change", () => {
 });
 canopyToggle?.addEventListener("change", () => {
   showCanopies(canopyToggle.checked);
+  renderer.shadowMap.needsUpdate = true;
   saveView();
 });
 
@@ -7899,6 +8013,7 @@ function setVariant(id) {
   if (tourActive) stopTour(false);
   ensureHeavyVariant(next);
   viewVariant = next;
+  renderer.shadowMap.needsUpdate = true;
   const topo = viewVariant === "topo3";
   const eastHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
   sharedGroup.visible = !topo;
@@ -7920,6 +8035,8 @@ function setVariant(id) {
   variant31cGroup.visible = viewVariant === "v31c";
   variant31dGroup.visible = viewVariant === "v31d";
   topochnayaGroup.visible = topo;
+  // Мелочь без теней: shadow pass дешевле, картинка та же.
+  for (const g of visibleTopGroups()) pruneTinyShadowCasters(g);
   renderer.setClearColor(topo ? 0x1c2228 : 0xd5e2ef);
   // топочная: сразу без «крыши», иначе снаружи глухой ящик
   if (topo) {
@@ -8207,8 +8324,9 @@ function canEditFurniture() {
 
 function syncFurnitureOrbitLock() {
   if (tourActive) return;
-  // Орбита при выборе/правке/вставке; блок только пока открыт каталог.
-  const busy = !!furnitureCatalogApi?.isOpen() || !!tourFurniturePlace?.blocksOrbit?.();
+  // Каталог орбиту не блокирует: панель — отдельный DOM, клики по карточкам
+  // до canvas не доходят, а фоновый прогрев моделей не должен запирать камеру.
+  const busy = !!tourFurniturePlace?.blocksOrbit?.();
   controls.enabled = !busy;
 }
 
@@ -8636,7 +8754,12 @@ function tourFurnitureNested() {
 
 window.addEventListener("keydown", (event) => {
   if (furnitureCatalogApi?.isOpen()) return;
-  if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select")) {
+    const toneCommit = event.target.closest("#furn-tone")
+      && (event.code === "Enter" || event.code === "NumpadEnter" || event.key === "Escape");
+    if (!toneCommit) return;
+    event.target.blur();
+  }
 
   // L в осмотре/редактировании — ссылка на эту сцену (камера, крыша, стиль, время).
   if (!tourActive && event.code === "KeyL" && !event.ctrlKey && !event.altKey && !event.metaKey) {
@@ -8793,6 +8916,7 @@ window.addEventListener("pointerdown", (event) => {
 });
 
 window.addEventListener("wheel", (event) => {
+  if (event.target && event.target.closest && event.target.closest("#furn-tone")) return;
   if (!tourFurniturePlace || !canEditFurniture()) return;
   if (!tourFurniturePlace.isPlacing()) return;
   if (tourFurniturePlace.onWheel(event.deltaY)) event.preventDefault();
@@ -8914,6 +9038,68 @@ requestAnimationFrame(() => {
   requestAnimationFrame(() => hideSceneBusy());
 });
 
+// Адаптивное разрешение: при просадке кадра снижаем pixelRatio ступенями,
+// при запасе — возвращаем до исходного. Предметы и тени не трогаем —
+// только чёткость картинки на слабых кадрах.
+const PERF_PR_STEPS = [0.9, 1, 1.1, 1.25, 1.5];
+const PERF_PR_CAP = Math.min(window.devicePixelRatio || 1, 1.5);
+let _perfPrIdx = PERF_PR_STEPS.reduce((acc, v, i) => (v <= PERF_PR_CAP + 1e-6 ? i : acc), 0);
+let _perfEmaMs = 16;
+let _perfPrevNow = 0;
+let _perfLastTune = 0;
+function tuneRenderResolution(now) {
+  if (_perfPrevNow) {
+    const ms = now - _perfPrevNow;
+    if (ms > 0 && ms < 250) _perfEmaMs = _perfEmaMs * 0.94 + ms * 0.06;
+  }
+  _perfPrevNow = now;
+  if (now - _perfLastTune < 2500) return;
+  _perfLastTune = now;
+  let idx = _perfPrIdx;
+  if (_perfEmaMs > 26 && idx > 0) idx -= 1;
+  else if (_perfEmaMs < 11.5 && idx < PERF_PR_STEPS.length - 1
+    && PERF_PR_STEPS[idx + 1] <= PERF_PR_CAP + 1e-6) idx += 1;
+  if (idx === _perfPrIdx) return;
+  _perfPrIdx = idx;
+  renderer.setPixelRatio(PERF_PR_STEPS[idx]);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+}
+
+// Диагностика производительности (F2): FPS, время кадра, вызовы отрисовки,
+// треугольники и самый долгий стопор главного потока.
+const perfDiagEl = document.getElementById("perf-diag");
+let _diagOn = false;
+let _diagFrames = 0;
+let _diagLastShow = 0;
+let _diagMaxTask = 0;
+try {
+  new PerformanceObserver((list) => {
+    for (const e of list.getEntries()) {
+      if (e.duration > _diagMaxTask) _diagMaxTask = Math.round(e.duration);
+    }
+  }).observe({ type: "longtask", buffered: true });
+} catch { /* нет longtask API */ }
+window.addEventListener("keydown", (e) => {
+  if (e.code !== "F2") return;
+  e.preventDefault();
+  _diagOn = !_diagOn;
+  _diagFrames = 0;
+  _diagLastShow = performance.now();
+  _diagMaxTask = 0;
+  if (perfDiagEl) perfDiagEl.hidden = !_diagOn;
+});
+function showPerfDiag(now) {
+  if (!_diagOn || !perfDiagEl) return;
+  _diagFrames += 1;
+  if (now - _diagLastShow < 500) return;
+  const secs = (now - _diagLastShow) / 1000 || 1;
+  const fps = (_diagFrames / secs).toFixed(0);
+  _diagFrames = 0;
+  _diagLastShow = now;
+  const info = renderer.info.render;
+  perfDiagEl.textContent = `FPS ${fps} · кадр ${_perfEmaMs.toFixed(0)} мс · вызовов ${info.calls} · треуг. ${(info.triangles / 1000).toFixed(0)}k · масштаб ×${PERF_PR_STEPS[_perfPrIdx]} · стопор до ${_diagMaxTask} мс`;
+}
+
 let glOkFrames = 0;
 function frame() {
   if (!glAlive) return;
@@ -8981,8 +9167,10 @@ function frame() {
       controls.target.z = tz;
     }
   }
+  tuneRenderResolution(now);
   try {
     renderer.render(scene, camera);
+    showPerfDiag(now);
     if (glOkFrames < 8) {
       glOkFrames += 1;
       if (glOkFrames === 8) sessionStorage.removeItem(GL_RETRY_KEY);
@@ -9013,6 +9201,8 @@ window.__house = {
   tourFurnObstacleCount: () => activeTour()?.countObstacles?.("furn-wall") ?? -1,
 };
 furnitureCatalogApi = mountFurnitureCatalog({
+  // Превью берут модели из общего воркерного кэша расстановки, а не разбирают GLB сами.
+  loadModelScene: (file, itemId) => tourFurniturePlace.loadModelShared(file, itemId),
   onPick: (item) => {
     if (tourFurniturePlace) tourFurniturePlace.beginPlace(item);
   },

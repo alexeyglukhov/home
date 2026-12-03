@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
-import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=2";
+import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=4";
 import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=7";
 import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=2";
 import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
@@ -11,7 +11,7 @@ import {
   parseGlbInWorker,
   unpackGlbPayload,
   glbWorkerAvailable,
-} from "./glb-parse-client.js?v=5";
+} from "./glb-parse-client.js?v=6";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -53,7 +53,7 @@ const LIFT_STEP = 0.9; // м/с вдоль стены
 const WALL_MAX_H = 2.55;
 
 /** bump при strip/optimize/pack GLB — иначе браузер держит старый хелпер ±1 м (W08). */
-const FURN_GLB_V = 6;
+const FURN_GLB_V = 16;
 
 function fileUrl(file) {
   const u = new URL("./furniture/" + file, import.meta.url);
@@ -269,7 +269,24 @@ function withTimeout(promise, ms, label) {
   });
 }
 
+function pageHidden() {
+  return typeof document !== "undefined" && document.hidden;
+}
+
+/** Кадр у неактивного окна не приходит. MessageChannel не режется таймером фона. */
+function yieldMacrotask() {
+  return new Promise((resolve) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => {
+      ch.port1.close();
+      resolve();
+    };
+    ch.port2.postMessage(0);
+  });
+}
+
 function yieldFrame() {
+  if (pageHidden()) return yieldMacrotask();
   return new Promise((r) => {
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => r());
     else setTimeout(r, 16);
@@ -278,6 +295,7 @@ function yieldFrame() {
 
 /** Отдать очередь вводу/рендеру (Chrome scheduler.yield), иначе кадр. */
 function yieldToInput() {
+  if (pageHidden()) return yieldMacrotask();
   if (typeof scheduler !== "undefined" && typeof scheduler.yield === "function") {
     return scheduler.yield();
   }
@@ -286,12 +304,17 @@ function yieldToInput() {
 
 /** Два+ кадра — чтобы DOM/busy успели отрисоваться до следующего sync parse. */
 async function yieldPaint(frames = 2) {
+  if (pageHidden()) {
+    await yieldMacrotask();
+    return;
+  }
   const n = Math.max(1, frames | 0);
   for (let i = 0; i < n; i++) await yieldFrame();
 }
 
 /** Ждём idle (или таймаут), чтобы прогрев не душил UI / слайдер времени. */
 function yieldIdle(ms = 400) {
+  if (pageHidden()) return yieldMacrotask();
   return new Promise((r) => {
     if (typeof requestIdleCallback === "function") {
       requestIdleCallback(() => r(), { timeout: ms });
@@ -419,10 +442,7 @@ function ghostify(root) {
     const src = obj.userData._furnMatBak;
     const mats = (Array.isArray(src) ? src : [src]).map((m) => {
       const c = m.clone();
-      c.transparent = true;
-      c.opacity = 0.45;
-      c.depthWrite = false;
-      c.side = THREE.DoubleSide; // зеркало (scale < 0) иначе пропадает
+      c.side = THREE.DoubleSide;
       return c;
     });
     obj.material = mats.length === 1 ? mats[0] : mats;
@@ -441,7 +461,7 @@ function unghostify(root) {
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     if (obj.userData._furnMatBak == null) return;
-    disposeMats(obj.material);
+    if (obj.material !== obj.userData._furnMatBak) disposeMats(obj.material);
     obj.material = obj.userData._furnMatBak;
     delete obj.userData._furnMatBak;
     delete obj.userData._furnCast;
@@ -456,6 +476,89 @@ function enableFurnitureShadows(root, on = true) {
     if (!obj.isMesh) return;
     obj.castShadow = !!on;
     obj.receiveShadow = true;
+  });
+}
+
+const toneUniforms = new WeakMap();
+
+function clampTone(v) {
+  const n = Math.round(Number(v) || 0);
+  return Math.max(-100, Math.min(100, n));
+}
+
+function toneFactors(b, c) {
+  const tb = clampTone(b);
+  const tc = clampTone(c);
+  return {
+    b: tb,
+    c: tc,
+    bright: (tb / 100) * 0.35,
+    contrast: 1 + (tc / 100) * 0.85,
+  };
+}
+
+/** Свой материал на меш: общий кэш GLB не красится у соседей. */
+function exclusiveToneMat(mesh, mat) {
+  if (!mat) return mat;
+  if (mat.userData._toneMesh === mesh.uuid) return mat;
+  const copy = mat.clone();
+  copy.userData._toneMesh = mesh.uuid;
+  return copy;
+}
+
+function bindTone(mat) {
+  const have = toneUniforms.get(mat);
+  if (have && mat.userData._toneLive === mat.uuid) return have;
+  const u = { uToneBright: { value: 0 }, uToneContrast: { value: 1 } };
+  toneUniforms.set(mat, u);
+  const prev = mat.onBeforeCompile;
+  const prevIsTone = mat.userData._toneHook === 1;
+  mat.userData._toneHook = 1;
+  mat.userData._toneLive = mat.uuid;
+  mat.onBeforeCompile = (shader, renderer) => {
+    if (!prevIsTone && typeof prev === "function") prev(shader, renderer);
+    shader.uniforms.uToneBright = u.uToneBright;
+    shader.uniforms.uToneContrast = u.uToneContrast;
+    if (!shader.fragmentShader.includes("uToneBright")) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform float uToneBright;\nuniform float uToneContrast;\n",
+        )
+        .replace(
+          "#include <color_fragment>",
+          "#include <color_fragment>\ndiffuseColor.rgb = clamp((diffuseColor.rgb - vec3(0.5)) * uToneContrast + vec3(0.5) + vec3(uToneBright), 0.0, 1.0);",
+        );
+    }
+  };
+  mat.customProgramCacheKey = () => "furn-tone-v2";
+  mat.needsUpdate = true;
+  return u;
+}
+
+/** Яркость и контраст альбедо. 0/0 — без изменений. */
+function paintTone(root, b, c) {
+  if (!root) return;
+  const f = toneFactors(b, c);
+  const neutral = f.b === 0 && f.c === 0;
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    let mats = Array.isArray(obj.material) ? obj.material.slice() : [obj.material];
+    let swapped = false;
+    mats = mats.map((m) => {
+      if (!m) return m;
+      if (neutral && !toneUniforms.has(m)) return m;
+      const next = exclusiveToneMat(obj, m);
+      if (next !== m) swapped = true;
+      return next;
+    });
+    if (swapped) obj.material = mats.length === 1 ? mats[0] : mats;
+    for (const m of mats) {
+      if (!m || (neutral && !toneUniforms.has(m))) continue;
+      const u = bindTone(m);
+      u.uToneBright.value = f.bright;
+      u.uToneContrast.value = f.contrast;
+    }
   });
 }
 
@@ -527,26 +630,99 @@ export function createTourFurniturePlace(opts) {
   ghostRoot.visible = false;
   scene.add(ghostRoot);
 
+  let toneB = 0;
+  let toneC = 0;
+  let toneTouched = false;
+  const tonePanel = document.getElementById("furn-tone");
+  const toneBInput = document.getElementById("furn-tone-b");
+  const toneCInput = document.getElementById("furn-tone-c");
+  const toneBVal = document.getElementById("furn-tone-b-val");
+  const toneCVal = document.getElementById("furn-tone-c-val");
+  const toneReset = document.getElementById("furn-tone-reset");
+
+  function toneLabel(n) {
+    const v = clampTone(n);
+    return v > 0 ? `+${v}` : String(v);
+  }
+
+  function toneEditing() {
+    if (mode !== "place") return false;
+    if (groupMembers?.length) return true;
+    if (placeIntent === "edit" || placeIntent === "copy") return true;
+    return placeIntent === "insert" && insertPhase === "tune";
+  }
+
+  function syncTonePanel() {
+    if (!tonePanel) return;
+    const show = toneEditing();
+    tonePanel.hidden = !show;
+    if (!show || !toneBInput) return;
+    toneBInput.value = String(toneB);
+    toneCInput.value = String(toneC);
+    if (toneBVal) toneBVal.textContent = toneLabel(toneB);
+    if (toneCVal) toneCVal.textContent = toneLabel(toneC);
+  }
+
+  function applyToneSliders() {
+    paintTone(ghostRoot, toneB, toneC);
+    syncTonePanel();
+  }
+
+  function takeTone(data) {
+    toneB = clampTone(data?.toneB);
+    toneC = clampTone(data?.toneC);
+    syncTonePanel();
+  }
+
+  function writeTone(data) {
+    if (toneB) data.toneB = toneB;
+    else delete data.toneB;
+    if (toneC) data.toneC = toneC;
+    else delete data.toneC;
+  }
+
+  if (toneBInput && toneCInput) {
+    const onToneInput = () => {
+      toneTouched = true;
+      toneB = clampTone(toneBInput.value);
+      toneC = clampTone(toneCInput.value);
+      applyToneSliders();
+    };
+    toneBInput.addEventListener("input", onToneInput);
+    toneCInput.addEventListener("input", onToneInput);
+    toneReset?.addEventListener("click", () => {
+      toneTouched = true;
+      toneB = 0;
+      toneC = 0;
+      applyToneSliders();
+    });
+    tonePanel?.addEventListener("pointerdown", (event) => event.stopPropagation());
+  }
+
   const projMat = new THREE.MeshBasicMaterial({
     color: 0x3a6ea5, transparent: true, opacity: 0.22, depthWrite: false, depthTest: true,
     side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
-  const projFloor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), projMat);
-  projFloor.rotation.order = "YXZ";
-  projFloor.visible = false;
-  projFloor.renderOrder = 1;
-  scene.add(projFloor);
-
   const wallMat = new THREE.MeshBasicMaterial({
     color: 0x3a6ea5, transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
   });
-  const projWall = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), wallMat);
-  projWall.visible = false;
-  projWall.renderOrder = 1;
-  scene.add(projWall);
+  /** Пятна габарита: пол и соседние стены. Размер — как жёлтая обводка. */
+  const projSlots = [];
+  let projCursor = 0;
+  const _projDirs = Array.from({ length: 8 }, () => new THREE.Vector3());
+  const _projCorners = Array.from({ length: 8 }, () => new THREE.Vector3());
+  const _wallHitPool = Array.from({ length: 8 }, () => ({
+    point: new THREE.Vector3(),
+    normal: new THREE.Vector3(),
+  }));
+  const _projBasis = new THREE.Matrix4();
+  const _up = new THREE.Vector3(0, 1, 0);
+  const PROJ_WALL_REACH = 3.2;
   /** Каркасы габаритов членов группы (не общий AABB). */
   let groupMemberHelpers = [];
+  let singleMarchHelper = null;
+  const marchTime = { value: 0 };
   const _zAxis = new THREE.Vector3(0, 0, 1);
 
   let catalogById = new Map();
@@ -675,6 +851,7 @@ export function createTourFurniturePlace(opts) {
       else setHint(HINT_PLACE_VIEW, "place");
     } else if (selectedUids.size) setHint(HINT_SELECT_VIEW, "edit");
     else setHint(HINT_IDLE_VIEW, "idle");
+    syncTonePanel();
   }
 
   function isSelectMode() {
@@ -857,12 +1034,15 @@ export function createTourFurniturePlace(opts) {
     ghostRoot.visible = false;
     ghostRoot.scale.set(1, 1, 1);
     ghostRoot.rotation.set(0, 0, 0);
-    projFloor.visible = false;
-    projWall.visible = false;
+    hideProjections();
     disposeGroupBoundsHelper();
+    disposeSingleMarchHelper();
     mount = "floor";
     mirror = false;
     mirrorZ = false;
+    toneB = 0;
+    toneC = 0;
+    toneTouched = false;
     clearMoveHeld();
     if (mode === "place") setMode("none");
     else onModeChange(mode);
@@ -1202,25 +1382,32 @@ export function createTourFurniturePlace(opts) {
   function snapRootFeetToFloor(root, opts = {}) {
     if (!root) return;
     const stick = !!opts.stickToFloor;
+    const tabletop = !!opts.tabletop;
     root.updateMatrixWorld(true);
     const minY = measureLowestMeshY(root);
+    const supportAt = () => {
+      const floorY = sampleFloorY(_center.x, _center.z);
+      if (!tabletop) return floorY;
+      const top = tableTopYAt(_center.x, _center.z);
+      if (top != null && top > floorY + 0.04) return top;
+      return floorY;
+    };
     if (!Number.isFinite(minY)) {
       measureFootBoxPrecise(root, _box);
       if (_box.isEmpty()) return;
       _box.getCenter(_center);
-      const floorY = sampleFloorY(_center.x, _center.z);
-      const dy = floorY + FOOT_CLEAR - _box.min.y;
-      if (dy > 0 || stick) root.position.y += dy;
+      const dy = supportAt() + FOOT_CLEAR - _box.min.y;
+      if (dy > 0 || stick || tabletop) root.position.y += dy;
       return;
     }
     // центр для sampleFloor — по корпусу, иначе рубашки/двери сдвигают луч
     measureMeshBoxPrecise(root, _box);
     if (!_box.isEmpty()) _box.getCenter(_center);
     else _center.set(root.position.x, 0, root.position.z);
-    const floorY = sampleFloorY(_center.x, _center.z);
-    const dy = floorY + FOOT_CLEAR - minY;
+    const dy = supportAt() + FOOT_CLEAR - minY;
     // без stick — только не проваливаться; stick — ровно пол+1см
-    if (dy > 0 || stick) root.position.y += dy;
+    // настольные: столешница под центром, иначе пол
+    if (dy > 0 || stick || tabletop) root.position.y += dy;
   }
 
   function underFurnitureRoot(obj) {
@@ -1261,9 +1448,64 @@ export function createTourFurniturePlace(opts) {
     return y;
   }
 
+  const TABLE_GROUPS = new Set(["S", "P", "J"]);
+
+  function isTabletopActive() {
+    if (ghostItem?.seat === "table") return true;
+    const id = editingRec?.data?.id;
+    return !!(id && catalogById.get(id)?.seat === "table");
+  }
+
+  function isTableCatalogItem(item) {
+    if (!item) return false;
+    if (TABLE_GROUPS.has(item.group)) return true;
+    if (/стол|столешниц/i.test(item.name || "")) return true;
+    // кухонные напольные шкафы, тумбы, острова и полуострова — по сути столешница
+    if (item.group === "H" && /(напольный|тумба|остров|комод|рольставн)/i.test(item.name || "")) return true;
+    return false;
+  }
+
+  function furnHolderFromObject(obj) {
+    for (let p = obj; p; p = p.parent) {
+      if (p.userData?.tourFurn) return p;
+    }
+    return null;
+  }
+
+  function isTableHolder(holder) {
+    let rec = null;
+    for (const r of records) {
+      if (r.holder === holder) {
+        rec = r;
+        break;
+      }
+    }
+    if (!rec) return false;
+    return isTableCatalogItem(catalogById.get(rec.data?.id || rec.itemId));
+  }
+
+  /** Верх столешницы под точкой, или null. */
+  function tableTopYAt(x, z) {
+    if (!placed?.children?.length) return null;
+    raycaster.set(_tmp.set(x, 12, z), _n.set(0, -1, 0));
+    raycaster.far = 16;
+    const hits = raycaster.intersectObjects(placed.children, true);
+    let best = null;
+    for (const h of hits) {
+      if (!h.face) continue;
+      const holder = furnHolderFromObject(h.object);
+      if (!holder || !isTableHolder(holder)) continue;
+      const n = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+      if (n.y < 0.65) continue;
+      if (best == null || h.point.y > best) best = h.point.y;
+    }
+    return best;
+  }
+
   /**
    * @param {boolean|{stick?: boolean}} [opts]
    *   stick — прижать низ к полу; без stick только подъём из пола (PgUp/сохранённый z живы).
+   *   Настольные (seat=table) всегда садятся на столешницу под центром, иначе на пол.
    */
   function snapFeet(opts = {}) {
     const stick = opts === true || !!opts?.stick;
@@ -1278,38 +1520,48 @@ export function createTourFurniturePlace(opts) {
     }
     const floorY = sampleFloorY(_center.x, _center.z);
     const footY = Number.isFinite(minY) ? minY : _box.min.y;
-    const dy = floorY + FOOT_CLEAR - footY;
+    const tabletop = isTabletopActive();
+    let support = floorY;
+    if (tabletop) {
+      const top = tableTopYAt(_center.x, _center.z);
+      if (top != null && top > floorY + 0.04) support = top;
+    }
+    const dy = support + FOOT_CLEAR - footY;
     // в проходе сквозь стену — только не проваливаться
     if (wallPassActive) {
       if (dy > 0) ghostRoot.position.y += dy;
       return;
     }
-    if (dy > 0 || stick) ghostRoot.position.y += dy;
+    if (dy > 0 || stick || tabletop) ghostRoot.position.y += dy;
   }
 
   /** Не проваливаться в пол; при необходимости — потолок. По низу/верху меша, не по pivot. */
   function clampGhostToFloorAndCeiling() {
     ghostRoot.updateMatrixWorld(true);
-    measureFootBoxPrecise(ghostRoot, _box);
+    // Низ — по вершинам корпуса. World-AABB группы берёт unit-хелпер ±1 уже
+    // после sy (столы кабинета sy~3.7): низ «уходит» на метры и пара взлетает.
+    const footOf = () => {
+      const y = measureLowestMeshY(ghostRoot);
+      return Number.isFinite(y) ? y : null;
+    };
+    measureMeshBoxPrecise(ghostRoot, _box);
     if (_box.isEmpty()) measureGhostBox();
-    else {
-      _box.getSize(_size);
-      _box.getCenter(_center);
-    }
+    if (!_box.isEmpty()) _box.getCenter(_center);
+    else _center.set(ghostRoot.position.x, 0, ghostRoot.position.z);
     const floorY = sampleFloorY(_center.x, _center.z);
-    const lift = (floorY + FOOT_EPS) - _box.min.y;
-    if (lift > 0) ghostRoot.position.y += lift;
-    measureFootBoxPrecise(ghostRoot, _box);
-    if (_box.isEmpty()) measureGhostBox();
-    // потолок — по корпусу (высота), не по свисающей рубашке
+    let footY = footOf();
+    if (footY == null && !_box.isEmpty()) footY = _box.min.y;
+    if (footY != null) {
+      const lift = (floorY + FOOT_EPS) - footY;
+      if (lift > 0) ghostRoot.position.y += lift;
+    }
     measureMeshBoxPrecise(ghostRoot, _tmpBox);
     const topBox = _tmpBox.isEmpty() ? _box : _tmpBox;
     const maxTop = floorY + WALL_MAX_H;
-    if (topBox.max.y > maxTop) {
+    if (!topBox.isEmpty() && topBox.max.y > maxTop) {
       ghostRoot.position.y -= topBox.max.y - maxTop;
-      measureFootBoxPrecise(ghostRoot, _box);
-      if (_box.isEmpty()) measureGhostBox();
-      const again = (floorY + FOOT_EPS) - _box.min.y;
+      const againFoot = footOf();
+      const again = (floorY + FOOT_EPS) - (againFoot == null ? topBox.min.y : againFoot);
       if (again > 0) ghostRoot.position.y += again;
     }
   }
@@ -1942,20 +2194,76 @@ export function createTourFurniturePlace(opts) {
     groupMemberHelpers = [];
   }
 
-  /** Подсветка: ориентированный каркас каждого члена группы. */
+  function disposeSingleMarchHelper() {
+    const h = singleMarchHelper;
+    if (!h) return;
+    if (h.parent) h.parent.remove(h);
+    h.geometry?.dispose?.();
+    h.material?.dispose?.();
+    singleMarchHelper = null;
+  }
+
+  function marchingLineMaterial() {
+    return new THREE.ShaderMaterial({
+      uniforms: { uTime: marchTime },
+      depthTest: false,
+      toneMapped: false,
+      vertexShader: `
+        attribute float aLen;
+        varying float vLen;
+        void main() {
+          vLen = aLen;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        varying float vLen;
+        uniform float uTime;
+        void main() {
+          float x = fract(vLen - uTime);
+          vec3 col = x < 0.25 ? vec3(0.12, 0.82, 0.22)
+            : x < 0.50 ? vec3(1.0, 0.88, 0.08)
+            : x < 0.75 ? vec3(0.94, 0.16, 0.10)
+            : vec3(1.0, 1.0, 1.0);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+  }
+
+  /** Рёбра бокса: aLen 0→1 вдоль каждого ребра, цвет бежит по всей грани. */
+  function marchingEdges(box) {
+    box.getSize(_size);
+    box.getCenter(_center);
+    const boxGeo = new THREE.BoxGeometry(
+      Math.max(_size.x, 0.02),
+      Math.max(_size.y, 0.02),
+      Math.max(_size.z, 0.02),
+    );
+    const edges = new THREE.EdgesGeometry(boxGeo);
+    boxGeo.dispose();
+    const pos = edges.getAttribute("position");
+    const len = new Float32Array(pos.count);
+    for (let i = 0; i < pos.count; i += 2) len[i + 1] = 1;
+    edges.setAttribute("aLen", new THREE.BufferAttribute(len, 1));
+    const lines = new THREE.LineSegments(edges, marchingLineMaterial());
+    lines.position.copy(_center);
+    lines.userData.selectHelper = true;
+    lines.raycast = () => {};
+    lines.renderOrder = 22;
+    return lines;
+  }
+
+  /** Подсветка правки: бегущий каркас по габариту каждого члена группы. */
   function ensureGroupMemberHelpers() {
     if (!groupMembers?.length) {
       disposeGroupBoundsHelper();
+      disposeSingleMarchHelper();
       return;
     }
     if (groupMemberHelpers.length === groupMembers.length) return;
     disposeGroupBoundsHelper();
-    const mat = new THREE.LineBasicMaterial({
-      color: 0xe8a020,
-      depthTest: false,
-      transparent: true,
-      opacity: 0.95,
-    });
+    disposeSingleMarchHelper();
     for (const m of groupMembers) {
       const wrap = m.wrap;
       if (!wrap) continue;
@@ -1968,23 +2276,29 @@ export function createTourFurniturePlace(opts) {
         _selBox.max.set(w * 0.5, h, d * 0.5);
       }
       if (_selBox.isEmpty()) continue;
-      _selBox.getSize(_size);
-      _selBox.getCenter(_center);
-      const boxGeo = new THREE.BoxGeometry(
-        Math.max(_size.x, 0.02),
-        Math.max(_size.y, 0.02),
-        Math.max(_size.z, 0.02),
-      );
-      const edges = new THREE.EdgesGeometry(boxGeo);
-      boxGeo.dispose();
-      const lines = new THREE.LineSegments(edges, mat.clone());
-      lines.position.copy(_center);
-      lines.userData.selectHelper = true;
-      lines.raycast = () => {};
-      lines.renderOrder = 22;
+      const lines = marchingEdges(_selBox);
       wrap.add(lines);
       groupMemberHelpers.push(lines);
     }
+  }
+
+  function ensureSingleMarchHelper() {
+    if (!ghost) {
+      disposeSingleMarchHelper();
+      return;
+    }
+    if (singleMarchHelper && singleMarchHelper.parent === ghost) return;
+    disposeSingleMarchHelper();
+    measureWrapLocalBox(ghost, _selBox);
+    if (_selBox.isEmpty()) {
+      const w = Math.max(0.05, baseSize?.w || 0.8);
+      const d = Math.max(0.05, baseSize?.d || 0.8);
+      const h = Math.max(0.05, baseSize?.h || 0.8);
+      _selBox.min.set(-w * 0.5, 0, -d * 0.5);
+      _selBox.max.set(w * 0.5, h, d * 0.5);
+    }
+    singleMarchHelper = marchingEdges(_selBox);
+    ghost.add(singleMarchHelper);
   }
 
   function furnitureBlockedAt(px, pz, _clearanceIgnored) {
@@ -2095,8 +2409,9 @@ export function createTourFurniturePlace(opts) {
     // настенные — не прижимать к полу (ТВ)
     if (data?.wall) return;
     holder.updateMatrixWorld(true);
-    // stick: низ ровно на sampleFloorY + FOOT_CLEAR (пол дома 0.57, не цоколь 0.45)
-    snapRootFeetToFloor(holder, { stickToFloor: true });
+    // stick: низ на столешницу, если предмет настольный и стол под ним, иначе на пол
+    const tabletop = catalogById.get(data?.id)?.seat === "table";
+    snapRootFeetToFloor(holder, { stickToFloor: true, tabletop });
   }
 
   /** Доля шага к want без входа в стену (группа / крупная мебель). */
@@ -2314,40 +2629,211 @@ export function createTourFurniturePlace(opts) {
     return true;
   }
 
+  function hideProjections() {
+    projCursor = 0;
+    for (const slot of projSlots) slot.mesh.visible = false;
+  }
+
+  function allocProj(kind) {
+    let slot = projSlots[projCursor];
+    if (!slot) {
+      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), kind === "floor" ? projMat : wallMat);
+      mesh.rotation.order = "YXZ";
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 2;
+      mesh.raycast = () => {};
+      mesh.visible = false;
+      scene.add(mesh);
+      slot = { mesh, kind };
+      projSlots.push(slot);
+    } else if (slot.kind !== kind) {
+      slot.mesh.material = kind === "floor" ? projMat : wallMat;
+      slot.kind = kind;
+    }
+    slot.mesh.visible = true;
+    projCursor += 1;
+    return slot.mesh;
+  }
+
+  /** 8 углов локального AABB в мире. Индекс 4 = +X от 0, индекс 1 = +Z от 0. */
+  function fillWrapCorners(box, matrixWorld, out) {
+    let i = 0;
+    for (let ix = 0; ix < 2; ix++) {
+      for (let iy = 0; iy < 2; iy++) {
+        for (let iz = 0; iz < 2; iz++) {
+          out[i].set(
+            ix ? box.max.x : box.min.x,
+            iy ? box.max.y : box.min.y,
+            iz ? box.max.z : box.min.z,
+          ).applyMatrix4(matrixWorld);
+          i += 1;
+        }
+      }
+    }
+  }
+
+  /** Локальный бокс как у жёлтой обводки (видимый корпус, без каталожного cm). */
+  function outlineLocalBox(wrap, out) {
+    measureWrapLocalBox(wrap, out);
+    if (!out.isEmpty()) return out;
+    const w = Math.max(0.05, baseSize.w);
+    const d = Math.max(0.05, baseSize.d);
+    const h = Math.max(0.05, baseSize.h);
+    out.min.set(-w * 0.5, 0, -d * 0.5);
+    out.max.set(w * 0.5, h, d * 0.5);
+    return out;
+  }
+
+  function placeFloorOutline(corners) {
+    const w = Math.max(0.02, corners[0].distanceTo(corners[4]));
+    const d = Math.max(0.02, corners[0].distanceTo(corners[1]));
+    _center.set(0, 0, 0);
+    for (let i = 0; i < 8; i++) _center.add(corners[i]);
+    _center.multiplyScalar(0.125);
+    _tmp.copy(corners[4]).sub(corners[0]);
+    const yaw = Math.atan2(-_tmp.z, _tmp.x);
+    const mesh = allocProj("floor");
+    mesh.scale.set(w, d, 1);
+    mesh.position.set(_center.x, sampleFloorY(_center.x, _center.z) + 0.012, _center.z);
+    mesh.rotation.set(-Math.PI / 2, yaw, 0);
+  }
+
+  function collectNearbyWalls(corners, hits) {
+    hits.length = 0;
+    _center.set(0, 0, 0);
+    for (let i = 0; i < 8; i++) _center.add(corners[i]);
+    _center.multiplyScalar(0.125);
+    _tmp.copy(corners[4]).sub(corners[0]);
+    _tmp.y = 0;
+    if (_tmp.lengthSq() > 1e-8) {
+      _tmp.normalize();
+      _projDirs[0].copy(_tmp);
+      _projDirs[1].copy(_tmp).negate();
+    } else {
+      _projDirs[0].set(0, 0, 0);
+      _projDirs[1].set(0, 0, 0);
+    }
+    _tmp.copy(corners[1]).sub(corners[0]);
+    _tmp.y = 0;
+    if (_tmp.lengthSq() > 1e-8) {
+      _tmp.normalize();
+      _projDirs[2].copy(_tmp);
+      _projDirs[3].copy(_tmp).negate();
+    } else {
+      _projDirs[2].set(0, 0, 0);
+      _projDirs[3].set(0, 0, 0);
+    }
+    _projDirs[4].set(1, 0, 0);
+    _projDirs[5].set(-1, 0, 0);
+    _projDirs[6].set(0, 0, 1);
+    _projDirs[7].set(0, 0, -1);
+    for (let di = 0; di < 8; di++) {
+      const dir = _projDirs[di];
+      if (dir.lengthSq() < 1e-8) continue;
+      const hit = findWallHit(_center, dir, PROJ_WALL_REACH + 1.2);
+      if (!hit) continue;
+      _n.copy(hit.normal);
+      _n.y = 0;
+      if (_n.lengthSq() < 1e-8) continue;
+      _n.normalize();
+      if (_n.dot(_tmp.copy(_center).sub(hit.point)) < 0) _n.negate();
+      let gap = Infinity;
+      for (let i = 0; i < 8; i++) {
+        const dist = _n.dot(_tmp.copy(corners[i]).sub(hit.point));
+        if (dist < gap) gap = dist;
+      }
+      if (gap > PROJ_WALL_REACH || gap < -0.25) continue;
+      const planeC = _n.dot(hit.point);
+      let dup = false;
+      for (let h = 0; h < hits.length; h++) {
+        const prev = hits[h];
+        if (prev.normal.dot(_n) > 0.9 && Math.abs(prev.normal.dot(prev.point) - planeC) < 0.2) {
+          dup = true;
+          break;
+        }
+      }
+      if (dup || hits.length >= _wallHitPool.length) continue;
+      const slot = _wallHitPool[hits.length];
+      slot.point.copy(hit.point);
+      slot.normal.copy(_n);
+      hits.push(slot);
+    }
+    return hits;
+  }
+
+  function placeWallOutline(corners, hit) {
+    _n.copy(hit.normal);
+    if (_n.lengthSq() < 1e-8) return;
+    _n.normalize();
+    _tangent.set(_n.z, 0, -_n.x);
+    if (_tangent.lengthSq() < 1e-8) return;
+    _tangent.normalize();
+    const px = hit.point.x;
+    const py = hit.point.y;
+    const pz = hit.point.z;
+    let uMin = Infinity;
+    let uMax = -Infinity;
+    let vMin = Infinity;
+    let vMax = -Infinity;
+    for (let i = 0; i < 8; i++) {
+      const c = corners[i];
+      const dx = c.x - px;
+      const dy = c.y - py;
+      const dz = c.z - pz;
+      const pd = dx * _n.x + dz * _n.z;
+      const qx = dx - _n.x * pd;
+      const qy = dy;
+      const qz = dz - _n.z * pd;
+      const u = qx * _tangent.x + qz * _tangent.z;
+      if (u < uMin) uMin = u;
+      if (u > uMax) uMax = u;
+      if (qy < vMin) vMin = qy;
+      if (qy > vMax) vMax = qy;
+    }
+    const uc = (uMin + uMax) * 0.5;
+    const vc = (vMin + vMax) * 0.5;
+    const mesh = allocProj("wall");
+    mesh.scale.set(Math.max(0.02, uMax - uMin), Math.max(0.02, vMax - vMin), 1);
+    mesh.position.set(
+      px + _tangent.x * uc + _n.x * 0.015,
+      py + vc,
+      pz + _tangent.z * uc + _n.z * 0.015,
+    );
+    _projBasis.makeBasis(_tangent, _up, _n);
+    mesh.quaternion.setFromRotationMatrix(_projBasis);
+  }
+
+  const _nearbyWalls = [];
+
+  function projectOutline(wrap) {
+    if (!wrap) return;
+    outlineLocalBox(wrap, _selBox);
+    wrap.updateMatrixWorld(true);
+    fillWrapCorners(_selBox, wrap.matrixWorld, _projCorners);
+    placeFloorOutline(_projCorners);
+    collectNearbyWalls(_projCorners, _nearbyWalls);
+    for (let i = 0; i < _nearbyWalls.length; i++) placeWallOutline(_projCorners, _nearbyWalls[i]);
+  }
+
   function updateProjections() {
+    beginProjections();
     if (groupMembers?.length) {
       ensureGroupMemberHelpers();
-      // без общего пятна/AABB — только каркасы объектов
-      projFloor.visible = false;
-      projWall.visible = false;
-      return;
+      for (const m of groupMembers) projectOutline(m.wrap);
+    } else if (ghost) {
+      disposeGroupBoundsHelper();
+      ensureSingleMarchHelper();
+      projectOutline(ghost);
     }
-    disposeGroupBoundsHelper();
-    const box = measureGhostBox();
-    // Локальное пятно по курсу мебели (не world-AABB — иначе ромб при повороте).
-    const localW = Math.max(0.05, baseSize.w * sx);
-    const localD = Math.max(0.05, baseSize.d * sz);
-    const localH = Math.max(0.05, baseSize.h * sy);
-    if (mount === "wall") {
-      projWall.visible = true;
-      projFloor.visible = false;
-      projWall.geometry.dispose();
-      projWall.geometry = new THREE.PlaneGeometry(localW, localH);
-      projWall.position.set(
-        wallPlanePoint.x + wallNormal.x * 0.015,
-        _center.y,
-        wallPlanePoint.z + wallNormal.z * 0.015,
-      );
-      projWall.quaternion.setFromUnitVectors(_zAxis, wallNormal);
-      return;
-    }
-    projFloor.visible = true;
-    projWall.visible = false;
-    projFloor.geometry.dispose();
-    projFloor.geometry = new THREE.PlaneGeometry(localW, localD);
-    projFloor.position.set(_center.x, box.min.y + 0.015, _center.z);
-    // YXZ: сначала yaw, потом «уложить» на пол — без перекоса в ромб.
-    projFloor.rotation.set(-Math.PI / 2, yaw, 0);
+    endProjections();
+  }
+
+  function beginProjections() {
+    projCursor = 0;
+  }
+
+  function endProjections() {
+    for (let i = projCursor; i < projSlots.length; i++) projSlots[i].mesh.visible = false;
   }
 
   function exitSelectMode() {
@@ -2483,6 +2969,8 @@ export function createTourFurniturePlace(opts) {
     rec._undoBefore = cloneFurnData(rec.data);
     applyRecordPoseToGhost(rec.data, holder.position);
     syncBaseSizeFromModel(model);
+    takeTone(rec.data);
+    paintTone(model, toneB, toneC);
     setMode("place");
     applySurface({ throughWalls: true });
     status(`Правка ${item.id}: ←↑↓→ — двигать · Home/End — вращать · Insert/Delete — зеркало · - = — высота · Enter · Esc`);
@@ -2528,6 +3016,8 @@ export function createTourFurniturePlace(opts) {
       groupMembers = null;
       insertPhase = "tune";
       ghostRoot.visible = true;
+      takeTone(rec.data);
+      paintTone(model, toneB, toneC);
       applyRecordPoseToGhost(
         { ...rec.data, cmW, cmD, cmH },
         rec.holder.position.clone(),
@@ -2692,6 +3182,8 @@ export function createTourFurniturePlace(opts) {
     invalidateLocalFurnBox();
     resetWallPassState();
     alignGroupYawToRoot();
+    for (const m of members) paintTone(m.model, m.data0.toneB || 0, m.data0.toneC || 0);
+    takeTone(members[0].data0);
     setMode("place");
     updateProjections();
     status(`Правка группы (${members.length}): ←↑↓→ — двигать · H — высота · J — ширина · Enter · Esc`);
@@ -2775,6 +3267,8 @@ export function createTourFurniturePlace(opts) {
       invalidateLocalFurnBox();
       resetWallPassState();
       alignGroupYawToRoot();
+      for (const m of members) paintTone(m.model, m.data0.toneB || 0, m.data0.toneC || 0);
+      takeTone(members[0].data0);
       setMode("place");
       updateProjections();
       status(`Копия группы (${members.length}): ←↑↓→ — двигать · H — равная высота · - = — высота · Enter · Esc`);
@@ -4047,6 +4541,31 @@ export function createTourFurniturePlace(opts) {
     if (!ghost || !ghostModel || !lastPointerNdc.ok) return false;
     cameraFlatAxes();
     const prefer = Math.atan2(_fwd.x, _fwd.z);
+    if (isTabletopActive()) {
+      raycaster.setFromCamera(_ndc.set(lastPointerNdc.x, lastPointerNdc.y), camera);
+      raycaster.far = 250;
+      const hits = raycaster.intersectObjects(placed.children, true);
+      for (const h of hits) {
+        if (!h.face) continue;
+        const holder = furnHolderFromObject(h.object);
+        if (!holder || !isTableHolder(holder)) continue;
+        _n.copy(h.face.normal).transformDirection(h.object.matrixWorld).normalize();
+        if (_n.y < 0.65) continue;
+        mount = "floor";
+        contactWall = null;
+        const x = h.point.x;
+        const z = h.point.z;
+        ghostRoot.position.set(x, h.point.y, z);
+        if (!yawFree) {
+          const probe = _tmp.set(x, h.point.y + 0.4, z);
+          yaw = yawParallelToWalls(prefer, probe);
+        }
+        applySurface({ throughWalls: true });
+        snapFeet({ stick: true });
+        updateProjections();
+        return true;
+      }
+    }
     if (!pointerFloorXZ(_floorHit)) return false;
     const x = _floorHit.x;
     const z = _floorHit.z;
@@ -4130,6 +4649,8 @@ export function createTourFurniturePlace(opts) {
     groupMembers = null;
     placeIntent = "insert";
     insertPhase = "aim";
+    toneB = 0;
+    toneC = 0;
     clearGhost();
     ghostItem = item;
     const target = catalogTargetOf(item.id, item) || footprintFromCm(item.cm);
@@ -4227,6 +4748,8 @@ export function createTourFurniturePlace(opts) {
       mirror: !!data.mirror,
       mirrorZ: !!data.mirrorZ,
       wall: !!data.wall,
+      toneB: data.toneB || 0,
+      toneC: data.toneC || 0,
     };
   }
 
@@ -4301,6 +4824,8 @@ export function createTourFurniturePlace(opts) {
   }
 
   async function saveAll() {
+    // Расстановка изменилась — теням нужен один пересчёт (карта заморожена).
+    if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
     const variant = getVariant();
     const payload = {
       v: 1,
@@ -4383,6 +4908,7 @@ export function createTourFurniturePlace(opts) {
         data.cmH = Math.round(native.h * fit * 1000) / 1000;
       }
     }
+    paintTone(holder, data.toneB || 0, data.toneC || 0);
     return holder;
   }
 
@@ -4470,9 +4996,16 @@ export function createTourFurniturePlace(opts) {
       ? groupMembers.filter((m) => m.data0).map((m) => cloneFurnData(m.data0))
       : [];
     const undoAfter = [];
+    // Сначала не-настольные (в т.ч. сам стол), потом настольные:
+    // иначе tableTopYAt ещё не видит стол из этой же группы и роняет всё на пол.
+    const orderedMembers = [...groupMembers].sort((a, b) => {
+      const at = catalogById.get(a.data0?.id || a.item?.id)?.seat === "table" ? 1 : 0;
+      const bt = catalogById.get(b.data0?.id || b.item?.id)?.seat === "table" ? 1 : 0;
+      return at - bt;
+    });
     try {
-      for (let mi = 0; mi < groupMembers.length; mi++) {
-        const m = groupMembers[mi];
+      for (let mi = 0; mi < orderedMembers.length; mi++) {
+        const m = orderedMembers[mi];
         const baked = bakeMemberWorld(m);
         const [x, y] = worldToPlan(baked.pos.x, baked.pos.z);
         const data = {
@@ -4495,10 +5028,16 @@ export function createTourFurniturePlace(opts) {
           mirrorZ: !!baked.mirrorZ,
           wall: !!m.data0.wall,
         };
+        if (toneTouched) writeTone(data);
+        else {
+          if (m.data0.toneB) data.toneB = m.data0.toneB;
+          if (m.data0.toneC) data.toneC = m.data0.toneC;
+        }
         if (editing && m.rec) {
           const wrap = m.wrap;
           const holder = m.rec.holder;
           unghostify(m.model || wrap);
+          paintTone(wrap, toneB, toneC);
           ghostRoot.remove(wrap);
           wrap.position.set(0, 0, 0);
           wrap.rotation.set(0, 0, 0);
@@ -4513,8 +5052,10 @@ export function createTourFurniturePlace(opts) {
           holder.userData.furnId = data.uid;
           holder.visible = true;
           // как при load: напольные — низ на пол, иначе после H/reload высоты «расходятся»
+          // настольные — на столешницу под центром, иначе тоже на пол
           if (!data.wall) {
-            snapRootFeetToFloor(holder, { stickToFloor: true });
+            const tabletop = catalogById.get(data.id)?.seat === "table";
+            snapRootFeetToFloor(holder, { stickToFloor: true, tabletop });
             data.z = Math.round(holder.position.y * 1000) / 1000;
           }
           m.rec.data = data;
@@ -4575,11 +5116,13 @@ export function createTourFurniturePlace(opts) {
       mirrorZ: !!mirrorZ,
       wall: mount === "wall",
     };
+    writeTone(data);
     try {
       if (editing) {
         const wrap = ghost;
         const holder = rec.holder;
         unghostify(ghostModel || wrap);
+        paintTone(wrap, toneB, toneC);
         ghostRoot.remove(wrap);
         wrap.scale.set(wrapScaleX(), sy, wrapScaleZ());
         if (mirror || mirrorZ) {
@@ -4678,8 +5221,8 @@ export function createTourFurniturePlace(opts) {
       spawnJobs.push({ data, item });
     }
     // 1) parse уникальных — лёгкие раньше, машины (Y01/Y02) в конце.
-    // 2) clone+посадка скрытой группы; машины — после hide бара (иначе UI мёртв).
-    placed.visible = false;
+    // 2) сразу после каждого клона — compile и показ, бар на загрузку и расстановку.
+    placed.visible = true;
     const onBusy = opts.onBusy;
     const nPlace = spawnJobs.length;
     const busy = nPlace ? createDeferredBusy(onBusy, 400) : null;
@@ -4704,7 +5247,9 @@ export function createTourFurniturePlace(opts) {
       }
       const uniqueFiles = [...byFile.keys()];
       const nLight = lightJobs.length;
+      const nFiles = uniqueFiles.length;
       let placedCount = 0;
+      let filesDone = 0;
 
       async function spawnOne(data, item, { yieldBeforeClone = false } = {}) {
         const model = await loadModel(item.file, item.id || data.id, { yieldBeforeClone });
@@ -4720,17 +5265,25 @@ export function createTourFurniturePlace(opts) {
       busy?.ensure();
       // Прогрев не ждёт тишины управления — только кадр между задачами.
       const SPAWN_BUDGET_MS = 6;
-      const progressOf = () => 0.08 + 0.84 * (placedCount / Math.max(1, nLight));
+      const progressOf = () => (filesDone + placedCount) / Math.max(1, nFiles + nLight);
+      const busyMsg = (short) => {
+        const tail = short ? ` · ${short}` : "";
+        return `Мебель… загрузка ${filesDone}/${nFiles} · расстановка ${placedCount}/${nLight}${tail}`;
+      };
       const slot = () => waitControlSlot(0);
+      // Разбор GLB — пул воркеров: запустить все файлы сразу, в цикле только ждать готовности.
+      for (const f of uniqueFiles) {
+        try {
+          const p = ensureModelCached(f);
+          if (p && typeof p.catch === "function") p.catch(() => {});
+        } catch { /* ignore */ }
+      }
       for (let fi = 0; fi < uniqueFiles.length; fi++) {
         if (seq !== loadSeq) break;
         const file = uniqueFiles[fi];
         const short = file.replace(/^models\//, "");
         const jobs = byFile.get(file) || [];
-        busy?.update(
-          `Мебель… ${placedCount}/${nLight} · ${short}`,
-          progressOf(),
-        );
+        busy?.update(busyMsg(short), progressOf());
         await slot();
         if (seq !== loadSeq) break;
         await yieldPaint(1);
@@ -4740,9 +5293,13 @@ export function createTourFurniturePlace(opts) {
         } catch (err) {
           console.warn("furn warm", file, err);
           cache.delete(file);
+          filesDone += 1;
+          busy?.update(busyMsg(short), progressOf());
           continue;
         }
-        await yieldAfterHeavy(performance.now() - tParse > 40 ? 2 : 1);
+        filesDone += 1;
+        busy?.update(busyMsg(short), progressOf());
+        await yieldToInput();
         for (let ji = 0; ji < jobs.length; ji++) {
           if (seq !== loadSeq) break;
           await slot();
@@ -4755,10 +5312,7 @@ export function createTourFurniturePlace(opts) {
           } catch (err) {
             console.warn("furn load", data.id, err);
           }
-          busy?.update(
-            `Мебель… ${placedCount}/${nLight} · ${short}`,
-            progressOf(),
-          );
+          busy?.update(busyMsg(short), progressOf());
           const spent = performance.now() - t0;
           if (spent > SPAWN_BUDGET_MS) await yieldAfterHeavy(1);
           else await yieldToInput();
@@ -4770,12 +5324,25 @@ export function createTourFurniturePlace(opts) {
         revealInteriorExtras();
         return;
       }
-      // Сразу убрать бар и отдать управление. Машины/reveal — позже (Y02 parse ~5 с).
-      busy?.hide();
+      // Мебель уже на сцене: показ всем сразу (без поштучных пауз) + одна компиляция шейдеров.
+      // Машины — позже (Y02 parse ~5 с).
+      for (const rec of records) {
+        if (!rec.holder) continue;
+        enableFurnitureShadows(rec.holder);
+        rec.holder.visible = true;
+      }
       placed.visible = true;
-      await yieldPaint(3);
+      if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+      if (!pageHidden() && renderer && typeof renderer.compileAsync === "function" && camera) {
+        try {
+          await renderer.compileAsync(placed, camera);
+        } catch {
+          /* ignore — покажем как есть */
+        }
+      }
+      busy?.hide();
+      await yieldPaint(1);
 
-      // Появление мебели и коллизии — в idle, не в том же тике что hide.
       const finishSeq = seq;
       const scheduleIdle = (fn, timeoutMs) => {
         if (typeof requestIdleCallback === "function") {
@@ -4784,7 +5351,6 @@ export function createTourFurniturePlace(opts) {
           setTimeout(() => { if (finishSeq === loadSeq) fn(); }, Math.min(120, timeoutMs));
         }
       };
-      scheduleIdle(() => revealPlacedDeferred(finishSeq), 400);
       scheduleIdle(() => {
         Promise.resolve(warmExtra).then(
           () => { if (finishSeq === loadSeq) revealInteriorExtras(); },
@@ -4850,9 +5416,11 @@ export function createTourFurniturePlace(opts) {
       const heavy = isCarCatalogId(rec.itemId || rec.data?.id);
       await waitControlSlot(0);
       if (seq !== loadSeq) return;
+      enableFurnitureShadows(holder);
+      if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
       holder.visible = true;
       holder.updateMatrixWorld(true);
-      if (renderer && typeof renderer.compileAsync === "function" && camera) {
+      if (!pageHidden() && renderer && typeof renderer.compileAsync === "function" && camera) {
         try {
           await renderer.compileAsync(holder, camera);
         } catch {
@@ -4872,14 +5440,18 @@ export function createTourFurniturePlace(opts) {
   async function warmEntireCatalog({ quiet = true } = {}) {
     if (catalogWarmDone) return;
     if (warmCatalogRunning) return warmCatalogRunning;
-    const files = [...catalogById.values()].map((it) => it.file).filter(Boolean);
+    // Машины не греем: их разбор — секунды, а вставка и так идёт отдельным путём.
+    const files = [...catalogById.values()]
+      .filter((it) => it?.file && !isCarCatalogId(it.id))
+      .map((it) => it.file);
     if (!files.length) return;
     const onBusy = opts.onBusy;
     const setStatus = opts.setStatus;
     const tourNow = typeof opts.isTourActive === "function" && opts.isTourActive();
-    const useBusy = !quiet && !tourNow && onBusy;
+    // Прогресс-бар всегда (и в «тихом» прогреве): иначе фоновая работа выглядит зависанием.
+    const useBusy = !tourNow && onBusy;
     warmCatalogRunning = (async () => {
-      const busy = useBusy ? createDeferredBusy(onBusy, 500) : null;
+      const busy = useBusy ? createDeferredBusy(onBusy, 600) : null;
       try {
         await warmModelFiles(
           files,
@@ -4889,7 +5461,8 @@ export function createTourFurniturePlace(opts) {
             if (busy) busy.update(msg, done / Math.max(1, total));
             else if (setStatus) setStatus(msg);
           },
-          { concurrency: 2, paceMs: 400 },
+          // Фон: 2 воркера, чтобы у главного потока оставался запас на орбиту/рендер.
+          { concurrency: 2, paceMs: 200 },
         );
         catalogWarmDone = true;
         if (setStatus) setStatus("Прогрев моделей готов");
@@ -5313,7 +5886,99 @@ export function createTourFurniturePlace(opts) {
     applySurface();
   }
 
+  // ── Детализация по расстоянию (без скрытия предметов) ─────────────────
+  // Вся мебель видна всегда — в том числе через окна и из других комнат.
+  // Удешевляем только незаметное: вдали предмет не отбрасывает тень и не
+  // рисует детали мельче ~пикселя на экране; вблизи — полное качество.
+  // Выбранную/редактируемую мебель не трогаем.
+  const _lodCamPos = new THREE.Vector3();
+  const _lodCenter = new THREE.Vector3();
+  const _lodSize = new THREE.Vector3();
+  const _lodScale = new THREE.Vector3();
+  let _lodClock = 0;
+  let _lodLastCamKey = "";
+
+  /** Мировой габарит держателя + радиусы мешей; пересчёт только при сдвиге/повороте/масштабе. */
+  function lodEnsureBox(rec) {
+    const holder = rec.holder;
+    const p = holder.position;
+    const s = holder.scale;
+    const key = `${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)},${holder.rotation.y.toFixed(3)},${s.x.toFixed(3)},${s.y.toFixed(3)},${s.z.toFixed(3)}`;
+    if (holder.userData._lodKey === key && holder.userData._lodBox) return holder.userData._lodBox;
+    const box = new THREE.Box3().setFromObject(holder);
+    if (box.isEmpty()) return null;
+    holder.userData._lodBox = box;
+    holder.userData._lodKey = key;
+    holder.traverse((obj) => {
+      if (!obj.isMesh) return;
+      if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+      const bs = obj.geometry.boundingSphere;
+      if (!bs) return;
+      obj.getWorldScale(_lodScale);
+      obj.userData._lodR = bs.radius * Math.max(Math.abs(_lodScale.x), Math.abs(_lodScale.y), Math.abs(_lodScale.z));
+    });
+    return box;
+  }
+
+  function lodRestoreFull(holder) {
+    holder.visible = true;
+    holder.userData._lodFar = false;
+    holder.traverse((obj) => {
+      if (!obj.isMesh || obj.userData._furnMatBak != null) return;
+      obj.visible = true;
+      obj.castShadow = true;
+    });
+  }
+
+  function updateFurnitureLod(dt) {
+    if (!camera || !records.length) return;
+    _lodClock += dt;
+    camera.getWorldPosition(_lodCamPos);
+    const camKey = `${_lodCamPos.x.toFixed(1)},${_lodCamPos.y.toFixed(1)},${_lodCamPos.z.toFixed(1)}`;
+    const camMoved = camKey !== _lodLastCamKey;
+    if (!camMoved && _lodClock < 2) return;
+    if (_lodClock < 0.12) return; // при движении — не чаще ~8 раз/с
+    _lodClock = 0;
+    _lodLastCamKey = camKey;
+
+    for (const rec of records) {
+      const holder = rec.holder;
+      if (!holder || holder.parent !== placed) continue;
+      // До первого показа (пакетный reveal после загрузки) держатель не трогаем.
+      if (!holder.visible && !holder.userData._lodManaged) continue;
+      holder.userData._lodManaged = true;
+      holder.visible = true; // предметы целиком не прячем никогда
+      if (editingRec === rec || selectedUids.has(rec.data?.uid)
+        || (groupMembers && groupMembers.some((m) => m.rec === rec))) {
+        lodRestoreFull(holder);
+        continue;
+      }
+      const box = lodEnsureBox(rec);
+      if (!box) continue;
+      box.getCenter(_lodCenter);
+      box.getSize(_lodSize);
+      const radius = _lodSize.length() / 2;
+      const dist = Math.max(0, _lodCamPos.distanceTo(_lodCenter) - radius);
+
+      // Дальний план: без отбрасывания теней (гистерезис 20/26 м) и без
+      // деталей мельче ~пикселя (и никогда — крупнее 12 см).
+      const wantFar = holder.userData._lodFar ? dist > 20 : dist > 26;
+      holder.userData._lodFar = wantFar;
+      const hideBelow = Math.min(0.06, dist * 0.0008);
+      const cast = !wantFar;
+      holder.traverse((obj) => {
+        if (!obj.isMesh || obj.userData._furnMatBak != null) return;
+        const r = obj.userData._lodR;
+        obj.visible = !(r != null && r < hideBelow);
+        // Мельче текселя тени (~3 см радиуса) — тени не даёт даже вблизи.
+        const castHere = cast && (r == null || r >= 0.032);
+        if (obj.castShadow !== castHere) obj.castShadow = castHere;
+      });
+    }
+  }
+
   function tick(dt = 0.016) {
+    updateFurnitureLod(dt);
     tickTvCartoon(dt);
     if (!canEditFurniture()) {
       if (ghostRoot.visible) clearGhost();
@@ -5323,6 +5988,7 @@ export function createTourFurniturePlace(opts) {
     }
     publishHint();
     if (mode === "place" && (ghost || groupMembers)) {
+      marchTime.value = (marchTime.value + Math.min(0.05, Math.max(0, dt)) * 0.42) % 1;
       moveGhost(Math.min(0.05, Math.max(0, dt)));
     }
   }
@@ -5739,6 +6405,8 @@ export function createTourFurniturePlace(opts) {
   return {
     setCatalog,
     warmEntireCatalog,
+    /** Общий воркерный кэш моделей — для превью каталога (без повторного разбора на главном потоке). */
+    loadModelShared: (file, itemId) => loadModel(file, itemId || null, { yieldBeforeClone: false }),
     beginPlace,
     /** Совместимость: раньше откладывал прогрев при вводе — теперь no-op. */
     noteControlActivity,

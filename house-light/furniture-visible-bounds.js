@@ -3,9 +3,9 @@
  *
  * 1) невидимое / без материала / collision|helper — вне габарита;
  * 2) unit-хелперы ±1 м / blob ~2×2 — вне;
- * 3) якорь — панели/корпус/стекло/поддон (не ручки/растяжки/brace/hanger);
- * 4) фурнитура в W×D×H не входит; для посадки ног — selectFootParts (все
- *    видимые не-хелперы), иначе «только hanger frame» утапливает шкаф в пол.
+ * 3) всё остальное видимое входит в габарит целиком (изголовья, подушки,
+ *    растения в горшках, фурнитура) — иначе посадка по обрезанному коробу
+ *    топит модель в пол до первой правки.
  */
 
 /** @typedef {{ name: string, min: number[], max: number[], visible?: boolean, hasShading?: boolean }} BoundsPart */
@@ -14,7 +14,7 @@ const HELPER_NAME_RE = /(shadow|collision|proxy|bound|helper|\bplane\b|collider|
 
 /** Корпус / панели / стекло / поддон — основа габарита W×D×H. */
 const BODY_NAME_RE =
-  /(glass|screen|tray|pan|enclosure|stile|panel|wall|carcass|case|cabinet|door(?!\s*pull)|(?<!hanger\s)frame|seat|cushion|top|shelf|drawer|leg|foot(?!\s*cap)|base|basin|bath|tub|bowl|cistern|toilet|sink|vanity|mattress|headboard|sofa|table|desk|chair|wardrobe|closet|cheek|pedestal|stand|housing|bezel|hanging\s*(bar|rail)|clothes\s*hanging|wash(ing)?[\s_-]?machine|washer|dryer|tumble|drum|appliance|\bmachine\b)/i;
+  /(glass|screen|tray|pan|enclosure|stile|panel|wall|carcass|case|cabinet|door(?!\s*pull)|(?<!hanger\s)frame|seat|cushion|top|shelf|drawer|leg|foot(?!\s*cap)|base|basin|bath|tub|bowl|cistern|toilet|sink|vanity|mattress|headboard|sofa|table|desk|chair|wardrobe|closet|cheek|pedestal|stand|housing|bezel|hanging\s*(bar|rail)|clothes\s*hanging|wash(ing)?[\s_-]?machine|washer|dryer|tumble|drum|appliance|\bmachine\b|foliage|needle|\bleaf\b|leaves|branch|bauble|tuft|frond|canopy|petal|blossom|trunk|\bskirt\b)/i;
 
 /** Фурнитура / тонкие растяжки — не раздувать габарит. */
 const HARDWARE_NAME_RE =
@@ -146,35 +146,17 @@ function expandsAnchorExcessively(anchor, p, factor = 1.12) {
 export function selectVisibleParts(parts) {
   if (!parts?.length) return [];
 
-  const candidates = filterBoundsCandidates(parts);
-  if (!candidates.length) return [];
-
-  const body = candidates.filter((p) => isBodyPartName(p.name));
-  const named = candidates.filter((p) => (p.name || "").trim());
-  // якорь: корпус/панели; иначе все именованные без фурнитуры; иначе всё
-  let anchors = body;
-  if (!anchors.length) {
-    anchors = named.filter((p) => !isHardwarePartName(p.name));
-  }
-  if (!anchors.length) anchors = named.length ? named : candidates;
-  // при наличии корпуса фурнитуру в габарит не берём (ручка/brace раздувают AABB)
-  if (body.length) return anchors;
-
-  const anchorUnion = unionOf(anchors);
-  const kept = anchors.slice();
-  for (const p of candidates) {
-    if (kept.includes(p)) continue;
-    const nm = (p.name || "").trim();
-    if (isHardwarePartName(nm)) continue;
-    if (!nm && expandsAnchorExcessively(anchorUnion, p, 1.12)) continue;
-    if (nm && expandsAnchorExcessively(anchorUnion, p, 1.25)) continue;
-    kept.push(p);
-  }
-  return kept.length ? kept : anchors;
+  // Габарит — по ВСЕМ видимым деталям (не только по корпусу-якорю):
+  // иначе у кровати остаётся одно основание без изголовья и подушек,
+  // у горшка с кактусом — один горшок, а посадка при загрузке считается
+  // по обрезанному коробу, и модель тонет в полу, пока её не тронут правкой.
+  // Отсекаются только невидимые/без материала и геометрические хелперы
+  // (unit ±1, широкие blob-тени) — это делает filterBoundsCandidates.
+  return filterBoundsCandidates(parts);
 }
 
 /**
- * Габарит W×D×H по корпусу; min.y / высота — с учётом ног (foot parts),
+ * Габарит W×D×H по всем видимым деталям; min.y / высота — с учётом ног (foot parts),
  * чтобы seatOffset не ставил шкаф на вешалку.
  * @param {BoundsPart[]} parts
  * @returns {{ min: number[], max: number[], dropped: number, kept: number } | null}
