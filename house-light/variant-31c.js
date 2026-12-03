@@ -961,9 +961,10 @@ export function buildVariant31c(api) {
       api.sectionHeight(prev);
     }
 
-    // Рамы второго света: группы соседних окон — одна цельная обвязка + импосты с нахлёстом.
-    const fw = 0.10;
-    const half = 0.055;
+    // Рамы второго света: тот же цельный профиль, что у нижних (брус 6×9 см).
+    // Стойки и импосты — frameBar (все 6 граней). Косой ригель — призма, тоже со всеми гранями.
+    const fw = 0.06;
+    const half = 0.045;
     const t = (yWallSLivOut + yWallSLivIn) * 0.5;
     const t0 = t - half;
     const t1 = t + half;
@@ -996,11 +997,13 @@ export function buildVariant31c(api) {
     for (const g of groups) {
       const zAtG = (x) => g.zt0 + (g.zt1 - g.zt0) * ((x - g.x0) / Math.max(1e-6, g.x1 - g.x0));
       frameBar(g.x0, t0, g.x1, t1, zBot, zBot + fw, FRAME_W);
+      const zRail0 = zBot + fw;
       const zL = zAtG(g.x0 + fw);
       const zR = zAtG(g.x1 - fw);
-      // Краевые стойки до низа ригеля; наружный торец только снаружи группы.
-      pushTrap(g.x0, g.x0 + fw, t0, t1, zBot, zBot, zL, zL, "L");
-      pushTrap(g.x1 - fw, g.x1, t0, t1, zBot, zBot, zR, zR, "R");
+      // Стойки между ригелями, с зазором 3 мм — без общей грани и без полой «скорлупы».
+      const zJ0 = zRail0 + 0.003;
+      if (zL - fw - 0.003 > zJ0 + 0.02) frameBar(g.x0, t0, g.x0 + fw, t1, zJ0, zL - fw - 0.003, FRAME_W);
+      if (zR - fw - 0.003 > zJ0 + 0.02) frameBar(g.x1 - fw, t0, g.x1, t1, zJ0, zR - fw - 0.003, FRAME_W);
       // Косой ригель сплошняком по всей группе.
       {
         const spanTop = Math.max(1e-6, g.x1 - g.x0);
@@ -1014,7 +1017,7 @@ export function buildVariant31c(api) {
           pushTrap(xa, xb, t0, t1, za - fw, zb - fw, za, zb, caps);
         }
       }
-      // Импосты: вся щель + нахлёст в стекло; без торцов — упираются в ригель/порог.
+      // Импосты: вся щель + нахлёст в стекло; цельный брус, как нижние стойки.
       for (let i = 0; i < g.wins.length - 1; i++) {
         const a = g.wins[i];
         const b = g.wins[i + 1];
@@ -1023,10 +1026,11 @@ export function buildVariant31c(api) {
         const m0 = mid - halfM;
         const m1 = mid + halfM;
         const zTop = zAtG((m0 + m1) * 0.5);
-        pushTrap(m0, m1, t0, t1, zBot + fw * 0.45, zBot + fw * 0.45, zTop - fw * 0.45, zTop - fw * 0.45, false);
+        if (zTop - fw - 0.003 > zJ0 + 0.02) frameBar(m0, t0, m1, t1, zJ0, zTop - fw - 0.003, FRAME_W);
       }
-      const gy0 = t - 0.018;
-      const gy1 = t + 0.018;
+      // Стекло как у нижних панорам: 3 см в середине стены, зазор к брусу.
+      const gy0 = t - 0.015;
+      const gy1 = t + 0.015;
       for (let wi = 0; wi < g.wins.length; wi++) {
         const w = g.wins[wi];
         let gx0 = w.x0 + fw;

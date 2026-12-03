@@ -278,20 +278,30 @@ function eaveSoffitAt(face, u) {
   return flat;
 }
 
+/** Вынос оболочки от стены и опуск верха под софит, чтобы кромка была у кровли, не в скате. */
+function roofBandShell(proud) {
+  const depth = proud >= 0.015 ? Math.max(0.028, Math.min(0.2, proud)) : Math.max(0, proud);
+  const standOff = proud >= 0.1 ? 0.032 : (proud >= 0.05 ? 0.008 : 0);
+  const out = standOff + depth;
+  // Скат ~22–25° уходит от стены: наружная кромка на ~6 мм ниже софита.
+  const inset = Math.min(0.045, out * 0.46 + 0.006);
+  return { inset };
+}
+
 /**
  * Сплошная светлая лента под кровлей (в т.ч. над рамами второго света).
- * Фронтон: крылья + два ската — без нарезки и без вырезов у проёмов.
+ * Фронтон: крылья + два ската — одна трапеция на скат, без нарезки по окнам.
  */
 function underRoofBand(face, drop = 0.36, color, proud = 0.10) {
   const lo = face.span0;
   const hi = face.span1;
   if (hi - lo < 0.04 || drop < 0.05) return;
+  const { inset } = roofBandShell(proud);
 
   const paintRun = (a, b) => {
     if (b - a < 0.04) return;
-    // −3 см от низа кровли: лента на стене, не в плоскости ската.
-    const t0 = eaveSoffitAt(face, a) - 0.06;
-    const t1 = eaveSoffitAt(face, b) - 0.06;
+    const t0 = eaveSoffitAt(face, a) - inset;
+    const t1 = eaveSoffitAt(face, b) - inset;
     if (typeof face.placeSlope === "function" && Math.abs(t0 - t1) > 0.04) {
       face.placeSlope(a, b, t0 - drop, t0, t1 - drop, t1, color, proud);
     } else {
@@ -323,6 +333,33 @@ function underRoofBand(face, drop = 0.36, color, proud = 0.10) {
     parts.push([lo, hi]);
   }
   for (const [u0, u1] of parts) paintRun(u0, u1);
+}
+
+/** Перемычки Райта. Над вторым светом не заходят в полосу под кровлей — иначе общая грань дрожит. */
+function wrightHeads(face, bandDrop, proud) {
+  const { inset } = roofBandShell(proud);
+  const gap = 0.012;
+  for (const op of faceOpenings(face)) {
+    // У панорам реснички нет: снизу её уже нет, сверху над вторым светом тоже не ставим.
+    if (op.kind === "door" || op.kind === "pan") continue;
+    const { z1L, z1R } = slantHeads(face, op);
+    const { left, right } = sideRoom(face, op, 0.11);
+    const a = op.u0 - left;
+    const b = op.u1 + right;
+    const head = 0.12;
+    const limL = eaveSoffitAt(face, a) - inset - bandDrop - gap;
+    const limR = eaveSoffitAt(face, b) - inset - bandDrop - gap;
+    const tL = Math.min(z1L + head, limL);
+    const tR = Math.min(z1R + head, limR);
+    if (tL < z1L + 0.025 && tR < z1R + 0.025) continue;
+    if (Math.abs(z1L - z1R) > 0.02 && typeof face.placeSlope === "function") {
+      face.placeSlope(a, b, z1L, Math.max(tL, z1L + 0.02), z1R, Math.max(tR, z1R + 0.02), WRIGHT_BAND, proud);
+    } else {
+      const z1 = Math.min(z1L, z1R);
+      const t = Math.min(tL, tR);
+      if (t > z1 + 0.025) face.place(a, b, z1, t, WRIGHT_BAND, proud);
+    }
+  }
 }
 
 // Вертикальные полосы к скату — без горизонтальных «ступеней» fillAbove.
@@ -860,7 +897,8 @@ function faceU(api, name, openings, span0, span1, vOuter, sign, eave, gable, t) 
       const depth = Math.max(0.028, Math.min(0.2, proud));
       // Лента снаружи кирпича: standOff больше любого quoin/surround proud.
       // Лента чуть снаружи кирпича (~3 см), не «парит» в 8 см от стены.
-      const standOff = proud >= 0.1 ? 0.032 : 0;
+      // ≥0.05: 8 мм от стены — задняя грань пояса не в плоскости фронтона (иначе дрожит).
+      const standOff = proud >= 0.1 ? 0.032 : (proud >= 0.05 ? 0.008 : 0);
       if (sign < 0) return [vOuter - standOff - depth, vOuter - standOff];
       return [vOuter + standOff, vOuter + standOff + depth];
     }
@@ -1065,7 +1103,8 @@ export function wallFace(api, o) {
       const depth = Math.max(0.028, Math.min(0.2, proud));
       // Лента снаружи кирпича: standOff больше любого quoin/surround proud.
       // Лента чуть снаружи кирпича (~3 см), не «парит» в 8 см от стены.
-      const standOff = proud >= 0.1 ? 0.032 : 0;
+      // ≥0.05: 8 мм от стены — задняя грань пояса не в плоскости фронтона (иначе дрожит).
+      const standOff = proud >= 0.1 ? 0.032 : (proud >= 0.05 ? 0.008 : 0);
       if (sign < 0) return [outer - standOff - depth, outer - standOff];
       return [outer + standOff, outer + standOff + depth];
     }
@@ -1354,21 +1393,11 @@ export function paintFacadeFaces(api, faces) {
     if (g && g.u0 <= f.span0 + 0.08 && g.u1 >= f.span1 - 0.08) spans = [[f.span0, f.span1]];
     for (const [a, b] of spans) boardsIn(f, a, b, BOARD);
   }));
-  // Сканди-модерн: дерево как roof-d (полосы + woodBoards), высота — до голов обычных окон.
+  // Сканди-модерн: дерево как roof-d — секции от цоколя по фронтону до кровли.
   draw("nordic", () => {
     const zBot = PLINTH_Z;
     const proud = FLUSH;
-    const heads = [];
-    for (const f of faces) {
-      for (const op of sorted(f)) {
-        if (op.inner || op.kind === "door") continue;
-        // Обычные окна: без второго света (высокий z1 у панорам гостиной).
-        if (Number.isFinite(op.z1) && op.z1 < 2.85) heads.push(op.z1);
-      }
-    }
-    const zWood = heads.length ? Math.max(...heads) + 0.01 : 2.35;
     each(faces, (f) => {
-      const zTop = Math.min(zWood, f.eave - 0.28);
       const name = String(f.name || "");
       // Сдвиг фазы: юг/восток — дерево с первого простенка; север/запад — со второго.
       let wood = !(
@@ -1389,7 +1418,7 @@ export function paintFacadeFaces(api, faces) {
             const bay = Math.min(1.55, Math.max(0.9, w * 0.38));
             b = Math.min(b, a + bay);
           }
-          if (b - a >= 0.35) cladBand(f, a, b, zBot, zTop, WOOD_OAK, proud);
+          if (b - a >= 0.35) cladToRoof(f, a, b, zBot, WOOD_OAK, proud);
         }
         wood = !wood;
       });
@@ -1401,7 +1430,7 @@ export function paintFacadeFaces(api, faces) {
     const sill = sillOf(f);
     const zTop = sill != null ? Math.min(sill, 1.15) : 1.05;
     const bandDrop = 0.36;
-    // Белая лента чуть снаружи кирпича, без «парения» (proud < 0.1 → без standOff).
+    // Белая лента снаружи стены на толщину пояса; 8 мм зазор до плоскости фронтона.
     const bandProud = 0.055;
     const qw = 0.48;
     const ops = sorted(f);
@@ -1422,19 +1451,7 @@ export function paintFacadeFaces(api, faces) {
       const { left, right } = sideRoom(f, op, 0.11);
       f.place(op.u0 - left, op.u1 + right, op.z0 - 0.12, op.z0 - 0.01, WRIGHT_BAND, bandProud);
     }
-    // Перемычки: и плоские, и косые у фронтонных / 2-го света.
-    for (const op of faceOpenings(f)) {
-      if (op.kind === "door") continue;
-      const { z1L, z1R } = slantHeads(f, op);
-      const { left, right } = sideRoom(f, op, 0.11);
-      const a = op.u0 - left;
-      const b = op.u1 + right;
-      if (Math.abs(z1L - z1R) > 0.02 && typeof f.placeSlope === "function") {
-        f.placeSlope(a, b, z1L, z1L + 0.12, z1R, z1R + 0.12, WRIGHT_BAND, bandProud);
-      } else {
-        f.place(a, b, z1L, z1L + 0.12, WRIGHT_BAND, bandProud);
-      }
-    }
+    wrightHeads(f, bandDrop, bandProud);
     underRoofBand(f, bandDrop, WRIGHT_BAND, bandProud);
   }));
   // Как wright-plaster: те же уровни пояса/обводки; отличие — только материал стены.
@@ -1449,18 +1466,7 @@ export function paintFacadeFaces(api, faces) {
       const { left, right } = sideRoom(f, op, 0.11);
       f.place(op.u0 - left, op.u1 + right, op.z0 - 0.12, op.z0 - 0.01, WRIGHT_BAND, bandProud);
     }
-    for (const op of faceOpenings(f)) {
-      if (op.kind === "door") continue;
-      const { z1L, z1R } = slantHeads(f, op);
-      const { left, right } = sideRoom(f, op, 0.11);
-      const a = op.u0 - left;
-      const b = op.u1 + right;
-      if (Math.abs(z1L - z1R) > 0.02 && typeof f.placeSlope === "function") {
-        f.placeSlope(a, b, z1L, z1L + 0.12, z1R, z1R + 0.12, WRIGHT_BAND, bandProud);
-      } else {
-        f.place(a, b, z1L, z1L + 0.12, WRIGHT_BAND, bandProud);
-      }
-    }
+    wrightHeads(f, bandDrop, bandProud);
     underRoofBand(f, bandDrop, WRIGHT_BAND, bandProud);
   }));
   // Европейский: штукатурка сверху, клинкер до подоконника (как на фото euro-*).
