@@ -17,12 +17,12 @@ import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSe
 import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=55";
 import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=27";
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=41";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=154";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=156";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=127";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=128";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=157";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=64";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=241";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=65";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=247";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
 
@@ -8362,7 +8362,16 @@ tourFurniturePlace = createTourFurniturePlace({
     else if (kind === "update") updateSceneBusy(msg, progress);
     else if (kind === "hide") forceHideSceneBusy();
   },
-  /** После расстановки: только коллизии. Shadow rebuild не трогаем — мебель без castShadow. */
+  /** JSON раскладки готов — сразу W/G/H/L в маску, не ждать GLB. */
+  onWalkLayoutReady: () => {
+    try {
+      const keepHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
+      // Прогреть кэш даже до старта тура; в активном туре — сразу rebuild маски.
+      getTourWalkObstacles(keepHouse, { persist: false });
+      refreshTourFurnitureObstacles();
+    } catch (err) { console.warn(err); }
+  },
+  /** После расстановки: обновить пятна с точных holder-матриц. */
   afterFurnitureReveal: () => {
     const runColliders = () => {
       try { refreshTourFurnitureObstacles(); } catch (err) { console.warn(err); }
@@ -8392,7 +8401,13 @@ function collectWalkPolys(kind) {
     const out = [];
     for (const holder of carFootHolders) {
       if (!holder?.userData?.carFoot) continue;
-      if (!shownNode(holder)) continue;
+      // orphan/detached: parent-цепочка без Scene → shownNode=true, фантом в комнате
+      if (!holder.parent || !shownNode(holder)) continue;
+      let live = false;
+      for (let n = holder; n; n = n.parent) {
+        if (n === scene) { live = true; break; }
+      }
+      if (!live) continue;
       out.push(holder.userData.carFoot);
     }
     return out;
@@ -8413,7 +8428,8 @@ function collectFurnitureWallPolys() {
 
 /** Кэш walk для варианта (память + localStorage) — повторный вход в экскурсию без пересбора. */
 function walkCacheKey(id) {
-  return `house-light-walk-v4:${id}`;
+  // v6: car никогда из кэша (скрытые варианты + устаревший AABB = фантом в комнате)
+  return `house-light-walk-v6:${id}`;
 }
 
 function loadPersistedWalkCache(id) {
@@ -8424,6 +8440,7 @@ function loadPersistedWalkCache(id) {
     if (!data || data.v !== 1 || !Array.isArray(data.foot)) return null;
     for (const foot of data.foot) measureFootPoly(foot);
     if (Array.isArray(data.car)) for (const foot of data.car) measureFootPoly(foot);
+    if (Array.isArray(data.furn)) for (const foot of data.furn) measureFootPoly(foot);
     return data;
   } catch {
     return null;
@@ -8436,6 +8453,7 @@ function persistWalkCache(id, data) {
       v: 1,
       foot: data.foot,
       car: data.car || [],
+      furn: data.furn || [],
     }));
   } catch {
     /* quota */
@@ -8452,20 +8470,22 @@ function getTourWalkObstacles(keepHouse, opts = {}) {
   }
   const carNow = collectWalkPolys("car");
   const footNow = keepHouse ? [] : collectWalkPolys("foot");
-  // реестр пуст (ещё грузятся машины) — взять сохранённый промежуточный снимок
-  const car = carNow.length ? carNow : (cached?.car || []);
+  // Только живые видимые машины. Кэш car запрещён: чужой AABB оказывался у окон.
+  const car = carNow;
   const foot = footNow.length ? footNow : (keepHouse ? [] : (cached?.foot || []));
-  if (carNow.length || footNow.length) {
+  for (const p of car) if (p && !p.kind) p.kind = "car";
+  // Шкафы / стеллажи / гардеробы / кухня — в маске наравне со стенами (W/G/H/L).
+  const furnNow = tourFurniturePlace?.collectWalkPolys?.() || [];
+  const furn = furnNow.length ? furnNow : (cached?.furn || []);
+  if (carNow.length || footNow.length || furnNow.length || (cached?.car?.length)) {
     const next = {
       foot: footNow.length ? footNow : (cached?.foot || []),
-      car: carNow.length ? carNow : (cached?.car || []),
+      car: carNow,
+      furn: furnNow.length ? furnNow : (cached?.furn || []),
     };
     walkCacheByVariant.set(id, next);
     if (persist) persistWalkCache(id, next);
   }
-  for (const p of car) if (p && !p.kind) p.kind = "car";
-  // Шкафы / стеллажи / гардеробы / кухня — непроходимы (collectWalkPolys из furniture-tour-place).
-  const furn = tourFurniturePlace?.collectWalkPolys?.() || [];
   return car.concat(foot).concat(furn);
 }
 
@@ -8538,7 +8558,28 @@ function tourEntryRayHitDist(ox, oy, oz, dx, dy, dz, maxDist) {
   return null;
 }
 
-function startTour(poseOverride = null) {
+/** Полный режим взгляда (pointer lock + мышь). По ?tour=1 — сначала preview без поворота. */
+let tourLookEngaged = false;
+
+function engageTourLook() {
+  if (!tourActive || tourLookEngaged) return;
+  tourLookEngaged = true;
+  document.body.classList.add("tour-look-engaged");
+  tryRequestTourPointerLock();
+}
+
+/** Pointer lock: только после жеста (кнопка или WASD/стрелки). */
+function tryRequestTourPointerLock() {
+  if (!tourActive || tourUiPause || !tourLookEngaged) return;
+  if (document.pointerLockElement === renderer.domElement) return;
+  try {
+    renderer.domElement.requestPointerLock?.();
+  } catch {
+    /* ignore */
+  }
+}
+
+function startTour(poseOverride = null, opts = {}) {
   const keepHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
   const tourReady = keepHouse || !!tourPoseOf[viewVariant];
   if (tourActive || !tourReady) return;
@@ -8579,7 +8620,10 @@ function startTour(poseOverride = null) {
   };
   controls.enabled = false;
   tourActive = true;
+  // ?tour=1 preview: курсор виден, мышь не крутит; WASD/стрелки → полный режим
+  tourLookEngaged = opts.preview !== true;
   document.body.classList.add("tour-active");
+  document.body.classList.toggle("tour-look-engaged", tourLookEngaged);
   // near ≤ GAP_REVEAL (0.02): у углов камера проходит в 2 см от вершины,
   // при большем near торец клиппится и на мгновение «смотрю сквозь стену»
   if (camera.userData._orbitNear == null) camera.userData._orbitNear = camera.near;
@@ -8615,18 +8659,17 @@ function startTour(poseOverride = null) {
   // Свет уже armed с setVariant; только intensity, без visible.
   syncInteriorLights(false);
 
-  // Коллайдеры: кэш + шкафы/кухня сразу (не ждать boot — иначе проходишь сквозь корпус).
+  // Коллайдеры: кэш foot/furn сразу; car — только живые видимые (не из кэша).
   let walkObstacles = [];
   {
     const id = viewVariant;
     let cached = walkCacheByVariant.get(id) || loadPersistedWalkCache(id);
-    if (cached) {
-      walkCacheByVariant.set(id, cached);
-      const car = cached.car || [];
-      for (const p of car) if (p && !p.kind) p.kind = "car";
-      walkObstacles = car.concat(keepHouse ? [] : (cached.foot || []));
-    }
-    const furn = tourFurniturePlace?.collectWalkPolys?.() || [];
+    if (cached) walkCacheByVariant.set(id, cached);
+    const car = collectWalkPolys("car");
+    for (const p of car) if (p && !p.kind) p.kind = "car";
+    walkObstacles = car.concat(keepHouse ? [] : (cached?.foot || []));
+    const furnNow = tourFurniturePlace?.collectWalkPolys?.() || [];
+    const furn = furnNow.length ? furnNow : (cached?.furn || []);
     if (furn.length) walkObstacles = walkObstacles.concat(furn);
   }
   activeTour().start(camera, controls, {
@@ -8639,7 +8682,9 @@ function startTour(poseOverride = null) {
 
   lookPtr = null;
   tourLookIgnoreUntil = performance.now() + 120;
-  if (renderer.domElement.requestPointerLock) renderer.domElement.requestPointerLock();
+  // Preview по ссылке — без lock; кнопка «Экскурсия» — сразу полный режим.
+  if (tourLookEngaged) tryRequestTourPointerLock();
+  else showTourHudNote("WASD / стрелки — ход и полный режим", 4200);
   syncTourButton();
 
   // Тяжёлое после того, как движение уже идёт.
@@ -8671,8 +8716,9 @@ function stopTour(restore) {
   clearTourBootJobs();
   activeTour().stop();
   tourActive = false;
+  tourLookEngaged = false;
   syncRoomCeilingLights();
-  document.body.classList.remove("tour-active");
+  document.body.classList.remove("tour-active", "tour-look-engaged");
   if (camera.userData._orbitNear != null) {
     camera.near = camera.userData._orbitNear;
     delete camera.userData._orbitNear;
@@ -8723,8 +8769,8 @@ window.addEventListener("mousemove", (event) => {
     lookPtr = null;
     return;
   }
-  // Каталог / UI-пауза: мышь не крутит взгляд.
-  if (tourUiPause || furnitureCatalogApi?.isOpen()) {
+  // Preview по ссылке / каталог / UI-пауза: мышь не крутит взгляд.
+  if (!tourLookEngaged || tourUiPause || furnitureCatalogApi?.isOpen()) {
     lookPtr = [event.clientX, event.clientY];
     return;
   }
@@ -8796,6 +8842,7 @@ window.addEventListener("keydown", (event) => {
   // M — каталог (без мыши в pointer lock)
   if (event.code === "KeyM" && !event.ctrlKey && !event.altKey && !event.metaKey) {
     event.preventDefault();
+    if (tourLookEngaged) tryRequestTourPointerLock();
     furnitureCatalogApi?.setOpen(true);
     return;
   }
@@ -8844,6 +8891,8 @@ window.addEventListener("keydown", (event) => {
   if (tourMoveCode(event.code)) {
     event.preventDefault();
     noteFurnControl();
+    // WASD / стрелки: из preview по ссылке — полный режим (курсор скрыт, lock, взгляд)
+    engageTourLook();
     activeTour().setMove(event.code, true);
   }
 });
@@ -8915,9 +8964,7 @@ window.addEventListener("pointerdown", (event) => {
     event.preventDefault();
     return;
   }
-  if (document.pointerLockElement !== renderer.domElement && !tourUiPause) {
-    renderer.domElement.requestPointerLock();
-  }
+  if (tourLookEngaged) tryRequestTourPointerLock();
 });
 
 window.addEventListener("wheel", (event) => {
@@ -9198,7 +9245,7 @@ window.__house = {
   planToWorld,
   worldToPlan,
   tour: () => activeTour(),
-  startTour: () => startTour(),
+  startTour: (pose, opts) => startTour(pose, opts),
   stopTour: () => stopTour(true),
   getVariant: () => viewVariant,
   collectFurnWalk: () => tourFurniturePlace?.collectWalkPolys?.() || [],
@@ -9216,6 +9263,12 @@ furnitureCatalogApi = mountFurnitureCatalog({
       tourFurniturePlace.setCatalog(items);
       tourFurniturePlace.loadVariant();
     }
+  },
+  onBlockWalkChange: (id, blockWalk) => {
+    try {
+      tourFurniturePlace?.setItemBlockWalk?.(id, blockWalk);
+      refreshTourFurnitureObstacles();
+    } catch (err) { console.warn(err); }
   },
   onOpenChange: (open) => {
     if (open && tourFurniturePlace?.warmEntireCatalog) {
@@ -9255,6 +9308,9 @@ furnitureCatalogApi = mountFurnitureCatalog({
     renderer.domElement.requestPointerLock?.();
   },
 });
+if (window.houseAuthor?.onChange) {
+  window.houseAuthor.onChange(() => furnitureCatalogApi?.syncBlockWalkEditable?.());
+}
 
 // M вне экскурсии тоже открывает каталог (если фокус не в поле ввода)
 window.addEventListener("keydown", (event) => {
@@ -9499,7 +9555,7 @@ async function makeStyleThumbs() {
 // Задержка — чтобы каталог мебели и ленивые коллайдеры успели подняться.
 if (tourPoseFromUrl) {
   window.setTimeout(() => {
-    if (!tourActive && tourPoseFromUrl) startTour(tourPoseFromUrl);
+    if (!tourActive && tourPoseFromUrl) startTour(tourPoseFromUrl, { preview: true });
   }, 400);
 }
 

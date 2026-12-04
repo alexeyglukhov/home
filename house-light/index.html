@@ -370,6 +370,12 @@
   .catalog-id { font-size: 18px; font-weight: 700; letter-spacing: 0.04em; }
   .catalog-name { font-size: 12.5px; line-height: 1.3; }
   .catalog-meta { font-size: 11px; color: #5c5348; min-height: 1.2em; }
+  .catalog-walk {
+    display: flex; align-items: center; gap: 6px; margin-top: 4px;
+    font-size: 11.5px; color: #3c3428; cursor: pointer; user-select: none;
+  }
+  .catalog-walk input { margin: 0; accent-color: #6b5a45; }
+  .catalog-walk input:disabled { cursor: not-allowed; opacity: 0.55; }
   #furniture-catalog-status {
     margin: 0; padding: 0 16px 12px; min-height: 1.2em; font-size: 13px;
   }
@@ -395,6 +401,11 @@
   body.tour-active #auth-badge,
   body.tour-active #prints {
     display: none !important;
+  }
+  /* Полный режим экскурсии (после WASD/стрелок): курсор скрыт. По ссылке — курсор виден. */
+  body.tour-active.tour-look-engaged,
+  body.tour-active.tour-look-engaged canvas {
+    cursor: none !important;
   }
 
   /* Без inset:0 — иначе wheel/зум часто не доходит до canvas, хотя rotate работает. */
@@ -894,7 +905,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=1655");
+if (!window.__houseOpenStyles) import("./app.js?v=1692");
 </script>
 </body>
 </html>

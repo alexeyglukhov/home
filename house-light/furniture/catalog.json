@@ -298,7 +298,8 @@
     210
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/two-door-wardrobe-original-interior-furnishing-34cd4585"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/two-door-wardrobe-original-interior-furnishing-34cd4585",
+   "blockWalk": true
   },
   {
    "id": "W02",
@@ -311,7 +312,8 @@
     210
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/three-door-wardrobe-original-interior-furnishing-4bc43436"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/three-door-wardrobe-original-interior-furnishing-4bc43436",
+   "blockWalk": true
   },
   {
    "id": "W03",
@@ -324,7 +326,8 @@
     230
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/sliding-door-wardrobe-original-interior-furnishing-36f92e08"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/sliding-door-wardrobe-original-interior-furnishing-36f92e08",
+   "blockWalk": true
   },
   {
    "id": "W04",
@@ -337,7 +340,8 @@
     212
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/linea-120-textile-panel-wardrobe-d7898f5e"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/linea-120-textile-panel-wardrobe-d7898f5e",
+   "blockWalk": true
   },
   {
    "id": "W05",
@@ -350,7 +354,8 @@
     209
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/angle-corner-wardrobe-f2608372"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/angle-corner-wardrobe-f2608372",
+   "blockWalk": true
   },
   {
    "id": "W06",
@@ -363,7 +368,8 @@
     132
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/tier-65-tall-drawer-chest-8db735a7"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/tier-65-tall-drawer-chest-8db735a7",
+   "blockWalk": true
   },
   {
    "id": "W07",
@@ -376,7 +382,8 @@
     204
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/screen-shoji-wardrobe-dad72a5d"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/screen-shoji-wardrobe-dad72a5d",
+   "blockWalk": true
   },
   {
    "id": "W08",
@@ -389,7 +396,8 @@
     148
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/breeze-louvered-cabinet-0214540b"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/breeze-louvered-cabinet-0214540b",
+   "blockWalk": true
   },
   {
    "id": "W09",
@@ -402,7 +410,8 @@
     204
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/heirloom-mirrored-armoire-8383f8ba"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/heirloom-mirrored-armoire-8383f8ba",
+   "blockWalk": true
   },
   {
    "id": "W10",
@@ -415,7 +424,8 @@
     204
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/heirloom-mirrored-armoire-8383f8ba"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/heirloom-mirrored-armoire-8383f8ba",
+   "blockWalk": true
   },
   {
    "id": "G01",
@@ -428,7 +438,8 @@
     208
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/rail-open-wardrobe-971aa06b"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/rail-open-wardrobe-971aa06b",
+   "blockWalk": true
   },
   {
    "id": "G02",
@@ -441,7 +452,8 @@
     167
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/open-clothes-rail-original-interior-furnishing-911481fb"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/open-clothes-rail-original-interior-furnishing-911481fb",
+   "blockWalk": true
   },
   {
    "id": "G03",
@@ -454,7 +466,8 @@
     220
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/walk-in-hanging-module-original-interior-furnishing-fecff0c5"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/walk-in-hanging-module-original-interior-furnishing-fecff0c5",
+   "blockWalk": true
   },
   {
    "id": "G04",
@@ -467,7 +480,8 @@
     220
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/walk-in-shelf-module-original-interior-furnishing-8c4f9190"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/walk-in-shelf-module-original-interior-furnishing-8c4f9190",
+   "blockWalk": true
   },
   {
    "id": "G05",
@@ -480,7 +494,8 @@
     120
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/walk-in-drawer-module-original-interior-furnishing-377c0d94"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/walk-in-drawer-module-original-interior-furnishing-377c0d94",
+   "blockWalk": true
   },
   {
    "id": "G06",
@@ -493,7 +508,8 @@
     220
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/corner-closet-module-original-interior-furnishing-528b77a5"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/corner-closet-module-original-interior-furnishing-528b77a5",
+   "blockWalk": true
   },
   {
    "id": "G07",
@@ -506,7 +522,8 @@
     215
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/open-wardrobe-original-hotel-furnishing-748bf323"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/open-wardrobe-original-hotel-furnishing-748bf323",
+   "blockWalk": true
   },
   {
    "id": "G08",
@@ -519,7 +536,8 @@
     110
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/hanging-six-closet-organizer-857ea1a0"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/hanging-six-closet-organizer-857ea1a0",
+   "blockWalk": true
   },
   {
    "id": "C01",
@@ -857,7 +875,8 @@
     200
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/larder-90-kitchen-pantry-fd0abc4f"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/larder-90-kitchen-pantry-fd0abc4f",
+   "blockWalk": true
   },
   {
    "id": "H02",
@@ -870,7 +889,8 @@
     90
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/block-120-butcher-block-kitchen-island-aa83dfa6"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/block-120-butcher-block-kitchen-island-aa83dfa6",
+   "blockWalk": true
   },
   {
    "id": "H03",
@@ -883,7 +903,8 @@
     91
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/prep-kitchen-trolley-ebc94ffb"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/prep-kitchen-trolley-ebc94ffb",
+   "blockWalk": true
   },
   {
    "id": "H04",
@@ -896,7 +917,8 @@
     75
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-ff622f5c"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-ff622f5c",
+   "blockWalk": true
   },
   {
    "id": "H05",
@@ -909,7 +931,8 @@
     75
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-drawer-3206f869"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-drawer-3206f869",
+   "blockWalk": true
   },
   {
    "id": "H06",
@@ -922,7 +945,8 @@
     55
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-upper-fe11901d"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-upper-fe11901d",
+   "blockWalk": true
   },
   {
    "id": "H07",
@@ -935,7 +959,8 @@
     55
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-upper-double-f347769c"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-upper-double-f347769c",
+   "blockWalk": true
   },
   {
    "id": "H08",
@@ -948,7 +973,8 @@
     35
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-upper-low-7e6746d7"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-cabinet-upper-low-7e6746d7",
+   "blockWalk": true
   },
   {
    "id": "H20",
@@ -961,7 +987,8 @@
     85
    ],
    "license": "CC0",
-   "source": "https://3dassets.dev/assets/home-appliances-and-utility-washer-dryer-combo-baabd520"
+   "source": "https://3dassets.dev/assets/home-appliances-and-utility-washer-dryer-combo-baabd520",
+   "blockWalk": true
   },
   {
    "id": "H21",
@@ -974,7 +1001,8 @@
     85
    ],
    "license": "CC0",
-   "source": "https://3dassets.dev/assets/home-appliances-and-utility-tumble-dryer-vented-912acb1d"
+   "source": "https://3dassets.dev/assets/home-appliances-and-utility-tumble-dryer-vented-912acb1d",
+   "blockWalk": true
   },
   {
    "id": "H18",
@@ -987,7 +1015,8 @@
     185
    ],
    "license": "CC0",
-   "source": "https://3dassets.dev/assets/home-appliances-and-utility-fridge-freezer-freestandin-c577bb9f"
+   "source": "https://3dassets.dev/assets/home-appliances-and-utility-fridge-freezer-freestandin-c577bb9f",
+   "blockWalk": true
   },
   {
    "id": "H19",
@@ -1000,7 +1029,8 @@
     180
    ],
    "license": "CC0",
-   "source": "https://3dassets.dev/assets/home-appliances-and-utility-fridge-french-door-6b1493b2"
+   "source": "https://3dassets.dev/assets/home-appliances-and-utility-fridge-french-door-6b1493b2",
+   "blockWalk": true
   },
   {
    "id": "H22",
@@ -1013,7 +1043,8 @@
     86
    ],
    "license": "CC0",
-   "source": "https://3dassets.dev/assets/home-appliances-and-utility-chest-freezer-ef4b6c7f"
+   "source": "https://3dassets.dev/assets/home-appliances-and-utility-chest-freezer-ef4b6c7f",
+   "blockWalk": true
   },
   {
    "id": "H23",
@@ -1026,7 +1057,8 @@
     97
    ],
    "license": "CC0",
-   "source": "https://3dassets.dev/assets/restaurant-kitchen-and-dining-chest-freezer-63360b2f"
+   "source": "https://3dassets.dev/assets/restaurant-kitchen-and-dining-chest-freezer-63360b2f",
+   "blockWalk": true
   },
   {
    "id": "H10",
@@ -1039,7 +1071,8 @@
     93
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/cook-range-large-appliance-cbf198df"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/cook-range-large-appliance-cbf198df",
+   "blockWalk": true
   },
   {
    "id": "H11",
@@ -1052,7 +1085,8 @@
     5
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/induct-four-cooking-appliance-7d158c11"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/induct-four-cooking-appliance-7d158c11",
+   "blockWalk": true
   },
   {
    "id": "H12",
@@ -1065,7 +1099,8 @@
     90
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-stove-5be499b8"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/kitchen-stove-5be499b8",
+   "blockWalk": true
   },
   {
    "id": "H13",
@@ -1078,7 +1113,8 @@
     106
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/counter-160-breakfast-bar-peninsula-25eb8323"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/counter-160-breakfast-bar-peninsula-25eb8323",
+   "blockWalk": true
   },
   {
    "id": "H14",
@@ -1091,7 +1127,8 @@
     78
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/trace-180-walnut-sideboard-32858583"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/trace-180-walnut-sideboard-32858583",
+   "blockWalk": true
   },
   {
    "id": "H15",
@@ -1104,7 +1141,8 @@
     80
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/roll-110-tambour-cabinet-e9f93212"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/roll-110-tambour-cabinet-e9f93212",
+   "blockWalk": true
   },
   {
    "id": "H16",
@@ -1117,7 +1155,8 @@
     90
    ],
    "license": "CC0",
-   "source": "https://polyhaven.com/a/electric_stove"
+   "source": "https://polyhaven.com/a/electric_stove",
+   "blockWalk": true
   },
   {
    "id": "H17",
@@ -1130,7 +1169,8 @@
     188
    ],
    "license": "CC0",
-   "source": "https://polyhaven.com/a/drawer_cabinet"
+   "source": "https://polyhaven.com/a/drawer_cabinet",
+   "blockWalk": true
   },
   {
    "id": "N01",
@@ -1881,7 +1921,8 @@
     200
    ],
    "license": "CC0",
-   "source": "https://www.innerscene.com/tools/library/3d-parts/office-bookcase-800-x-400-x-1900-with-glass-doors-over-solid-fd1da79f"
+   "source": "https://www.innerscene.com/tools/library/3d-parts/office-bookcase-800-x-400-x-1900-with-glass-doors-over-solid-fd1da79f",
+   "blockWalk": true
   }
  ]
 }

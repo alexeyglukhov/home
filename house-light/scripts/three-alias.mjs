@@ -10,5 +10,10 @@ export async function resolve(specifier, context, nextResolve) {
   if (specifier === "three") {
     return nextResolve(threeUrl, context);
   }
+  // browser cache-bust ?v=N — в Node убрать query
+  const q = specifier.indexOf("?");
+  if (q > 0 && /\.\w+$/.test(specifier.slice(0, q))) {
+    return nextResolve(specifier.slice(0, q), context);
+  }
   return nextResolve(specifier, context);
 }

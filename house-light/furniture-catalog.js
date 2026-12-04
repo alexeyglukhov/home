@@ -40,7 +40,9 @@ export function mountFurnitureCatalog(hooks = {}) {
   const loadModelScene = hooks.loadModelScene || null;
   let onReady = hooks.onReady || null;
   let onOpenChange = hooks.onOpenChange || null;
+  let onBlockWalkChange = hooks.onBlockWalkChange || null;
   let itemsRef = [];
+  const CATALOG_API = "/api/furniture-catalog";
 
   let renderer = null;
   let stage = null;
@@ -349,6 +351,24 @@ export function mountFurnitureCatalog(hooks = {}) {
       const meta = document.createElement("span");
       meta.className = "catalog-meta";
       meta.textContent = sizeLabel(item.cm);
+      const walkLab = document.createElement("label");
+      walkLab.className = "catalog-walk";
+      const walkCb = document.createElement("input");
+      walkCb.type = "checkbox";
+      walkCb.className = "catalog-block-walk";
+      walkCb.checked = !!item.blockWalk;
+      walkCb.title = "Непроходимый в экскурсии (в маске со стенами)";
+      walkCb.setAttribute("aria-label", `Непроходимый ${item.id}`);
+      const walkTxt = document.createElement("span");
+      walkTxt.textContent = "Непроходимый";
+      walkLab.append(walkCb, walkTxt);
+      // checkbox внутри button — стопим, чтобы не срабатывал pick/dblclick
+      walkLab.addEventListener("click", (ev) => ev.stopPropagation());
+      walkLab.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+      walkLab.addEventListener("dblclick", (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      });
       canvas.addEventListener("pointerdown", onPreviewPointerDown);
       canvas.addEventListener("pointermove", onPreviewPointerMove);
       canvas.addEventListener("pointerup", onPreviewPointerUp);
@@ -356,20 +376,81 @@ export function mountFurnitureCatalog(hooks = {}) {
       canvas.addEventListener("click", onPreviewClick, true);
       canvas.addEventListener("dblclick", onPreviewClick, true);
       canvas.addEventListener("contextmenu", onPreviewContextMenu);
-      card.append(canvas, caption, name, meta);
+      card.append(canvas, caption, name, meta, walkLab);
       grid.append(card);
       const view = viewForItem(item);
       const entry = {
-        item, card, canvas, ctx, pivot: null, ready: false, failed: false, queued: false,
+        item, card, canvas, ctx, walkCb, pivot: null, ready: false, failed: false, queued: false,
         theta: view.theta, phi: view.phi, target: view.target,
       };
+      walkCb.addEventListener("change", () => {
+        void applyBlockWalk(entry, walkCb.checked);
+      });
       entryByCanvas.set(canvas, entry);
       paintPlaceholder(entry);
       cards.push(entry);
     }
+    syncBlockWalkEditable();
     activeGroup = "all";
     // Превью не греем на старте страницы — иначе тихий parse дублирует
     // warmEntireCatalog и фризит UI без scene-busy. Прогрев при открытии (M).
+  }
+
+  function isAuthor() {
+    return !!(window.houseAuthor && window.houseAuthor.isAuthor);
+  }
+
+  function syncBlockWalkEditable() {
+    const ok = isAuthor();
+    for (const entry of cards) {
+      if (!entry.walkCb) continue;
+      entry.walkCb.disabled = !ok;
+      entry.walkCb.title = ok
+        ? "Непроходимый в экскурсии (в маске со стенами)"
+        : "Только автор может менять непроходимость";
+    }
+  }
+
+  async function applyBlockWalk(entry, blockWalk) {
+    const item = entry.item;
+    const prev = !!item.blockWalk;
+    if (!isAuthor()) {
+      entry.walkCb.checked = prev;
+      if (status) status.textContent = "Непроходимость меняет только автор.";
+      return;
+    }
+    if (blockWalk) item.blockWalk = true;
+    else delete item.blockWalk;
+    entry.walkCb.checked = !!item.blockWalk;
+    if (typeof onBlockWalkChange === "function") {
+      try { onBlockWalkChange(item.id, !!item.blockWalk, item); } catch (err) { console.warn(err); }
+    }
+    try {
+      const res = await fetch(CATALOG_API, {
+        method: "PUT",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: item.id, blockWalk: !!item.blockWalk }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `HTTP ${res.status}`);
+      }
+      if (status) {
+        status.textContent = item.blockWalk
+          ? `${item.id}: непроходимый · маска обновлена`
+          : `${item.id}: проходимый · маска обновлена`;
+      }
+    } catch (err) {
+      console.warn("blockWalk save", err);
+      if (prev) item.blockWalk = true;
+      else delete item.blockWalk;
+      entry.walkCb.checked = !!item.blockWalk;
+      if (typeof onBlockWalkChange === "function") {
+        try { onBlockWalkChange(item.id, !!item.blockWalk, item); } catch { /* ignore */ }
+      }
+      if (status) status.textContent = `Не сохранилось ${item.id}: ${err.message || err}`;
+    }
   }
 
   function applyFilter() {
@@ -599,6 +680,7 @@ export function mountFurnitureCatalog(hooks = {}) {
         last = 0;
         requestAnimationFrame(frame);
       }
+      syncBlockWalkEditable();
       applyFilter();
       search.focus();
       updateStatus();
@@ -664,7 +746,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     }
   }, true);
 
-  fetch(fileUrl("catalog.json") + "?v=31")
+  fetch(fileUrl("catalog.json") + "?v=32")
     .then((response) => response.json())
     .then(build)
     .catch(() => {
@@ -675,6 +757,8 @@ export function mountFurnitureCatalog(hooks = {}) {
     setOnPick(fn) { onPick = fn; },
     setOnReady(fn) { onReady = fn; },
     setOnOpenChange(fn) { onOpenChange = fn; },
+    setOnBlockWalkChange(fn) { onBlockWalkChange = fn; },
+    syncBlockWalkEditable,
     setOpen,
     isOpen: () => open,
     toggle() { setOpen(!open); },

@@ -25,7 +25,7 @@ try {
 }
 const cache = new Map();
 const HINT_IDLE_TOUR =
-  "WASD — ход · мышь — взгляд · −/= — узкий/широкий фокус · 1–9 — скорость · L — ссылка на позу · Esc — стоп · мебель — только в осмотре без крыши";
+  "WASD / стрелки — ход · мышь — взгляд · −/= — узкий/широкий фокус · 1–9 — скорость · L — ссылка на позу · Esc — стоп · мебель — только в осмотре без крыши";
 const HINT_IDLE_VIEW =
   "M — каталог · клик — выбор · Shift/Ctrl+клик — группа · E — правка · C — копия · X — удалить · H — равная высота · J — равная ширина · L — ссылка на сцену · Ctrl+Z";
 const HINT_PLACE_TOUR =
@@ -435,12 +435,13 @@ async function waitControlSlot(_minQuietMs = 100, onWait = null) {
   await yieldFrame();
 }
 
-/** Пока идёт экскурсия — не жжём главный поток parse/compile (FPS на ходу). */
-async function waitWhileTouring(isTourFn, seqStill) {
-  if (typeof isTourFn !== "function") return;
-  while (isTourFn() && (!seqStill || seqStill())) {
-    await yieldIdle(600);
-  }
+/**
+ * Раньше ждали выхода из экскурсии перед текстурами/показом — при входе
+ * в тур сразу после старта прогрев «замирал». Теперь как при редактировании:
+ * куски с yieldFrame, без стопа на время тура.
+ */
+async function waitWhileTouring(_isTourFn, _seqStill) {
+  /* no-op */
 }
 
 /**
@@ -5305,6 +5306,7 @@ export function createTourFurniturePlace(opts) {
     if (seq !== loadSeq) return;
     while (placed.children.length) placed.remove(placed.children[0]);
     records.length = 0;
+    layoutItemsCache = [];
     undoStack.length = 0;
     editingRec = null;
     placeIntent = "insert";
@@ -5343,6 +5345,11 @@ export function createTourFurniturePlace(opts) {
       if (!data?.uid || seen.has(data.uid)) continue;
       seen.add(data.uid);
       items.push(data);
+    }
+    layoutItemsCache = items.slice();
+    // Сразу отдать пятна W/G/H/L в коллизии/маску — не ждать GLB.
+    if (typeof opts.onWalkLayoutReady === "function") {
+      try { opts.onWalkLayoutReady(); } catch (err) { console.warn("onWalkLayoutReady", err); }
     }
     const spawnJobs = [];
     for (const data of items) {
@@ -5510,7 +5517,9 @@ export function createTourFurniturePlace(opts) {
           `Мебель… показ ${shown}/${toReveal.length}`,
           0.90 + 0.09 * (shown / Math.max(1, toReveal.length)),
         );
-        if (!pageHidden() && renderer && camera && scene && !isTourActive()) {
+        // compile и в экскурсии: куски с yieldFrame, иначе при входе в тур
+        // сразу после старта шейдеры так и не прогреваются.
+        if (!pageHidden() && renderer && camera && scene) {
           try {
             await compileObjectsSliced(
               renderer,
@@ -5557,22 +5566,16 @@ export function createTourFurniturePlace(opts) {
         }
       }, 1000);
 
-      // Машины: только вне экскурсии (parse+compile GLB на ходу = просадки FPS).
+      // Машины: и в экскурсии (с yield), иначе при старте «сразу в тур»
+      // Y01/Y02 так и не появляются до выхода.
       if (carJobs.length && seq === loadSeq) {
         const carSeq = seq;
         setTimeout(() => {
           if (carSeq !== loadSeq) return;
           (async () => {
-            while (carSeq === loadSeq && isTourActive()) {
-              await yieldIdle(1200);
-            }
             if (carSeq !== loadSeq) return;
             for (const job of carJobs) {
               if (carSeq !== loadSeq) break;
-              if (isTourActive()) {
-                while (carSeq === loadSeq && isTourActive()) await yieldIdle(800);
-                if (carSeq !== loadSeq) break;
-              }
               await waitControlSlot(0);
               if (carSeq !== loadSeq) break;
               await yieldIdle(400);
@@ -6278,17 +6281,34 @@ export function createTourFurniturePlace(opts) {
     }
   }
 
-  /** Шкафы, стеллажи, гардеробы и кухня (H) — непроходимы в экскурсии как стены.
-   *  K — кровати, сквозь них ходят, как раньше. */
+  /** Запасной список групп, если в каталоге ещё нет явного blockWalk. */
   const BLOCK_WALK_GROUPS = new Set(["W", "G", "H", "L"]);
+  /** Раскладка с сервера — пятна для маски до готовности GLB/holder. */
+  let layoutItemsCache = [];
 
   function furnitureBlocksWalk(recOrId, data) {
     const id = typeof recOrId === "string"
       ? recOrId
       : (recOrId?.data?.id || recOrId?.itemId || data?.id || "");
     const item = catalogById.get(id);
+    if (item && Object.prototype.hasOwnProperty.call(item, "blockWalk")) {
+      return !!item.blockWalk;
+    }
     const g = item?.group || (typeof id === "string" && id.length ? id[0] : "");
     return BLOCK_WALK_GROUPS.has(g);
+  }
+
+  /** Каталог: сменить непроходимость и сбросить кэш пятна на holder. */
+  function setItemBlockWalk(id, blockWalk) {
+    const item = catalogById.get(id);
+    if (!item) return false;
+    if (blockWalk) item.blockWalk = true;
+    else delete item.blockWalk;
+    for (const rec of records) {
+      if ((rec.data?.id || rec.itemId) !== id) continue;
+      if (rec.holder) delete rec.holder.userData.furnWalk;
+    }
+    return true;
   }
 
   /**
@@ -6367,6 +6387,59 @@ export function createTourFurniturePlace(opts) {
     return poly;
   }
 
+  /**
+   * Пятно W/G/H/L из записи раскладки (plan x/y/yaw + cm), без holder/GLB.
+   * Нужно для nav-mask сразу при старте тура, пока модели ещё грузятся.
+   */
+  function walkPolyFromLayoutData(data) {
+    if (!data || data.wall) return null;
+    if (!furnitureBlocksWalk(data.id, data)) return null;
+    if (!Number.isFinite(data.x) || !Number.isFinite(data.y)) return null;
+    const PAD = 0.01;
+    const sx = Math.abs(data.sx || 1);
+    const sz = Math.abs(data.sz || 1);
+    let baseW = data.cmW || 0.8;
+    let baseD = data.cmD || 0.8;
+    const fitted = metaEntry(data.id)?.fittedM;
+    if (fitted?.w > 0.05 && fitted?.d > 0.05) {
+      if (baseW > fitted.w * 1.35) baseW = fitted.w;
+      if (baseD > fitted.d * 1.35) baseD = fitted.d;
+      if (sx > 1.05 && baseW > fitted.w * sx * 0.88) baseW = fitted.w;
+      if (sz > 1.05 && baseD > fitted.d * sz * 0.88) baseD = fitted.d;
+    }
+    const w = Math.max(0.25, baseW * sx + 2 * PAD);
+    const d = Math.max(0.25, baseD * sz + 2 * PAD);
+    const hw = w * 0.5;
+    const hd = d * 0.5;
+    const [cx, cz] = planToWorld(data.x, data.y);
+    const yaw = data.yaw || 0;
+    const c = Math.cos(yaw);
+    const s = Math.sin(yaw);
+    const corners = [
+      [-hw, -hd],
+      [hw, -hd],
+      [hw, hd],
+      [-hw, hd],
+    ].map(([lx, lz]) => [
+      cx + lx * c + lz * s,
+      cz - lx * s + lz * c,
+    ]);
+    let minEdge = Infinity;
+    let maxEdge = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i];
+      const b = corners[(i + 1) % 4];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < minEdge) minEdge = len;
+      if (len > maxEdge) maxEdge = len;
+    }
+    corners.minEdge = minEdge;
+    corners.maxEdge = maxEdge;
+    corners.kind = "furn-wall";
+    corners.fromLayout = true;
+    return corners;
+  }
+
   function pointInFurnPoly(px, py, poly) {
     let inside = false;
     for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
@@ -6427,7 +6500,26 @@ export function createTourFurniturePlace(opts) {
     };
     const [ax, ay] = longDir(a);
     const [bx, by] = longDir(b);
-    return Math.abs(ax * bx + ay * by) > 0.85;
+    if (Math.abs(ax * bx + ay * by) > 0.85) return true;
+    // почти квадрат (кухня 0.6×0.7): longDir скачет между осями — ряд по
+    // вектору центров, если у обоих есть ребро вдоль него
+    const nearSquare = (p) => (p.maxEdge || 1) <= (p.minEdge || 1) * 1.4 + 0.05;
+    if (!(nearSquare(a) || nearSquare(b)) || dist < 1e-6) return false;
+    const ux = (bcx - acx) / dist;
+    const uy = (bcy - acy) / dist;
+    const hasEdgeAlong = (poly) => {
+      for (let i = 0; i < poly.length; i++) {
+        const p = poly[i];
+        const q = poly[(i + 1) % poly.length];
+        const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (len < 0.35) continue;
+        const tx = (q[0] - p[0]) / len;
+        const ty = (q[1] - p[1]) / len;
+        if (Math.abs(tx * ux + ty * uy) > 0.85) return true;
+      }
+      return false;
+    };
+    return hasEdgeAlong(a) && hasEdgeAlong(b);
   }
 
   function unionFurnCluster(cluster) {
@@ -6482,11 +6574,21 @@ export function createTourFurniturePlace(opts) {
 
   /** Пятна непроходимой мебели (W/G/H/L). Пересекающиеся в ряду — один объём. */
   function collectWalkPolys() {
-    const raw = [];
+    // База — JSON раскладка (маска = стены + W/G/H/L сразу, не ждать GLB).
+    // Holder с world-матрицей перекрывает ту же uid, когда модель уже на сцене.
+    const byKey = new Map();
+    for (const data of layoutItemsCache) {
+      const poly = walkPolyFromLayoutData(data);
+      if (!poly) continue;
+      byKey.set(data.uid || `${data.id}:${data.x}:${data.y}`, poly);
+    }
     for (const rec of records) {
       const poly = ensureHolderWalkPoly(rec);
-      if (poly) raw.push(poly);
+      if (!poly) continue;
+      const data = rec.data;
+      byKey.set(data?.uid || `${data?.id}:${data?.x}:${data?.y}`, poly);
     }
+    const raw = [...byKey.values()];
     // Стены: шкафы по разные стороны стены не сливаем, иначе общий
     // прямоугольник кластера перекрывает стену вместе с дверным проёмом.
     let walls = [];
@@ -6674,9 +6776,13 @@ export function createTourFurniturePlace(opts) {
         out.push(cluster[0]);
       } else {
         const union = unionFurnCluster(cluster);
-        // общий прямоугольник не должен залезать в стену или перекрывать
-        // дверной проём и подход к нему (запечатает дверь)
-        if (polyCrossesWall(union) || unionBlocksDoor(union)) out.push(...cluster);
+        // Дверь/подход — не запечатывать общим пятном.
+        // Ряд у стены: каждый шкаф уже касается стены, union тоже — это норма,
+        // иначе остаются отдельные квадраты и экскурсия прыгает по швам.
+        // Режем только если union врезался в стену сильнее, чем части.
+        if (unionBlocksDoor(union)) out.push(...cluster);
+        else if (polyCrossesWall(union)
+          && !cluster.every((p) => polyCrossesWall(p))) out.push(...cluster);
         else out.push(union);
       }
     }
@@ -6719,6 +6825,7 @@ export function createTourFurniturePlace(opts) {
     onTourStop,
     onVariantChange,
     collectWalkPolys,
+    setItemBlockWalk,
     loadVariant,
     isPlacing: () => mode === "place",
     blocksOrbit,

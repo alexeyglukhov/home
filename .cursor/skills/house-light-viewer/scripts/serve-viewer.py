@@ -31,7 +31,9 @@ ROOT = Path.cwd().resolve()
 LIKES_PATH = ROOT / "data" / "style-likes.json"
 FURNITURE_DIR = ROOT / "data" / "furniture"
 FURNITURE_META_PATH = ROOT / "furniture" / "model-meta.json"
+FURNITURE_CATALOG_PATH = ROOT / "furniture" / "catalog.json"
 THUMBS_DIR = ROOT / "style-thumbs"
+SAFE_CATALOG_ID = __import__("re").compile(r"^[A-Za-z][A-Za-z0-9]{0,15}$")
 TV_EXTS = {".gif", ".mp4", ".webm", ".mov", ".m4v"}
 
 
@@ -187,6 +189,74 @@ def read_furniture_meta() -> dict:
         "updated": raw.get("updated"),
         "models": models,
     }
+
+
+def read_furniture_catalog() -> dict:
+    try:
+        raw = json.loads(FURNITURE_CATALOG_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {"license": "", "credit": "", "groups": [], "items": []}
+    except (OSError, json.JSONDecodeError):
+        return {"license": "", "credit": "", "groups": [], "items": []}
+    if not isinstance(raw, dict):
+        return {"license": "", "credit": "", "groups": [], "items": []}
+    items = raw.get("items", [])
+    if not isinstance(items, list):
+        items = []
+    return {
+        "license": raw.get("license") or "",
+        "credit": raw.get("credit") or "",
+        "groups": raw.get("groups") if isinstance(raw.get("groups"), list) else [],
+        "items": items,
+    }
+
+
+def patch_catalog_block_walk(data: dict) -> dict | None:
+    """Обновить blockWalk у позиций каталога (непроходимая мебель для маски)."""
+    if not isinstance(data, dict):
+        return None
+    patches: dict[str, bool] = {}
+    if isinstance(data.get("id"), str) and data["id"]:
+        patches[data["id"]] = bool(data.get("blockWalk"))
+    raw_items = data.get("items")
+    if isinstance(raw_items, dict):
+        for mid, val in raw_items.items():
+            if isinstance(mid, str) and mid:
+                patches[mid] = bool(val)
+    elif isinstance(raw_items, list):
+        for entry in raw_items:
+            if not isinstance(entry, dict):
+                continue
+            mid = entry.get("id")
+            if isinstance(mid, str) and mid:
+                patches[mid] = bool(entry.get("blockWalk"))
+    if not patches:
+        return None
+    for mid in patches:
+        if not SAFE_CATALOG_ID.match(mid):
+            return None
+    catalog = read_furniture_catalog()
+    by_id = {}
+    for item in catalog["items"]:
+        if isinstance(item, dict) and isinstance(item.get("id"), str):
+            by_id[item["id"]] = item
+    changed = []
+    for mid, block in patches.items():
+        item = by_id.get(mid)
+        if not item:
+            continue
+        if block:
+            item["blockWalk"] = True
+        else:
+            item.pop("blockWalk", None)
+        changed.append({"id": mid, "blockWalk": bool(block)})
+    if not changed:
+        return None
+    FURNITURE_CATALOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    tmp = FURNITURE_CATALOG_PATH.with_suffix(".tmp")
+    tmp.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tmp.replace(FURNITURE_CATALOG_PATH)
+    return {"ok": True, "items": changed}
 
 
 def write_furniture_meta(data: dict) -> dict | None:
@@ -393,6 +463,17 @@ class Handler(SimpleHTTPRequestHandler):
             saved = write_furniture_meta(data)
             if saved is None:
                 self.send_json(HTTPStatus.BAD_REQUEST, {"error": "bad_meta"})
+                return
+            self.send_json(HTTPStatus.OK, saved)
+            return
+        if path == "/api/furniture-catalog":
+            if not self.is_author():
+                self.send_json(HTTPStatus.UNAUTHORIZED, {"error": "author_required"})
+                return
+            data = self.read_json()
+            saved = patch_catalog_block_walk(data)
+            if saved is None:
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "bad_catalog"})
                 return
             self.send_json(HTTPStatus.OK, saved)
             return
