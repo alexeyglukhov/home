@@ -1,9 +1,9 @@
 {
   "v": 1,
   "format": "HLFP",
-  "glbV": 16,
+  "glbV": 17,
   "count": 136,
-  "bytes": 47179112,
-  "sha256": "e6bee5b695c2c1f4045067778efe74bb23c7255b5bef937505841695a80ab99d",
-  "updated": "2026-12-03T15:23:15.858Z"
+  "bytes": 40863840,
+  "sha256": "26978de427fcf14a209b4d5703e84d1f42a403e7d8b11555a71fb71f59d22de6",
+  "updated": "2026-12-04T07:04:33.760Z"
 }

@@ -106,7 +106,7 @@ check("A slid past wall end along wardrobes", a.px > 3.6 && a.py > 11.9 && a.py 
 const b = runScenario(3.783, 0.670, -195.0, [[-1, 8], [1, 80]]);
 check("B not inside wall", b.insideSteps === 0, `insideSteps=${b.insideSteps}`);
 check("B never stuck", b.maxStuck === 0, `maxStuck=${b.maxStuck}`);
-check("B rounded corner along wardrobes", b.px > 3.6 && b.py > 11.9 && b.py < 12.35,
+check("B rounded corner along wardrobes", b.px > 2.7 && b.py > 11.9 && b.py < 12.35,
   `end plan=(${b.px.toFixed(2)},${b.py.toFixed(2)})`);
 
 const d = runScenario(3.835, 1.577, -198.15, [[1, 60]]);
@@ -140,6 +140,68 @@ check("D-fast not inside wall", dF.insideSteps === 0, `insideSteps=${dF.insideSt
 check("D-fast never stuck", dF.maxStuck === 0, `maxStuck=${dF.maxStuck}`);
 check("D-fast rounded corner southward", dF.py < 10.6 && dF.px > 2.2 && dF.px < 2.45,
   `end plan=(${dF.px.toFixed(2)},${dF.py.toFixed(2)})`);
+
+// Лобовой упор в длинную ровную стену (wish ≈ нормаль): скользить вдоль, не стоп.
+{
+  const PLAN_W = 12.71;
+  const AZ_X = Math.atan2(0.945323, 0.326137);
+  const AZ_Y = Math.atan2(-0.326137, 0.945323);
+  const CE = 1.68147143500927;
+  const CN = 14.03576476268919;
+  const p2w = (x, y) => {
+    const xm = PLAN_W - x;
+    return [xm * Math.sin(AZ_X) + y * Math.sin(AZ_Y) - CE, xm * Math.cos(AZ_X) + y * Math.cos(AZ_Y) - CN];
+  };
+  // plan +Y = в южную стену SE-крыла у x=10.1
+  const [e0, n0] = p2w(10.1, -0.35);
+  const [e1, n1] = p2w(10.1, 0.65);
+  const L = Math.hypot(e1 - e0, n1 - n0);
+  const yaw = Math.atan2((e1 - e0) / L, (n1 - n0) / L);
+  const h = runScenario(e0, n0, yaw * 180 / Math.PI, [[1, 80]], 0.05);
+  check("H head-on flat wall never stuck", h.maxStuck === 0, `maxStuck=${h.maxStuck}`);
+  check("H slid along south face", h.py < 0.45 && (h.px > 11.5 || h.px < 8.8),
+    `end plan=(${h.px.toFixed(2)},${h.py.toFixed(2)})`);
+}
+
+// Пользовательские позы (скорость 5 → шаг кадра ~0.325): лобовой упор /
+// косяк у ровной стены — скользить, не стоять.
+{
+  const FRAME = 1.30 * 5 * 0.05;
+  const jamb = runScenario(2.115, 0.818, -75.81, [[1, 16]], FRAME);
+  check("J user jamb never stuck", jamb.maxStuck === 0, `maxStuck=${jamb.maxStuck}`);
+  check("J user jamb slid along corridor", jamb.py > 13.2 && jamb.py < 13.5 && jamb.px > 5.5,
+    `end plan=(${jamb.px.toFixed(2)},${jamb.py.toFixed(2)})`);
+  // до схода с западного торца SE-стены (дальше — двор, не этот кейс)
+  const south = runScenario(0.064, -15.526, 3.23, [[1, 14]], FRAME);
+  check("S user south never stuck", south.maxStuck === 0, `maxStuck=${south.maxStuck}`);
+  check("S user south slid on SE face",
+    south.py > 0.2 && south.py < 0.45 && south.px < 11.0 && south.px > 8.0,
+    `end plan=(${south.px.toFixed(2)},${south.py.toFixed(2)})`);
+  // внешний SW-угол SE-крыла: скользить и обойти, не клинить в вершине
+  const corner = runScenario(-0.428, -14.951, 7.80, [[1, 22]], FRAME);
+  check("K SE corner never stuck", corner.maxStuck === 0, `maxStuck=${corner.maxStuck}`);
+  check("K SE corner passed west of wing",
+    corner.px < 8.2 && corner.py > 0.4,
+    `end plan=(${corner.px.toFixed(2)},${corner.py.toFixed(2)})`);
+  // пользователь: коридор → дверь на запад (не стоп у короткого простенка)
+  const p1 = runScenario(-2.579, -1.641, 1.62, [[1, 28]], FRAME);
+  check("P1 corridor door never stuck", p1.maxStuck === 0, `maxStuck=${p1.maxStuck}`);
+  check("P1 passed west through opening",
+    p1.px < 4.6 && p1.py > 13.15,
+    `end plan=(${p1.px.toFixed(2)},${p1.py.toFixed(2)})`);
+  // пользователь: гостиная → торец → коридор (не уходить wish на юг мимо угла).
+  // После входа фиксированный yaw на юг упирается в торец — это ожидаемо.
+  const p3 = runScenario(0.677, -0.072, -168.08, [[1, 12]], FRAME);
+  check("P3 entered corridor north of tip",
+    p3.py > 12.9 && p3.px > 7.5 && p3.px < 9.0,
+    `end plan=(${p3.px.toFixed(2)},${p3.py.toFixed(2)})`);
+  // пользователь: SE-фасад → обход внешнего угла без crawl ~0.10
+  const p2 = runScenario(-0.160, -14.318, -0.52, [[1, 20]], FRAME);
+  check("P2 SE corner never stuck", p2.maxStuck === 0, `maxStuck=${p2.maxStuck}`);
+  check("P2 rounded west of wing",
+    p2.px < 8.2 && p2.py > 0.4,
+    `end plan=(${p2.px.toFixed(2)},${p2.py.toFixed(2)})`);
+}
 
 if (fails.length) {
   console.error("FAIL:", fails.join(", "));

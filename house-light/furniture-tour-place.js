@@ -53,7 +53,7 @@ const LIFT_STEP = 0.9; // м/с вдоль стены
 const WALL_MAX_H = 2.55;
 
 /** bump при strip/optimize/pack GLB — иначе браузер держит старый хелпер ±1 м (W08). */
-const FURN_GLB_V = 16;
+const FURN_GLB_V = 17;
 
 function fileUrl(file) {
   const u = new URL("./furniture/" + file, import.meta.url);
@@ -364,14 +364,22 @@ async function warmPlacedTextures(root, renderer, onStep) {
       }
     }
   });
-  const budget = 12;
+  if (!textures.length) {
+    if (typeof onStep === "function") onStep(0, 0);
+    return;
+  }
+  if (typeof onStep === "function") onStep(0, textures.length);
+  const budget = 10;
   let t0 = performance.now();
   for (let i = 0; i < textures.length; i++) {
     try { renderer.initTexture(textures[i]); } catch { /* одна битая карта не стопорит остальные */ }
-    if (performance.now() - t0 >= budget) {
+    const last = i + 1 === textures.length;
+    if (last || performance.now() - t0 >= budget) {
       if (typeof onStep === "function") onStep(i + 1, textures.length);
-      await yieldFrame();
-      t0 = performance.now();
+      if (!last) {
+        await yieldFrame();
+        t0 = performance.now();
+      }
     }
   }
 }
@@ -425,6 +433,14 @@ function noteControlActivity() {
 async function waitControlSlot(_minQuietMs = 100, onWait = null) {
   if (onWait) onWait(false);
   await yieldFrame();
+}
+
+/** Пока идёт экскурсия — не жжём главный поток parse/compile (FPS на ходу). */
+async function waitWhileTouring(isTourFn, seqStill) {
+  if (typeof isTourFn !== "function") return;
+  while (isTourFn() && (!seqStill || seqStill())) {
+    await yieldIdle(600);
+  }
 }
 
 /**
@@ -5340,10 +5356,14 @@ export function createTourFurniturePlace(opts) {
     placed.visible = true;
     const onBusy = opts.onBusy;
     const nPlace = spawnJobs.length;
-    const busy = nPlace ? createDeferredBusy(onBusy, 400) : null;
+    const busy = nPlace ? createDeferredBusy(onBusy, 120) : null;
     const warmExtra = Promise.resolve().then(() => waitInteriorExtras());
     const isCarJob = (job) => isCarCatalogId(job?.item?.id || job?.data?.id || "");
     try {
+      // Бар ДО pack/parse — иначе длинная пауза без индикатора.
+      busy?.ensure();
+      busy?.update("Мебель… пакет моделей", 0.02);
+      await yieldPaint(1);
       await ensureFurnPack();
       if (seq !== loadSeq) {
         placed.visible = true;
@@ -5377,14 +5397,19 @@ export function createTourFurniturePlace(opts) {
         return holder;
       }
 
-      busy?.ensure();
       // Прогрев не ждёт тишины управления — только кадр между задачами.
       const SPAWN_BUDGET_MS = 6;
-      const progressOf = () => (filesDone + placedCount) / Math.max(1, nFiles + nLight);
+      // 5% pack · до 55% файлы · до 75% расстановка · дальше текстуры/шейдеры
+      const progressOf = () => {
+        const fileP = nFiles ? filesDone / nFiles : 1;
+        const placeP = nLight ? placedCount / nLight : 1;
+        return 0.05 + 0.50 * fileP + 0.20 * placeP;
+      };
       const busyMsg = (short) => {
         const tail = short ? ` · ${short}` : "";
         return `Мебель… загрузка ${filesDone}/${nFiles} · расстановка ${placedCount}/${nLight}${tail}`;
       };
+      busy?.update(busyMsg(""), progressOf());
       const slot = () => waitControlSlot(0);
       // Разбор GLB — пул воркеров: запустить все файлы сразу, в цикле только ждать готовности.
       for (const f of uniqueFiles) {
@@ -5441,8 +5466,22 @@ export function createTourFurniturePlace(opts) {
       }
       // Текстуры заливаются до показа: иначе первый кадр всех 110 предметов
       // синхронно грузит их в GPU и UI замирает на несколько секунд.
+      await waitWhileTouring(isTourActive, () => seq === loadSeq);
+      if (seq !== loadSeq) {
+        for (const rec of records) if (rec.holder) rec.holder.visible = true;
+        placed.visible = true;
+        revealInteriorExtras();
+        return;
+      }
+      busy?.update("Мебель… прогрев текстур", 0.76);
+      await yieldPaint(1);
       await warmPlacedTextures(placed, renderer, (done, total) => {
-        if (seq === loadSeq) busy?.update(`Мебель… прогрев текстур ${done}/${total}`, 0.9);
+        if (seq !== loadSeq) return;
+        const t = Math.max(1, total);
+        busy?.update(
+          total ? `Мебель… прогрев текстур ${done}/${total}` : "Мебель… прогрев текстур",
+          0.76 + 0.14 * (done / t),
+        );
       });
       if (seq !== loadSeq) {
         for (const rec of records) if (rec.holder) rec.holder.visible = true;
@@ -5450,23 +5489,43 @@ export function createTourFurniturePlace(opts) {
         revealInteriorExtras();
         return;
       }
-      // Шейдеры — пока мебель скрыта, кусками и со светом дома.
-      // Иначе один compile() или первый кадр показа держит управление.
-      for (const rec of records) {
-        if (rec.holder) enableFurnitureShadows(rec.holder);
-      }
-      if (renderer && camera && scene) {
-        busy?.update("Мебель… шейдеры", 0.96);
-        await yieldPaint(1);
-        if (seq !== loadSeq) {
-          for (const rec of records) if (rec.holder) rec.holder.visible = true;
-          placed.visible = true;
-          revealInteriorExtras();
-          return;
+      // Посадка на столы до показа — иначе предметы «прыгают» после появления.
+      seatAllTabletopItems();
+      placed.visible = true;
+      // Показ порциями: compile+visible на батч, без 3 с «тишины» и pop-in всего сразу.
+      const toReveal = records.filter((r) => r.holder && !r.holder.visible);
+      const REVEAL_BATCH = 3;
+      for (let i = 0; i < toReveal.length; i += REVEAL_BATCH) {
+        if (seq !== loadSeq) break;
+        await waitWhileTouring(isTourActive, () => seq === loadSeq);
+        if (seq !== loadSeq) break;
+        const batch = toReveal.slice(i, i + REVEAL_BATCH);
+        for (const rec of batch) {
+          enableFurnitureShadows(rec.holder);
+          rec.holder.visible = true;
+          rec.holder.updateMatrixWorld(true);
         }
-        await compileObjectsSliced(renderer, camera, scene, placed, (done, total) => {
-          if (seq === loadSeq) busy?.update(`Мебель… шейдеры ${done}/${total}`, 0.96 + 0.03 * (done / Math.max(1, total)));
-        });
+        const shown = Math.min(i + batch.length, toReveal.length);
+        busy?.update(
+          `Мебель… показ ${shown}/${toReveal.length}`,
+          0.90 + 0.09 * (shown / Math.max(1, toReveal.length)),
+        );
+        if (!pageHidden() && renderer && camera && scene && !isTourActive()) {
+          try {
+            await compileObjectsSliced(
+              renderer,
+              camera,
+              scene,
+              {
+                traverse(fn) {
+                  for (const rec of batch) rec.holder.traverse(fn);
+                },
+              },
+            );
+          } catch { /* покажем как есть */ }
+        }
+        await yieldPaint(1);
+        await yieldToInput();
       }
       if (seq !== loadSeq) {
         for (const rec of records) if (rec.holder) rec.holder.visible = true;
@@ -5474,12 +5533,6 @@ export function createTourFurniturePlace(opts) {
         revealInteriorExtras();
         return;
       }
-      for (const rec of records) {
-        if (rec.holder) rec.holder.visible = true;
-      }
-      placed.visible = true;
-      // Монитор, принтер и прочие seat=table — на столешницу, не на сохранённый z.
-      seatAllTabletopItems();
       if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
       busy?.hide();
       await yieldPaint(1);
@@ -5504,20 +5557,26 @@ export function createTourFurniturePlace(opts) {
         }
       }, 1000);
 
-      // Машины: отложенно, без паузы на управление.
+      // Машины: только вне экскурсии (parse+compile GLB на ходу = просадки FPS).
       if (carJobs.length && seq === loadSeq) {
         const carSeq = seq;
         setTimeout(() => {
           if (carSeq !== loadSeq) return;
           (async () => {
+            while (carSeq === loadSeq && isTourActive()) {
+              await yieldIdle(1200);
+            }
+            if (carSeq !== loadSeq) return;
             for (const job of carJobs) {
               if (carSeq !== loadSeq) break;
+              if (isTourActive()) {
+                while (carSeq === loadSeq && isTourActive()) await yieldIdle(800);
+                if (carSeq !== loadSeq) break;
+              }
               await waitControlSlot(0);
               if (carSeq !== loadSeq) break;
               await yieldIdle(400);
               await yieldPaint(2);
-              if (carSeq !== loadSeq) break;
-              await waitControlSlot(0);
               if (carSeq !== loadSeq) break;
               const t0 = performance.now();
               try {
@@ -5530,7 +5589,7 @@ export function createTourFurniturePlace(opts) {
               await yieldIdle(700);
             }
           })().catch((err) => console.warn("furn cars", err));
-        }, 5000);
+        }, 8000);
       }
 
       if (seq !== loadSeq) return;
@@ -5588,11 +5647,12 @@ export function createTourFurniturePlace(opts) {
     if (!files.length) return;
     const onBusy = opts.onBusy;
     const setStatus = opts.setStatus;
-    const tourNow = typeof opts.isTourActive === "function" && opts.isTourActive();
-    // Прогресс-бар всегда (и в «тихом» прогреве): иначе фоновая работа выглядит зависанием.
-    const useBusy = !tourNow && onBusy;
+    // Бар всегда: тихий/фоновый прогрев без индикатора выглядит зависанием.
     warmCatalogRunning = (async () => {
-      const busy = useBusy ? createDeferredBusy(onBusy, 600) : null;
+      const busy = onBusy ? createDeferredBusy(onBusy, 200) : null;
+      busy?.ensure();
+      busy?.update("Каталог… прогрев моделей", 0.02);
+      await yieldPaint(1);
       try {
         await warmModelFiles(
           files,
@@ -6104,6 +6164,7 @@ export function createTourFurniturePlace(opts) {
 
   /** 0 near · 1 mid · 2 far; гистерезис, чтобы не мигало на границе. */
   function lodPickTier(dist, prev, tour) {
+    // Экскурсия чуть раньше mid/far по теням; материалы дешевеют только на far.
     const nearIn = tour ? 6.5 : 10;
     const nearOut = tour ? 5.5 : 8.5;
     const farIn = tour ? 16 : 24;
@@ -6140,11 +6201,12 @@ export function createTourFurniturePlace(opts) {
     camera.getWorldPosition(_lodCamPos);
     const camKey = `${_lodCamPos.x.toFixed(1)},${_lodCamPos.y.toFixed(1)},${_lodCamPos.z.toFixed(1)}`;
     const camMoved = camKey !== _lodLastCamKey;
+    const tour = typeof isTourActive === "function" && isTourActive();
     if (!camMoved && _lodClock < 2) return;
-    if (_lodClock < 0.12) return; // при движении — не чаще ~8 раз/с
+    // в туре реже: полный traverse всех holders на ходу дорогой
+    if (_lodClock < (tour ? 0.28 : 0.12)) return;
     _lodClock = 0;
     _lodLastCamKey = camKey;
-    const tour = typeof isTourActive === "function" && isTourActive();
 
     for (const rec of records) {
       const holder = rec.holder;
@@ -6190,18 +6252,12 @@ export function createTourFurniturePlace(opts) {
         obj.visible = !(r != null && r < hideBelow);
         const castHere = Number.isFinite(castMinR) && (r == null || r >= castMinR);
         if (obj.castShadow !== castHere) obj.castShadow = castHere;
+        // receiveShadow не гасим: иначе mid/far «лысеют» на полу/соседях.
 
-        if (!tour) {
-          // осмотр: не подменяем материалы, только тени/мелочь
-          if (obj.userData._lodMatFull != null) lodSetMaterial(obj, obj.userData._lodMatFull);
-          return;
-        }
-        if (tier === 0) {
-          lodCaptureFull(obj);
-          lodSetMaterial(obj, obj.userData._lodMatFull);
-        } else {
-          lodSetMaterial(obj, lodEnsureCheap(obj));
-        }
+        // Материалы не подменяем ни в осмотре, ни в туре: Lambert на ходу
+        // компилирует шейдеры → явные просадки FPS. Только cast/мелочь.
+        if (obj.userData._lodMatFull != null) lodSetMaterial(obj, obj.userData._lodMatFull);
+        else lodCaptureFull(obj);
       });
     }
   }

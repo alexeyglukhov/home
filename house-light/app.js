@@ -19,10 +19,10 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=41";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=154";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=127";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=113";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=128";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=64";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=238";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=241";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
 
@@ -902,7 +902,8 @@ function tickEditTime(dt) {
 }
 /** Накопитель для редкого обновления shadow-map в экскурсии. */
 let tourShadowAge = 0;
-const TOUR_SHADOW_PERIOD = 0.25;
+/** Rebuild теней в экскурсии ~2 Гц (не вместе с каждым applySun). */
+const TOUR_SHADOW_PERIOD = 0.5;
 /** Не писать timeInput каждый кадр — иначе DOM/лайаут «залипает». */
 let tourSliderAge = 0;
 const TOUR_SLIDER_PERIOD = 0.5;
@@ -911,7 +912,8 @@ let tourClockUiAge = 0;
 const TOUR_CLOCK_UI_PERIOD = 0.1;
 /** Солнце/небо в туре — не каждый кадр. */
 let tourSunAge = 0;
-const TOUR_SUN_PERIOD = 0.08;
+/** Солнце в туре: реже applySun (было 0.08 → ~12 Гц + shadow rebuild = просадки на ходу). */
+const TOUR_SUN_PERIOD = 0.55;
 let _lastDaylightEl = NaN;
 /** Фоновые задачи старта экскурсии (без фриза главного потока). */
 const tourBootJobs = [];
@@ -1539,10 +1541,11 @@ function applySun(geo) {
   sun.position.copy(dir).multiplyScalar(90);
   sun.target.position.set(0, 1, 0);
   sun.target.updateMatrixWorld();
-  // Солнце сдвинулось (время/ползунок/проигрывание) — один пересчёт карты теней.
+  // Солнце сдвинулось — тени. В туре не здесь: applySun редкий, а rebuild
+  // делает frame() по TOUR_SHADOW_PERIOD (иначе двойной hit и рывки FPS).
   if (!_shadowSunPos || _shadowSunPos.distanceToSquared(sun.position) > 0.0025) {
     _shadowSunPos = (_shadowSunPos || new THREE.Vector3()).copy(sun.position);
-    renderer.shadowMap.needsUpdate = true;
+    if (!tourActive) renderer.shadowMap.needsUpdate = true;
   }
   const above = el > -0.8;
   const morning = az < 180;
@@ -8597,9 +8600,9 @@ function startTour(poseOverride = null) {
   activeTour().setSpeed(tourSpeed);
   lookPtr = null;
   tourClockMin = poseOverride && Number.isFinite(poseOverride.clockMin) ? poseOverride.clockMin : minutesFromTimeInput();
-  // Тени — сильно отложить; первый rebuild тоже через очередь.
+  // Тени — без dispose/смены type: иначе 3–5 с фриз и шейдеры заново.
   renderer.shadowMap.autoUpdate = false;
-  tourShadowAge = -2.5;
+  tourShadowAge = -0.8;
   tourSliderAge = 0;
   tourClockUiAge = 0;
   tourSunAge = TOUR_SUN_PERIOD; // первый applySun — через кадр-два, не синхронно

@@ -67,6 +67,9 @@ function runOptimize(src, dest) {
     "meshopt",
     "--texture-compress",
     "webp",
+    // 1024: режет 2k, близко к оригиналу; 512 слишком «мылит» фасады.
+    "--texture-size",
+    "1024",
     "--join",
     "false",
     "--simplify",
