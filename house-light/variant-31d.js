@@ -404,10 +404,46 @@ export function buildVariant31d(api) {
   // Нахлёст на стену — без волосяной щели на стыке wall/gable.
   const southGableBase = WALL_TOP - 0.06;
 
+  // Отапливаемый контур (без террасы) — чтобы найти «наружу» у толстых стен.
+  const inHeated = (x, y) => (
+    (x >= V31_FLOOR_WEST[0] && x <= V31_FLOOR_WEST[2] && y >= V31_FLOOR_WEST[1] && y <= V31_FLOOR_WEST[3])
+    || (x >= V31_FLOOR_EAST[0] && x <= V31_FLOOR_EAST[2] && y >= V31_FLOOR_EAST[1] && y <= V31_FLOOR_EAST[3])
+  );
+  /** План-вектор наружу для контурной стены (зонды по толщине). null — обе стороны в доме. */
+  const wallOutwardPlan = (x0, y0, x1, y1, vertical) => {
+    const mx = (x0 + x1) * 0.5;
+    const my = (y0 + y1) * 0.5;
+    const half = (vertical ? (x1 - x0) : (y1 - y0)) * 0.5 + 0.2;
+    let inM;
+    let inP;
+    let guess;
+    if (vertical) {
+      inM = inHeated(mx - half, my);
+      inP = inHeated(mx + half, my);
+      if (inM && !inP) return [1, 0];
+      if (inP && !inM) return [-1, 0];
+      guess = [mx < 4.5 ? -1 : 1, 0];
+    } else {
+      inM = inHeated(mx, my - half);
+      inP = inHeated(mx, my + half);
+      if (inM && !inP) return [0, 1];
+      if (inP && !inM) return [0, -1];
+      guess = [0, my < 11 ? -1 : 1];
+    }
+    // Обе стороны в комнатах: не назначать «наружу», иначе одна грань остаётся кирпичом.
+    if (inM && inP) return null;
+    return guess;
+  };
+
   withFinish("wall", () => {
     for (const wall of WALLS) {
       const [x0, y0, x1, y1] = wall;
       const vertical = (x1 - x0) < (y1 - y0);
+      // Перегородки и толстые стены между комнатами — беж с обеих сторон.
+      // Контур (одна сторона снаружи) — фасад снаружи, беж изнутри.
+      const thin = Math.min(x1 - x0, y1 - y0) < 0.25;
+      const outward = thin ? null : wallOutwardPlan(x0, y0, x1, y1, vertical);
+      const interiorWall = thin || !outward;
       const zTop = WALL_TOP;
       const holes = OPENINGS.filter((op) => hit(wall, op)).map((op) => {
         const sill = op[4] === "p" ? PAN_SILL : op[4] === "d" || op[4] === "i" ? PLINTH : YELL_SILL;
@@ -420,7 +456,10 @@ export function buildVariant31d(api) {
         const quad = vertical
           ? [[x1, a], [x0, a], [x0, b], [x1, b]]
           : [[b, y0], [a, y0], [a, y1], [b, y1]];
-        planBox(quad, z0, z1, WALL_C);
+        const mesh = planBox(quad, z0, z1, WALL_C);
+        if (!mesh) return;
+        if (interiorWall) mesh.userData.interiorWall = true;
+        else if (outward) mesh.userData.wallOutward = outward;
       };
       let cursor = vertical ? y0 : x0;
       const limit = vertical ? y1 : x1;
@@ -602,7 +641,15 @@ export function buildVariant31d(api) {
     api.addCeilingLightsFromWalls(
       WALLS,
       [V31_FLOOR_WEST, V31_FLOOR_EAST],
-      { floorY: FLOOR, ceilY: CEIL_BOT, intensity: 15, targetArea: 12, mergeDist: 1.5 },
+      {
+        floorY: FLOOR,
+        ceilY: CEIL_BOT,
+        intensity: 15,
+        targetArea: 12,
+        mergeDist: 1.5,
+        // y/p — окна, d — входные. Межкомнатные i дневной свет не дают.
+        daylight: OPENINGS.filter((op) => op[4] === "y" || op[4] === "p" || op[4] === "d"),
+      },
     );
   }
 
@@ -750,7 +797,9 @@ export function buildVariant31d(api) {
 
   // Южные фронтоны — объём с толщиной стены, на которой стоят.
   const gableTris = [];
-  const gpush = (a, b, c) => gableTris.push([world(...a), world(...b), world(...c)]);
+  const porchGableTris = [];
+  let gableTarget = gableTris;
+  const gpush = (a, b, c) => gableTarget.push([world(...a), world(...b), world(...c)]);
   // yOut < yIn для стены С–Ю (наружная грань южнее). outFace: +1 наружная грань на yOut.
   // Нахлёст вовнутрь софита — без щели; минус = в кровлю (анти z-fight).
   const GABLE_BELOW = -0.02;
@@ -893,20 +942,27 @@ export function buildVariant31d(api) {
     }
   }
   // Северный фронтон козырька — тонкая пластина на грани врезки (не стена дома).
+  gableTarget = porchGableTris;
   gableFillEW(
     yGable, yGable,
     xGableL, xGableR, pRW, ZrP,
     (x) => Ze + tanP * Math.min(x - porchX0, porchX1 - x),
     southGableBase, -1
   );
-  if (gableTris.length) {
+  gableTarget = gableTris;
+  const addGableMesh = (tris, outward) => {
+    if (!tris.length) return;
     withFinish("wall", () => {
-      const mesh = addMesh(geometryFromTriangles(gableTris), WALL_C);
+      const mesh = addMesh(geometryFromTriangles(tris), WALL_C);
       mesh.material.polygonOffsetFactor = 2;
       mesh.material.polygonOffsetUnits = 2;
+      // Южные фронтоны: наружу −Y, из комнаты грань бежевая.
+      if (outward) mesh.userData.wallOutward = outward;
       return mesh;
     });
-  }
+  };
+  addGableMesh(gableTris, [0, -1]);
+  addGableMesh(porchGableTris, null);
 
   // Второй свет: стены по периметру выреза от плиты до софита (верх по скату/коньку).
   {
@@ -942,6 +998,7 @@ export function buildVariant31d(api) {
         const mesh = addMesh(geometryFromTriangles(tris), WALL_C);
         delete mesh.userData.section;
         mesh.userData.roof = true;
+        mesh.userData.interiorWall = true; // стенки второго света — внутри дома
         // Дальше кровли по depth — не пробивают скат снаружи.
         mesh.material.polygonOffsetFactor = 2;
         mesh.material.polygonOffsetUnits = 2;
@@ -1419,4 +1476,9 @@ export const V31D_WINDOWS = [
   { x: 1.814, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186, sill: 0.58, head: 2.45 },
   { x: -2.858, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186, sill: 0.58, head: 2.45 },
   { x: -4.072, y: 7.584, dx: 0, dy: 1, h: 2.20, wide: 1.186, sill: 0.58, head: 2.45 },
+  // Входные (стекло): тот же дневной Spot, что у окон. Луч в комнату.
+  { x: 4.382, y: 18.050, dx: 0, dy: -1, h: 2.00, wide: 0.979, sill: 0.45, head: 2.45 }, // крыльцо
+  { x: 2.642, y: 8.592, dx: -1, dy: 0, h: 2.00, wide: 0.980, sill: 0.45, head: 2.45 }, // гостиная → терраса
+  { x: 4.208, y: 9.552, dx: 0, dy: 1, h: 2.00, wide: 0.979, sill: 0.45, head: 2.45 }, // терраса → холл
+  { x: 8.380, y: 8.609, dx: 1, dy: 0, h: 2.00, wide: 0.979, sill: 0.45, head: 2.45 }, // двор → вост. крыло
 ];

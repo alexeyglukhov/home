@@ -9,7 +9,8 @@ description: >-
   model-meta.json, nativeM/cm bounds, FOOT_CLEAR/WALL_CLEAR 1cm, crooked
   dimensions, loadModel, warmModelFiles, orbit after select, shadows, тени,
   экскурсия, tour-nav-mask, SDF, скольжение, slide, FPS, frustumCulled,
-  свет, ночь, день, окна, потолок, or the house-light graphics pipeline.
+  свет, ночь, день, окна, потолок, отделка, стены, пол, плитка, подложка,
+  or the house-light graphics pipeline.
   Always re-verify visible bounds (bake + catalog cm) when touching furniture
   models.
 ---
@@ -258,6 +259,19 @@ URL мебели: `./furniture/` + `file` из каталога (`fileUrl`).
    Цвета кузова **зафиксированы**, не брать из GLB: Coolray `0x3a3e44` на **оба** `carpaint` и `carpaint_second` (крыша), Mazda `0x6e675e` (без map). Mazda: скрыть люк `Component_100/101/102` + `patchMazdaSunroofHole`.
 6. Позу парковки — в `data/furniture/{variant}.json`, **не** `addParkedModel` в variant-31d (устарело для 3.1d). Другие варианты пока могут звать `addParkedModel` до миграции.
 7. MeshoptDecoder обязателен.
+
+## Внутренняя отделка (крыша / экскурсия)
+
+`syncInteriorSurfaces` в `facade-styles.js`, вызов `refreshInteriorSurfaces` из `app.js` (крыша, тур, фасад, смена варианта).
+
+| Режим | Стены `finish=wall` | Пол `floorSlab` | Подложка `furniturePlan` |
+| --- | --- | --- | --- |
+| Стены | Снаружи | Изнутри дома |
+| --- | --- | --- |
+| Контур ~0.40 м (`wallOutward`) | фасадный стиль | беж (`uInteriorBeige` по нормали) |
+| Перегородки ~0.12 м (`interiorWall`) | беж | беж |
+
+Плитка пола при крыше; подложка со снятой. UV плитки — `planDeltaToWorld`.
 
 ## Управление (осмотр без крыши)
 

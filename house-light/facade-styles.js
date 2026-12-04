@@ -1,6 +1,9 @@
 import * as THREE from "three";
 import { OVERLAY_FIELD, DARK_CLAD, WOOD_OAK } from "./facade-overlay.js?v=105";
 
+/** Светло-бежевый внутри дома (перегородки и внутренняя грань контура). */
+export const INTERIOR_WALL_HEX = 0xe8dfd0;
+
 const cache = new Map();
 
 function canvas(w, h, draw) {
@@ -933,6 +936,29 @@ const PATTERN = {
     g.fillStyle = "rgba(255,255,255,0.14)";
     g.fillRect(cx - 1.2, 0, 2.4, h);
   }),
+  // Керамогранит 60×60: светло-серая плитка, тёмно-серая затирка (мир. XZ через finish-shader).
+  floorCeramic: () => canvas(128, 128, (g, w, h) => {
+    const grout = 5;
+    g.fillStyle = "#3e444a";
+    g.fillRect(0, 0, w, h);
+    g.fillStyle = "#c5c9ce";
+    g.fillRect(grout, grout, w - grout * 2, h - grout * 2);
+    for (let i = 0; i < 55; i++) {
+      const x = grout + Math.random() * (w - grout * 2);
+      const y = grout + Math.random() * (h - grout * 2);
+      const r = 1 + Math.random() * 3;
+      g.fillStyle = Math.random() > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(60,64,70,0.06)";
+      g.beginPath();
+      g.arc(x, y, r, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = "rgba(255,255,255,0.08)";
+    g.fillRect(grout, grout, w - grout * 2, 1.5);
+    g.fillRect(grout, grout, 1.5, h - grout * 2);
+    g.fillStyle = "rgba(30,34,38,0.12)";
+    g.fillRect(grout, h - grout - 1.5, w - grout * 2, 1.5);
+    g.fillRect(w - grout - 1.5, grout, 1.5, h - grout * 2);
+  }),
 };
 
 function pattern(id) {
@@ -1018,6 +1044,7 @@ const SCALE = {
   shingleBlack: 0.7,
   shinglePrairie: 0.7,
   tileProvence: 0.75,
+  floorCeramic: 0.6,
   seam: 0.6,
   seamAnthracite: 0.55,
   darkClad: 1.9,
@@ -1676,14 +1703,17 @@ for (const choice of FACADE_CHOICES) {
 }
 
 function ensureShader(material) {
-  if (material.userData.finishShader === "v2") return;
-  material.userData.finishShader = "v2";
+  if (material.userData.finishShader === "v3") return;
+  material.userData.finishShader = "v3";
   material.userData.uPattern = { value: pattern("plaster") };
   material.userData.uScale = { value: 1 };
   material.userData.uHeight = { value: 4.2 };
   material.userData.uClamp = { value: 0 };
   material.userData.uOn = { value: 0 };
   material.userData.uAlign = { value: 0 };
+  material.userData.uInteriorBeige = { value: 0 };
+  material.userData.uBeige = { value: new THREE.Color(INTERIOR_WALL_HEX) };
+  material.userData.uOutward = { value: new THREE.Vector3(0, 0, 1) };
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uPattern = material.userData.uPattern;
     shader.uniforms.uScale = material.userData.uScale;
@@ -1691,6 +1721,9 @@ function ensureShader(material) {
     shader.uniforms.uClamp = material.userData.uClamp;
     shader.uniforms.uOn = material.userData.uOn;
     shader.uniforms.uAlign = material.userData.uAlign;
+    shader.uniforms.uInteriorBeige = material.userData.uInteriorBeige;
+    shader.uniforms.uBeige = material.userData.uBeige;
+    shader.uniforms.uOutward = material.userData.uOutward;
     if (!shader.vertexShader.includes("vFinishPos")) {
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -1702,7 +1735,7 @@ function ensureShader(material) {
           "#include <worldpos_vertex>\nvFinishPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFinishNorm = normalize(mat3(modelMatrix) * objectNormal);"
         );
     }
-    if (!shader.fragmentShader.includes("uAlign")) {
+    if (!shader.fragmentShader.includes("uInteriorBeige")) {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           "#include <uv_pars_fragment>",
@@ -1715,6 +1748,9 @@ uniform float uHeight;
 uniform float uClamp;
 uniform float uOn;
 uniform float uAlign;
+uniform float uInteriorBeige;
+uniform vec3 uBeige;
+uniform vec3 uOutward;
 vec3 sampleFinish(vec2 uv, float upright) {
   vec2 p = (uClamp > 0.5 && upright > 0.5)
     ? vec2(uv.x / uScale, clamp(uv.y / uHeight, 0.0, 0.999))
@@ -1749,11 +1785,23 @@ if (uOn > 0.5) {
       + sampleFinish(vFinishPos.xz, 0.0) * fn.y
       + sampleFinish(vFinishPos.xy, 1.0) * fn.z;
   }
+}
+// Кирпич только на грани, смотрящей наружу. Изнутри, торцы и откосы — беж.
+if (uInteriorBeige > 0.5) {
+  vec3 n = normalize(vFinishNorm);
+  if (!gl_FrontFacing) n = -n;
+  float hx = n.x * n.x + n.z * n.z;
+  if (hx > 1e-4) {
+    vec2 nh = normalize(n.xz);
+    if (dot(nh, uOutward.xz) < 0.45) diffuseColor.rgb = uBeige;
+  } else {
+    diffuseColor.rgb = uBeige;
+  }
 }`
         );
     }
   };
-  material.customProgramCacheKey = () => "facade-finish-v4-slope";
+  material.customProgramCacheKey = () => "facade-finish-v6-interior";
   material.needsUpdate = true;
 }
 
@@ -1840,5 +1888,99 @@ export function applyFacadeStyle(root, styleId) {
       obj.receiveShadow = false;
       obj.renderOrder = Math.max(obj.renderOrder || 0, 6);
     }
+  });
+}
+
+const FLOOR_SLAB_HEX = 0xf3f0ea;
+const _floorUvTmp = new THREE.Vector3();
+
+/** UV плитки в осях плана (не world XZ): planU/planV — единичные направления плана в XZ мира. */
+function setFloorPlanUVs(mesh, planU, planV, tileM) {
+  const geom = mesh.geometry;
+  const pos = geom?.attributes?.position;
+  if (!pos || !planU || !planV) return;
+  mesh.updateWorldMatrix(true, false);
+  const m = mesh.matrixWorld;
+  const s = tileM > 1e-6 ? tileM : 0.6;
+  const uvs = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    _floorUvTmp.fromBufferAttribute(pos, i).applyMatrix4(m);
+    uvs[i * 2] = (_floorUvTmp.x * planU[0] + _floorUvTmp.z * planU[1]) / s;
+    uvs[i * 2 + 1] = (_floorUvTmp.x * planV[0] + _floorUvTmp.z * planV[1]) / s;
+  }
+  geom.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+}
+
+/**
+ * Внутренняя отделка поверх фасада.
+ * wallsBeige — плоский беж на finish=wall.
+ * floorTiles — керамогранит на floorSlab + скрыть furniturePlan (крыша вкл.).
+ * planU / planV — оси плана в world XZ (иначе плитка не параллельна стенам).
+ */
+export function syncInteriorSurfaces(root, {
+  wallsBeige = false,
+  floorTiles = false,
+  planU = null,
+  planV = null,
+} = {}) {
+  if (!root) return;
+  const tileM = SCALE.floorCeramic || 0.6;
+  const tileTex = floorTiles ? pattern("floorCeramic") : null;
+  root.traverse((obj) => {
+    if (obj.userData?.furniturePlan) {
+      obj.visible = !floorTiles;
+      return;
+    }
+    if (!obj.isMesh || !obj.material) return;
+    const mat = obj.material;
+    // Перегородки — беж с обеих сторон; контур — фасад снаружи, беж изнутри (shader).
+    if (obj.userData.finish === "wall" && !obj.userData.overlay) {
+      if (!wallsBeige) {
+        if (mat.userData.uInteriorBeige) mat.userData.uInteriorBeige.value = 0;
+        return;
+      }
+      if (obj.userData.interiorWall) {
+        if (mat.userData.uOn) mat.userData.uOn.value = 0;
+        if (mat.userData.uAlign) mat.userData.uAlign.value = 0;
+        if (mat.userData.uInteriorBeige) mat.userData.uInteriorBeige.value = 0;
+        mat.color.setHex(INTERIOR_WALL_HEX);
+        return;
+      }
+      if (obj.userData.wallOutward) {
+        ensureShader(mat);
+        const [ox, oy] = obj.userData.wallOutward;
+        const pu = planU || [1, 0];
+        const pv = planV || [0, 1];
+        const wx = ox * pu[0] + oy * pv[0];
+        const wz = ox * pu[1] + oy * pv[1];
+        mat.userData.uInteriorBeige.value = 1;
+        mat.userData.uOutward.value.set(wx, 0, wz).normalize();
+        mat.userData.uBeige.value.setHex(INTERIOR_WALL_HEX);
+      } else if (mat.userData.uInteriorBeige) {
+        mat.userData.uInteriorBeige.value = 0;
+      }
+      return;
+    }
+    if (!obj.userData.floorSlab) return;
+    if (floorTiles) {
+      if (obj.userData.baseColor == null) {
+        obj.userData.baseColor = mat.color?.getHex?.() ?? FLOOR_SLAB_HEX;
+      }
+      // Не finish-shader (world XZ): map + UV по осям плана дома.
+      if (mat.userData.uOn) mat.userData.uOn.value = 0;
+      if (mat.userData.uAlign) mat.userData.uAlign.value = 0;
+      setFloorPlanUVs(obj, planU || [1, 0], planV || [0, 1], tileM);
+      mat.map = tileTex;
+      mat.color.setHex(0xffffff);
+      mat.needsUpdate = true;
+      return;
+    }
+    if (mat.userData.uOn) mat.userData.uOn.value = 0;
+    if (mat.userData.uAlign) mat.userData.uAlign.value = 0;
+    if (mat.map) {
+      mat.map = null;
+      mat.needsUpdate = true;
+    }
+    mat.color.setHex(obj.userData.baseColor != null ? obj.userData.baseColor : FLOOR_SLAB_HEX);
   });
 }

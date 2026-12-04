@@ -9,16 +9,16 @@ import { FURNITURE_LINES } from "./furniture-sketch.js?v=4";
 import { FURNITURE_D } from "./furniture-d.js?v=7";
 import { WALL_LINES } from "./wall-sketch.js?v=2";
 import { buildFacadeOverlays, paintFacadeFaces, wallFace } from "./facade-overlay.js?v=105";
-import { FACADE_CHOICES, applyFacadeStyle } from "./facade-styles.js?v=89";
+import { FACADE_CHOICES, applyFacadeStyle, syncInteriorSurfaces } from "./facade-styles.js?v=94";
 import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=94";
 import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=16";
 import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=30";
 import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=40";
-import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=55";
-import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=27";
-import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=41";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=156";
-import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=127";
+import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=56";
+import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=28";
+import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=42";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=161";
+import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=130";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=157";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=65";
@@ -2364,7 +2364,7 @@ let _interiorLightEl = NaN;
 /** Какой набор оконных Spot сейчас visible (не переключать без смены варианта). */
 let _activeDaylightLit = null;
 
-function addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, dist, intensity) {
+function addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, dist, intensity, alwaysCeiling = false) {
   const [e, n] = planToWorld(cx, cy);
   const baseI = intensity * ROOM_LIGHT_DIM;
   const lamp = new THREE.PointLight(0xfff1de, 1e-4, dist, 2.1);
@@ -2372,6 +2372,8 @@ function addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, dist, intens
   lamp.castShadow = false;
   lamp.userData.roomLight = true;
   lamp.userData.baseIntensity = baseI;
+  // Гардероб, кладовая и прочие комнаты без окна и входной двери: потолок и днём.
+  lamp.userData.alwaysCeiling = !!alwaysCeiling;
   lamp.name = `room-light:${name || "room"}`;
   group.add(lamp);
   roomCeilingLights.push(lamp);
@@ -2427,7 +2429,7 @@ function addRoomCeilingLights(rooms, opts = {}) {
       floorY = room.floorY ?? floorFallback ?? 0.57;
       lightY = room.lightY ?? (ceilFallback != null ? ceilFallback - 0.12 : floorY + roomH - 0.08);
       const dist = room.distance ?? 5.5;
-      addOneRoomCeilingLamp(group, name, room.x, room.y, floorY, lightY, dist, room.intensity ?? 14);
+      addOneRoomCeilingLamp(group, name, room.x, room.y, floorY, lightY, dist, room.intensity ?? 14, room.alwaysCeiling);
     }
   }
   // Видима сразу с intensity≈0: смена visible/NUM_* на старте тура = фриз шейдеров.
@@ -2472,7 +2474,14 @@ function armDaylightForVariant() {
   _activeDaylightLit = active;
 }
 
-/** День → свет из окон; вечер/ночь → потолочные в комнатах. Только intensity. */
+/** Яркость потолочной точки: без окна и входной двери не гаснет днём. */
+function ceilingLampIntensity(lamp, lampK) {
+  const base = lamp.userData.baseIntensity || 4;
+  const k = lamp.userData.alwaysCeiling ? 1 : lampK;
+  return Math.max(1e-4, base * k);
+}
+
+/** День → свет из окон и входных дверей; комнаты без них — потолок всегда; вечер → потолок везде. */
 function syncInteriorLights(force = false) {
   const el = typeof sunElevation === "number" ? sunElevation : 20;
   if (tourActive) placeTourFollowCeilingLight();
@@ -2480,11 +2489,11 @@ function syncInteriorLights(force = false) {
   if (!force && Number.isFinite(_interiorLightEl) && Math.abs(el - _interiorLightEl) < 0.4) return;
   _interiorLightEl = el;
 
-  // Потолочные: гаснут выше ~4°, полная яркость к −4°.
+  // Потолочные с окном/входной дверью: гаснут выше ~4°, полная яркость к −4°.
+  // Без них (гардероб, кладовая) — потолок и днём.
   const lampK = Math.max(0, Math.min(1, (4 - el) / 8));
   for (const lamp of roomCeilingLights) {
-    const base = lamp.userData.baseIntensity || 4;
-    lamp.intensity = Math.max(1e-4, base * lampK);
+    lamp.intensity = ceilingLampIntensity(lamp, lampK);
   }
 
   // Оконные Spot: только яркость. visible — через armDaylightForVariant.
@@ -2554,8 +2563,7 @@ function scheduleInteriorLights(force = false) {
     const slice = lamps.slice(i, i + chunk);
     enqueueInteriorLightJob(() => {
       for (const lamp of slice) {
-        const base = lamp.userData.baseIntensity || 4;
-        lamp.intensity = Math.max(1e-4, base * lampK);
+        lamp.intensity = ceilingLampIntensity(lamp, lampK);
       }
     });
   }
@@ -2712,6 +2720,35 @@ function ceilingLightPolesFromWalls(walls, floors, opts = {}) {
     return { x: toX(bestI), y: toY(bestJ), clear: bestD * cell };
   };
 
+  const daylight = opts.daylight || [];
+  const compDaylit = (cells) => {
+    if (!daylight.length) return true;
+    const member = new Set();
+    for (let t = 0; t < cells.length; t += 2) member.add(at(cells[t], cells[t + 1]));
+    for (const op of daylight) {
+      const x0 = Math.min(op[0], op[2]);
+      const y0 = Math.min(op[1], op[3]);
+      const x1 = Math.max(op[0], op[2]);
+      const y1 = Math.max(op[1], op[3]);
+      const vertical = (x1 - x0) < (y1 - y0);
+      const along = [0.35, 0.65];
+      for (const t of along) {
+        const px = x0 + (x1 - x0) * t;
+        const py = y0 + (y1 - y0) * t;
+        const probes = vertical
+          ? [[x0 - 0.28, py], [x1 + 0.28, py]]
+          : [[px, y0 - 0.28], [px, y1 + 0.28]];
+        for (const [x, y] of probes) {
+          const i = toI(x);
+          const j = toJ(y);
+          if (i < 0 || j < 0 || i >= W || j >= H) continue;
+          if (member.has(at(i, j))) return true;
+        }
+      }
+    }
+    return false;
+  };
+
   const poles = [];
   const minCells = Math.max(4, Math.floor(minArea / (cell * cell)));
   // Greedy farthest-point: иначе L-образный open-plan (зал+кухня) режется
@@ -2741,8 +2778,11 @@ function ceilingLightPolesFromWalls(walls, floors, opts = {}) {
     if (Math.max(bw, bh) > 9 && n < 3) n = 3;
     // Г-форма: оба габарита крупные — не меньше 4 точек.
     if (bw > 5 && bh > 5 && n < 4) n = 4;
+    const daylit = compDaylit(cells);
     if (n === 1) {
-      poles.push(poleIn(cells));
+      const pole = poleIn(cells);
+      pole.daylit = daylit;
+      poles.push(pole);
       continue;
     }
     const placed = [];
@@ -2777,7 +2817,10 @@ function ceilingLightPolesFromWalls(walls, floors, opts = {}) {
       if (bestI < 0) break;
       placed.push({ x: toX(bestI), y: toY(bestJ), clear: bestD });
     }
-    for (const p of placed) poles.push(p);
+    for (const p of placed) {
+      p.daylit = daylit;
+      poles.push(p);
+    }
   }
 
   poles.sort((a, b) => b.clear - a.clear);
@@ -2803,6 +2846,8 @@ function addCeilingLightsFromWalls(walls, floors, opts = {}) {
     y: p.y,
     distance: Math.max(3.6, Math.min(6.5, p.clear * 3.5)),
     intensity: opts.intensity ?? 11,
+    // Нет окна и входной двери в этом помещении — потолок не гаснет днём.
+    alwaysCeiling: p.daylit === false,
   }));
   addRoomCeilingLights(lights, opts);
   return lights;
@@ -7010,6 +7055,8 @@ function addVariant31dScene() {
 }
 
 function addVariant31cScene() {
+  // 3.1c = оболочка 3.1d без embed топочной и без раскладки мебели/машин.
+  pendingTopoEmbed = null;
   bucket = variant31cGroup;
   buildVariant31c({
     planBox, addBeam, asRoof, withFinish, withCanopy, addFloorNotes, addRoomCeilingLights, addCeilingLightsOnFloorRects, addCeilingLightsFromWalls, addFloorLines,
@@ -7090,7 +7137,7 @@ function ensureHeavyVariant(id) {
     syncRoomCeilingLights();
     // Новые меши без отделки — докрасить текущим стилем.
     if (typeof applyFacadeStyle === "function" && facadeSelect) {
-      applyFacadeStyle(scene, facadeSelect.value);
+      refreshInteriorSurfaces();
     }
   } finally {
     hideSceneBusy();
@@ -7353,6 +7400,24 @@ function showRoofs(on) {
   applySectionCut(!on);
 }
 
+/**
+ * Стены — светло-бежевый всегда (и со снятой крышей / в правке).
+ * Плитка пола + скрытая подложка — только при включённой крыше; иначе подложка.
+ */
+function refreshInteriorSurfaces() {
+  const roofOn = !!(roofToggle && roofToggle.checked);
+  if (facadeSelect) applyFacadeStyle(scene, facadeSelect.value);
+  // Оси плана в world XZ — плитка параллельна стенам, не кадастровому северу.
+  const u = planDeltaToWorld(1, 0);
+  const v = planDeltaToWorld(0, 1);
+  syncInteriorSurfaces(scene, {
+    wallsBeige: true,
+    floorTiles: roofOn,
+    planU: [u.x, u.z],
+    planV: [v.x, v.z],
+  });
+}
+
 function showCanopies(on) {
   const roofOn = !roofToggle || roofToggle.checked;
   scene.traverse((obj) => {
@@ -7473,8 +7538,8 @@ const BLURB_VD6 = "Вариант Д6. Конёк восток-запад от �
 const BLURB_V31A = "Вариант 3.1a. Как 3.1 с прямоугольным парковочным навесом; въезд с севера по линии западной стены (ворота 4 м, откат на запад; калитка справа).";
 const BLURB_V31 = "Вариант 3.1. Дом с плана агентства: двускатный навес у ворот на западе (без фронтона, низ обшит деревом), L-контур, двускатные крыши 20 см. Жёлтые окна обычные, голубые — панорамные.";
 const BLURB_V31B = "Вариант 3.1b. Вальмовая крыша без фронтонов; северное крыльцо с навесом на колоннах и свесом как у 3.1. Въезд с севера по линии западной стены (ворота 4 м, откат на запад; калитка справа). Жёлтые окна обычные, голубые — панорамные.";
-const BLURB_V31C = "Вариант 3.1c. Как 3.1d снаружи (П-крыша, свес 0,80 м, второй свет); внутри — актуальный план var3.1c, подложка — слой «иное».";
-const BLURB_V31D = "Вариант 3.1d. План обновлён: вальмовая крыша как 3.1c под новый габарит; навес на западе; крыльцо с колоннами; терраса у гостиной; подложка — слой «иное».";
+const BLURB_V31C = "Вариант 3.1c. Тот же дом, что 3.1d (П-крыша, свес 0,80 м, второй свет, подложка), без мебели, машин и внутренностей котельной.";
+const BLURB_V31D = "Вариант 3.1d. План обновлён: вальмовая крыша под габарит; навес на западе; крыльцо с колоннами; терраса у гостиной; мебель, машины и топочная внутри.";
 const BLURB_TOPO3 = "Топочная Вариант 3.1. Комната 3,50×1,98×2,70 м: газ, электрокотёл, термоаккумулятор со змеевиком, ТТ, гребёнка/смеситель, лапамойка, топливо, щиты и трубы. Жёлтым подсвечены фронты ≥1 м перед котлами. Крутите вид мышью; Сбоку/Сверху — ракурсы.";
 
 let tourActive = false;
@@ -7951,10 +8016,10 @@ if (!facadeSelect.value || facadeSelect.value === "model" || !FACADE_CHOICES.som
 }
 persistFacadeStyle();
 syncFacadeCards();
-applyFacadeStyle(scene, facadeSelect.value);
+refreshInteriorSurfaces();
 facadeSelect.addEventListener("change", () => {
   syncFacadeCards();
-  applyFacadeStyle(scene, facadeSelect.value);
+  refreshInteriorSurfaces();
   persistFacadeStyle();
   saveView();
 });
@@ -7979,6 +8044,7 @@ window.addEventListener("beforeunload", () => {
 roofToggle.addEventListener("change", () => {
   if (tourActive && !roofToggle.checked) stopTour(true);
   showRoofs(roofToggle.checked);
+  refreshInteriorSurfaces();
   renderer.shadowMap.needsUpdate = true;
   if (tourFurniturePlace) tourFurniturePlace.tick(0);
   syncFurnitureOrbitLock();
@@ -8718,6 +8784,7 @@ function startTour(poseOverride = null, opts = {}) {
   if (tourLookEngaged) tryRequestTourPointerLock();
   else showTourHudNote("WASD / стрелки — ход и полный режим", 4200);
   syncTourButton();
+  refreshInteriorSurfaces();
 
   // Тяжёлое после того, как движение уже идёт.
   enqueueTourBoot(() => { if (tourFurniturePlace) tourFurniturePlace.onTourStart(); });
@@ -8791,6 +8858,7 @@ function stopTour(restore) {
   enqueueTourBoot(() => syncTourDaylightPresence());
   enqueueTourBoot(() => { if (tourFurniturePlace) tourFurniturePlace.onTourStop(); });
   enqueueTourBoot(() => syncFurnitureOrbitLock());
+  enqueueTourBoot(() => refreshInteriorSurfaces());
   if (restore) enqueueTourBoot(() => saveView());
 }
 
