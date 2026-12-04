@@ -296,6 +296,39 @@ function seamPair(protrusion) {
     `end=(${r.x.toFixed(2)},${r.y.toFixed(2)}) stuck=${r.maxStuck}`);
 }
 
+// ─── 4b. внутренний тупик: скольжение не разворачивается >90° ────────
+{
+  function worstDot(path, wx, wy) {
+    let worst = 1;
+    for (let i = 1; i < path.length; i++) {
+      const dx = path[i][0] - path[i - 1][0];
+      const dy = path[i][1] - path[i - 1][1];
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-4) continue;
+      const d = (dx * wx + dy * wy) / len;
+      if (d < worst) worst = d;
+    }
+    return worst;
+  }
+  // сплошной угол: свободная четверть x>0.3, y>0.3
+  const inner = [rect(-1, -1, 4, 0.3), rect(-1, -1, 0.3, 4)];
+  const cases = [
+    { name: "bisector", deg: 225, start: [1.2, 1.2] },
+    { name: "off-20", deg: 200, start: [1.5, 0.8] },
+  ];
+  for (const a of cases) {
+    const mask = createNavMask();
+    mask.rebuild(inner);
+    const [wx, wy] = unitWish(a.deg);
+    const r = runCase(mask, a.start, wx, wy, [[1, 40]], 0.08);
+    const worst = worstDot(r.path, wx, wy);
+    const near = Math.hypot(r.x - 0.45, r.y - 0.45) < 0.45;
+    check(`inner-deadend ${a.name} no reverse`,
+      r.inside === 0 && worst >= -0.02 && near,
+      `end=(${r.x.toFixed(2)},${r.y.toFixed(2)}) worstDot=${worst.toFixed(2)} near=${near}`);
+  }
+}
+
 // ─── 5. v31d через createD2Tour (маска в туре) + URL-баг ─────────────
 {
   const { createD2Tour } = await import("../tour-d2.js");

@@ -4,6 +4,7 @@
  * Огибание по сглаженной изокривой SDF ≈ NAV_RADIUS (10 см): box-blur поля
  * скругляет углы и узкие места, не «просто 10 см от зубчатой границы».
  * На контакте — касательная; скорость = |wish| · max(0, t̂·ŵ).
+ * Угол касательной к wish не больше 90°: против хода в тупике не скользим.
  */
 
 export const NAV_CELL = 0.03;
@@ -381,7 +382,10 @@ export function createNavMask(opts = {}) {
   /**
    * Огибание по изокривой SDF:
    * slide = wish − n(wish·n) при wish внутрь; |v| = |wish|·max(0, t̂·ŵ).
-   * На скруглённом угле / «лобе» — crawl ±T по коже (без раннего head-on break).
+   * Касательная только при t·wish ≥ 0 (отклонение ≤ 90°). В тупике
+   * обратная касательная не берётся — стоп, а не ход назад вдоль другой стены.
+   * На скруглённом угле / «лобе» — crawl ±T по коже, но тоже только вперёд
+   * (без раннего head-on break: иначе стоп при ещё скользящем угле у окна).
    * Глубоко внутри solid (sdf < −0.25·cell): полный wish в любом направлении.
    * На коже / снаружи — столкновение; войти в непроходимое нельзя.
    */
@@ -408,6 +412,16 @@ export function createNavMask(opts = {}) {
     const subLen = wishLen / MOVE_SUB;
     /** @type {[number, number]|null} */
     let lastT = hasSlideT ? [slideTx, slideTy] : null;
+    /** Меньше нуля — уже разворот относительно wish. Шум сетки, не «назад». */
+    const MIN_DOT = -1e-3;
+    function stepNotReverse(got) {
+      if (!got) return false;
+      const pdx = got[0] - cx;
+      const pdy = got[1] - cy;
+      const plen = Math.hypot(pdx, pdy);
+      if (plen < 1e-6) return false;
+      return (pdx * wx + pdy * wy) / plen >= MIN_DOT;
+    }
 
     /**
      * Шаг вдоль касательной по коже изокривой.
@@ -477,20 +491,28 @@ export function createNavMask(opts = {}) {
       if (sl > 1e-8) {
         let tx = sx / sl;
         let ty = sy / sl;
-        if (lastT && tx * lastT[0] + ty * lastT[1] < 0) {
+        let proj = tx * wx + ty * wy;
+        // lastT гасит пинг-понг, но не разворачивает ход против wish.
+        if (lastT && tx * lastT[0] + ty * lastT[1] < 0 && -proj >= MIN_DOT) {
           tx = -tx;
           ty = -ty;
+          proj = -proj;
         }
-        const proj = Math.max(0, tx * wx + ty * wy);
-        const scale = Math.max(proj, into < -1e-8 ? 0.18 : 0.28);
-        placed = tryTangent(tx, ty, scale);
-        if (placed) lastT = [tx, ty];
+        if (proj >= MIN_DOT) {
+          const scale = Math.max(Math.max(0, proj), into < -1e-8 ? 0.18 : 0.28);
+          const got = tryTangent(tx, ty, scale);
+          if (got && stepNotReverse(got)) {
+            placed = got;
+            lastT = [tx, ty];
+          }
+        }
       }
       if (!placed) {
         const corner = contourCornerness(cx, cy, onx, ony);
-        // Всегда пробуем ±T (crawl). Не стопать по «лобу» до попытки:
-        // рядом мебель/пирс SDF-нормаль может стать ≈−wish (tan≈0), хотя
-        // геометрически стена ещё скользящая — ранний break тогда «приклеивает».
+        // Всегда пробуем ±T (crawl), но только с t·wish ≥ 0.
+        // Не стопать по «лобу» до попытки: рядом мебель/пирс SDF-нормаль
+        // может стать ≈−wish (tan≈0), хотя стена ещё скользящая.
+        // Обратная касательная (угол > 90°) в тупике не выбирается.
         const crawl = 0.35 + 0.35 * Math.min(1, Math.max(corner, 0.35));
         const cands = lastT
           ? [lastT, [-ony, onx], [ony, -onx]]
@@ -500,9 +522,10 @@ export function createNavMask(opts = {}) {
         let bestT = null;
         for (const [tx, ty] of cands) {
           const proj = tx * wx + ty * wy;
+          if (proj < MIN_DOT) continue;
           const scale = Math.max(proj, crawl);
           const got = tryTangent(tx, ty, scale);
-          if (!got) continue;
+          if (!got || !stepNotReverse(got)) continue;
           const progress = (got[0] - cx) * wx + (got[1] - cy) * wy;
           const consist = lastT ? (tx * lastT[0] + ty * lastT[1]) : 0;
           const score = progress * 5 + proj * 2 + consist * 3;

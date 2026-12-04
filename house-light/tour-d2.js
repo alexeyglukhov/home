@@ -1,6 +1,6 @@
 // Свободная ходьба по варианту Д2. План: x на восток, y на север, до сдвига дома.
 import * as THREE from "three";
-import { createNavMask } from "./tour-nav-mask.js?v=16";
+import { createNavMask } from "./tour-nav-mask.js?v=17";
 
 const HOUSE_DX = -1;
 const EYE = 1.75; // высота взгляда от пола
