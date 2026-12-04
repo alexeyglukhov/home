@@ -6134,9 +6134,9 @@ export function createTourFurniturePlace(opts) {
     }
   }
 
-  /** Шкафы, гардеробы и кухня (H) — непроходимы в экскурсии как стены.
+  /** Шкафы, стеллажи, гардеробы и кухня (H) — непроходимы в экскурсии как стены.
    *  K — кровати, сквозь них ходят, как раньше. */
-  const BLOCK_WALK_GROUPS = new Set(["W", "G", "H"]);
+  const BLOCK_WALK_GROUPS = new Set(["W", "G", "H", "L"]);
 
   function furnitureBlocksWalk(recOrId, data) {
     const id = typeof recOrId === "string"
@@ -6321,7 +6321,7 @@ export function createTourFurniturePlace(opts) {
     return corners;
   }
 
-  /** Пятна непроходимой мебели (W/G/H). Пересекающиеся в ряду — один объём. */
+  /** Пятна непроходимой мебели (W/G/H/L). Пересекающиеся в ряду — один объём. */
   function collectWalkPolys() {
     const raw = [];
     for (const rec of records) {

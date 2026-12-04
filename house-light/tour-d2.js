@@ -466,6 +466,96 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     return false;
   }
 
+  /** Ближайшие точки двух отрезков. s/t — параметры на [0,1]. */
+  function closestSegSeg(ax, ay, bx, by, cx, cy, dx, dy) {
+    const ux = bx - ax;
+    const uy = by - ay;
+    const vx = dx - cx;
+    const vy = dy - cy;
+    const wx = ax - cx;
+    const wy = ay - cy;
+    const aa = ux * ux + uy * uy;
+    const bb = ux * vx + uy * vy;
+    const cc = vx * vx + vy * vy;
+    const dd = ux * wx + uy * wy;
+    const ee = vx * wx + vy * wy;
+    const denom = aa * cc - bb * bb;
+    let s;
+    let t;
+    if (denom < 1e-12) {
+      s = 0;
+      t = cc > 1e-12 ? Math.max(0, Math.min(1, ee / cc)) : 0;
+    } else {
+      s = Math.max(0, Math.min(1, (bb * ee - cc * dd) / denom));
+      t = cc > 1e-12 ? (bb * s + ee) / cc : 0;
+      if (t < 0) {
+        t = 0;
+        s = aa > 1e-12 ? Math.max(0, Math.min(1, -dd / aa)) : 0;
+      } else if (t > 1) {
+        t = 1;
+        s = aa > 1e-12 ? Math.max(0, Math.min(1, (bb - dd) / aa)) : 0;
+      }
+    }
+    const px = ax + s * ux;
+    const py = ay + s * uy;
+    const qx = cx + t * vx;
+    const qy = cy + t * vy;
+    return { dist: Math.hypot(px - qx, py - qy), px, py, qx, qy };
+  }
+
+  /**
+   * Грань шкафа, которая сходится со стеной ближе чем на ширину человека.
+   * Встык соосные фасады (зазор < 4 см) — стык ряда, не щель.
+   * Такую грань не продлеваем за торец: продолжение — несуществующая стена.
+   */
+  function furnFaceMeetsGap(glide) {
+    const poly = glide?.poly;
+    if (!poly || poly.kind !== "furn-wall" || !glide.tx) return false;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 0.55) continue;
+      const tx = (b[0] - a[0]) / len;
+      const ty = (b[1] - a[1]) / len;
+      if (Math.abs(tx * glide.tx + ty * glide.ty) < 0.85) continue;
+      for (const wall of colliders) {
+        if (skip(wall) || !isWallPoly(wall)) continue;
+        for (let k = 0; k < wall.length; k++) {
+          const c = wall[k];
+          const d = wall[(k + 1) % wall.length];
+          const wlen = Math.hypot(d[0] - c[0], d[1] - c[1]);
+          if (wlen < 0.35) continue;
+          const hit = closestSegSeg(a[0], a[1], b[0], b[1], c[0], c[1], d[0], d[1]);
+          if (hit.dist >= PERSON_WIDTH) continue;
+          const wtx = (d[0] - c[0]) / wlen;
+          const wty = (d[1] - c[1]) / wlen;
+          if (Math.abs(tx * wtx + ty * wty) > 0.85 && hit.dist < 0.04) continue;
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /** Точка уже за торцом фасада, который упирается в узкую щель. */
+  function pastFurnGapEnd(glide, qx, qy) {
+    if (!furnFaceMeetsGap(glide)) return false;
+    const poly = glide.poly;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i];
+      const b = poly[(i + 1) % poly.length];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 0.55) continue;
+      const tx = (b[0] - a[0]) / len;
+      const ty = (b[1] - a[1]) / len;
+      if (Math.abs(tx * glide.tx + ty * glide.ty) < 0.85) continue;
+      const s = (qx - a[0]) * tx + (qy - a[1]) * ty;
+      return s < -0.02 || s > len + 0.02;
+    }
+    return false;
+  }
+
   function syncColliders() {
     if (!airborne) {
       colliders = obstacles;
@@ -528,11 +618,16 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
           nx = -nx;
           ny = -ny;
         }
-        // луч не идёт в грань — не кандидат
         const into = vx * nx + vy * ny;
-        if (into > -0.02) continue;
         const pd = (px - a[0]) * nx + (py - a[1]) * ny;
         const s0 = (px - a[0]) * tx + (py - a[1]) * ty;
+        // Угол шкафа: wish уже вдоль бока в проём, игрок в зазоре.
+        // Обычный «луч не в грань» тут оставлял упор в вершину.
+        const alongGap = poly.kind === "furn-wall"
+          && pd > 0.01 && pd < GAP_FURN_SLIDE + 0.06
+          && Math.abs(vx * tx + vy * ty) > 0.45
+          && s0 > 0.08 && s0 < edgeLen - 0.08;
+        if (into > -0.02 && !alongGap) continue;
         const acceptFace = (tHit, sHit) => {
           // за торцом сегмента не рельс (иначе перпендикуляр у внешнего угла перехватывает ход)
           if (sHit < -0.02 || sHit > edgeLen + 0.02) return;
@@ -943,6 +1038,11 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
   let hasLastFree = false;
   /** Знак хода вдоль рельса — когда смотришь почти в стену, tangential wish≈0. */
   let lastAlongSign = 1;
+  /** Сторона wish вдоль шкафа и сколько уже прошли в эту сторону (не отскакивать от дальней стены). */
+  let railPreferSign = 0;
+  let railPreferTravel = 0;
+  /** Угол шкаф+стена: держим свободную сторону, пока не отпустим грань. 0 — не держим. */
+  let railEscape = 0;
   /** Последний рельс (для freeWalk после сброса на внешнем угле — не врезаться wish в стену). */
   let lastRailTx = 1;
   let lastRailTy = 0;
@@ -1412,6 +1512,9 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       if (Math.abs(c.tx * g.tx + c.ty * g.ty) < 0.85) continue;
       if (c.nx * g.nx + c.ny * g.ny < 0.85) continue;
       if (c.s < -0.05 || c.s > c.edge.edgeLen + 0.05) continue;
+      // Параллельная грань в 4–42 см — щель, не стык и не продолжение стены.
+      const pdG = planeDist(px, py, g);
+      if (Math.abs(c.d - pdG) > 0.04) continue;
       return true;
     }
     return false;
@@ -1528,6 +1631,9 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
    * 3) длинная грань впритирку при почти параллельном wish (tightAlongGlide).
    */
   function beginSlideMode(px, py, wx, wy) {
+    railPreferSign = 0;
+    railPreferTravel = 0;
+    railEscape = 0;
     // maxDist≈0: только грань, в которую уже упёрлись (t=0 в faceHitAlongWish)
     const g = faceHitAlongWish(px, py, wx, wy, 0.02);
     if (!g) {
@@ -1571,9 +1677,13 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       if (!hasCoplanarContinuation(probeX, probeY, g)) return null;
     }
     const into = wx * g.nx + wy * g.ny;
-    // нет движения в грань — нет упора (проход мимо стены режим не включает)
-    if (into > -0.12) {  return null; }
     const along = wx * g.tx + wy * g.ty;
+    // нет движения в грань — нет упора (проход мимо стены режим не включает).
+    // Исключение: уже в зазоре шкафа и wish вдоль бока — иначе угол держит перед проёмом.
+    const alongGap = g.poly?.kind === "furn-wall"
+      && pd < GAP_FURN_SLIDE + 0.06
+      && Math.abs(along) > 0.45;
+    if (into > -0.12 && !alongGap) {  return null; }
     // почти лобовой упор: стоим, а не соскальзываем влево/вправо по lastAlongSign
     if (Math.abs(along) < 0.10) {  return null; }
     const sign = along >= 0 ? 1 : -1;
@@ -1796,7 +1906,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     // опоры нет — но щель узкая: продолжаем locked-плоскость
     if (!next) {
       const pd0 = planeDist(px, py, activeSlide);
-      if (pd0 > 0.01 && pd0 < RAIL_ENGAGE + 0.45) {
+      if (pd0 > 0.01 && pd0 < RAIL_ENGAGE + 0.45 && !furnFaceMeetsGap(activeSlide)) {
         const t = (px - activeSlide.edge.qx) * activeSlide.tx
           + (py - activeSlide.edge.qy) * activeSlide.ty;
         next = {
@@ -2003,6 +2113,8 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
    * Возвращает [x,y,coasted]; coasted=0 если сразу препятствие.
    */
   function coastPastRailEnd(px, py, glide, sign, budget = RAIL_COAST) {
+    // Грань щели не продолжаем за торец: там стены нет.
+    if (furnFaceMeetsGap(glide)) return [px, py, 0];
     const sg = sign || glide.sign || 1;
     let left = Math.max(0, glide.coastLeft != null ? glide.coastLeft : budget);
     if (left < 1e-6) return [px, py, 0];
@@ -2061,6 +2173,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       candidates.push([bx + glide.tx * alongStep * 1.25, by + glide.ty * alongStep * 1.25]);
     }
     for (const [qx, qy] of candidates) {
+      if (pastFurnGapEnd(glide, qx, qy)) continue;
       if (!railPointClear(qx, qy, glide)) continue;
       if (largeBlockOnRail(px, py, qx, qy, glide)) continue;
       if (segmentCrossesSolid(px, py, qx, qy, glide, true)) continue;
@@ -2068,6 +2181,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     }
     const emergency = emergencyAlong(px, py, glide, Math.sign(alongStep) || glide.sign, Math.abs(alongStep));
     if (emergency
+      && !pastFurnGapEnd(glide, emergency[0], emergency[1])
       && railPointClear(emergency[0], emergency[1], glide)
       && !largeBlockOnRail(px, py, emergency[0], emergency[1], glide)) {
       return emergency;
@@ -2076,7 +2190,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     const sg = Math.sign(alongStep) || glide.sign || 1;
     const ended = railEndedAhead(px, py, glide, sg)
       || !!(glide.edge?.nearVertex || glide.edge?.atVertex);
-    if (ended) {
+    if (ended && !furnFaceMeetsGap(glide)) {
       if (glide.coastLeft == null) glide.coastLeft = RAIL_COAST;
       if (glide.coastLeft > 1e-6) {
         const coastStep = sg * Math.min(Math.abs(alongStep), glide.coastLeft);
@@ -2086,6 +2200,140 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
           return coasted;
         }
       }
+    }
+    return null;
+  }
+
+  /** Сторона рельса на 6 см упирается в стену/корпус — шаг туда не начнётся. */
+  function railWayBlocked(px, py, glide, sign, dist = 0.06) {
+    const s = (sign || 1) * dist;
+    const [sx, sy] = snapToRail(px, py, glide);
+    const qx = sx + glide.tx * s;
+    const qy = sy + glide.ty * s;
+    if (!railPointClear(qx, qy, glide)) return true;
+    if (largeBlockOnRail(sx, sy, qx, qy, glide)) return true;
+    if (segmentCrossesSolid(sx, sy, qx, qy, glide, true)) return true;
+    return false;
+  }
+
+  /**
+   * Знак шага вдоль рельса. Угол шкаф+стена: сторона wish сразу в стену,
+   * а вдоль неё ещё не шли — скользим в свободную сторону. Если уже прошли
+   * по wish и упёрлись в торец — знак не переворачиваем, это стоп.
+   */
+  function railStepSign(px, py, glide, along) {
+    const wishSign = Math.abs(along) > 1e-5
+      ? (along >= 0 ? 1 : -1)
+      : (glide.sign || lastAlongSign || 1);
+    if (wishSign !== railPreferSign) {
+      railPreferSign = wishSign;
+      railPreferTravel = 0;
+      // повернулся вдоль свободной стороны — больше не держим разворот
+      if (railEscape && wishSign === railEscape) railEscape = 0;
+    }
+    if (glide.poly?.kind !== "furn-wall") return wishSign;
+    // уже выбрали свободную сторону: не возвращаться в стену, пока wish смотрит в фасад
+    if (railEscape) return railEscape;
+    if (railPreferTravel < 0.08
+      && railWayBlocked(px, py, glide, wishSign)
+      && !railWayBlocked(px, py, glide, -wishSign)) {
+      railEscape = -wishSign;
+      return railEscape;
+    }
+    return wishSign;
+  }
+
+  /** Грань шкафа, в которую уже упёрлись. */
+  function furnContactGlide(px, py, wx, wy) {
+    let best = null;
+    let bestScore = -Infinity;
+    for (const c of faceCandidates(px, py, { pdMin: 0.01, pdMax: GAP_FURN_SLIDE + 0.14 })) {
+      if (c.poly?.kind !== "furn-wall" || c.edge.edgeLen < 0.55) continue;
+      const along = Math.abs(wx * c.tx + wy * c.ty);
+      const score = along - Math.abs(c.d - GAP_FURN_SLIDE) * 2;
+      if (score > bestScore) {
+        bestScore = score;
+        best = c;
+      }
+    }
+    if (!best) return null;
+    const along = wx * best.tx + wy * best.ty;
+    return {
+      poly: best.poly,
+      tx: best.tx,
+      ty: best.ty,
+      nx: best.nx,
+      ny: best.ny,
+      edge: best.edge,
+      d: best.d,
+      sign: along >= 0 ? 1 : -1,
+    };
+  }
+
+  /**
+   * Конец стены у шкафа: рельс стены упирается в корпус и дёргается.
+   * Переходим на фасад, свободная сторона выбирается в railStepSign.
+   */
+  function handoffWallEndToFurn(px, py, wx, wy, glide) {
+    if (!glide || !isWallPoly(glide.poly)) return glide;
+    if (!(glide.edge?.nearVertex || glide.edge?.atVertex)) return glide;
+    const along = wx * glide.tx + wy * glide.ty;
+    const sign = Math.abs(along) > 1e-5 ? (along >= 0 ? 1 : -1) : (glide.sign || 1);
+    if (!railWayBlocked(px, py, glide, sign, 0.2)) return glide;
+    const furn = furnContactGlide(px, py, wx, wy);
+    if (!furn) return glide;
+    railPreferSign = 0;
+    railPreferTravel = 0;
+    railEscape = 0;
+    return furn;
+  }
+
+  /**
+   * Угол шкафа, за которым по wish сразу пусто (проём).
+   * Шаг 2.5 см упирается в зазор вершины, хотя на 20–30 см впереди свободно.
+   * Корпус и стены не прорезаем — только зазор угла.
+   */
+  function furnCornerOpening(px, py, wx, wy) {
+    const wlen = Math.hypot(wx, wy);
+    if (wlen < 1e-8) return null;
+    const ux = wx / wlen;
+    const uy = wy / wlen;
+    let atCorner = false;
+    for (const poly of colliders) {
+      if (skip(poly) || poly.kind !== "furn-wall") continue;
+      const edge = closestEdge(px, py, poly);
+      if (edge.d > GAP_FURN_SLIDE + 0.08) continue;
+      const endD = edge.edgeLen
+        ? Math.min(edge.along, Math.max(0, edge.edgeLen - edge.along))
+        : Infinity;
+      if (edge.nearVertex || edge.atVertex || endD < CORNER_ZONE) {
+        atCorner = true;
+        break;
+      }
+    }
+    if (!atCorner) return null;
+    const throughSolid = (qx, qy) => {
+      const dx = qx - px;
+      const dy = qy - py;
+      const len = Math.hypot(dx, dy);
+      const n = Math.max(2, Math.ceil(len / 0.04));
+      for (let i = 1; i < n; i++) {
+        const x = px + dx * (i / n);
+        const y = py + dy * (i / n);
+        for (const poly of colliders) {
+          if (skip(poly)) continue;
+          if (pointInPoly(x, y, poly)) return true;
+          if (isWallPoly(poly) && wallBlocksPoint(x, y, poly, GAP_MIN)) return true;
+        }
+      }
+      return false;
+    };
+    for (const dist of [0.18, 0.24, 0.30, 0.36]) {
+      const qx = px + ux * dist;
+      const qy = py + uy * dist;
+      if (blocked(qx, qy) || insideAnyWall(qx, qy)) continue;
+      if (throughSolid(qx, qy)) continue;
+      return [qx, qy, dist];
     }
     return null;
   }
@@ -2105,6 +2353,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
   function freeWalk(px, py, fdx, fdy) {
     let remX = fdx;
     let remY = fdy;
+    let usedCornerOpen = false;
     for (let guard = 0; guard < 8; guard++) {
       const fdist = Math.hypot(remX, remY);
       if (fdist < 1e-9) break;
@@ -2138,6 +2387,14 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
             px = hard[0];
             py = hard[1];
             rememberFree(px, py);
+          } else if (!usedCornerOpen) {
+            const open = furnCornerOpening(px, py, fwx, fwy);
+            if (open) {
+              usedCornerOpen = true;
+              px = open[0];
+              py = open[1];
+              rememberFree(px, py);
+            }
           }
           remX = sx * (steps - i - 1);
           remY = sy * (steps - i - 1);
@@ -2148,13 +2405,15 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
           px = sxr;
           py = syr;
         }
+        activeSlide = handoffWallEndToFurn(px, py, fwx, fwy, activeSlide);
         const rest = steps - i;
         const along = (sx * rest) * activeSlide.tx + (sy * rest) * activeSlide.ty;
         if (Math.abs(along) > 1e-8) {
-          activeSlide.sign = along >= 0 ? 1 : -1;
-          lastAlongSign = activeSlide.sign;
           const aSteps = Math.max(1, Math.ceil(Math.abs(along) / 0.025));
-          const aStep = along / aSteps;
+          const stepSign = railStepSign(px, py, activeSlide, along);
+          activeSlide.sign = stepSign;
+          lastAlongSign = stepSign;
+          const aStep = stepSign * Math.abs(along) / aSteps;
           for (let j = 0; j < aSteps; j++) {
             // Сначала шаг по рельсе: проверка «проём» до шага срабатывала за
             // 0,4 м до конца сегмента и зацикливала включение/сброс без хода.
@@ -2212,6 +2471,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
             }
             px = moved[0];
             py = moved[1];
+            if (activeSlide.sign === railPreferSign) railPreferTravel += Math.abs(aStep);
             rememberFree(px, py);
             remX = sx * rest * ((aSteps - j - 1) / aSteps);
             remY = sy * rest * ((aSteps - j - 1) / aSteps);
@@ -2283,12 +2543,9 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       return freeWalk(px, py, dx, dy);
     }
 
-    // Режим скольжения: скорость = проекция wish на рельс
-    const along = dx * activeSlide.tx + dy * activeSlide.ty;
-    if (Math.abs(along) > 1e-5) {
-      activeSlide.sign = along >= 0 ? 1 : -1;
-      lastAlongSign = activeSlide.sign;
-    }
+    // Режим скольжения: скорость = проекция wish на рельс.
+    // Знак (в том числе разворот от угла шкаф+стена) — после snap, в цикле шага.
+    let along = dx * activeSlide.tx + dy * activeSlide.ty;
     const away = dx * activeSlide.nx + dy * activeSlide.ny;
     if (away > 0.25) {
       const peelAmt = Math.min(away, dist);
@@ -2310,6 +2567,8 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       px = sx;
       py = sy;
     }
+    activeSlide = handoffWallEndToFurn(px, py, wx, wy, activeSlide);
+    along = dx * activeSlide.tx + dy * activeSlide.ty;
 
     /** 'opening' — сброс рельса + freeWalk; 'block' — стоп всего; null — держим рельс */
     let exitKind = null;
@@ -2317,7 +2576,10 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
 
     if (Math.abs(along) > 1e-8) {
       const aSteps = Math.max(1, Math.ceil(Math.abs(along) / 0.025));
-      const aStep = along / aSteps;
+      const stepSign = railStepSign(px, py, activeSlide, along);
+      activeSlide.sign = stepSign;
+      lastAlongSign = stepSign;
+      const aStep = stepSign * Math.abs(along) / aSteps;
       for (let j = 0; j < aSteps; j++) {
         rememberFree(px, py);
         const sg = activeSlide.sign;
@@ -2378,6 +2640,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         }
         px = moved[0];
         py = moved[1];
+        if (activeSlide.sign === railPreferSign) railPreferTravel += Math.abs(aStep);
         const coastLeft = activeSlide.coastLeft;
         const refreshed = refreshSlideMode(
           px, py,
@@ -2406,6 +2669,12 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     }
 
     if (exitKind === "opening") {
+      // Угол шкафа: проём по wish, не срез вдоль плоскости рельса.
+      const open = furnCornerOpening(px, py, wx, wy);
+      if (open) {
+        const left = Math.max(0, dist - open[2]);
+        return freeWalk(open[0], open[1], wx * left, wy * left);
+      }
       // дверь/проём — полный wish; внешний угол — вдоль плоскости
       const rem = Math.max(0.5, remainFrac);
       const [fdx, fdy] = wishAfterRailExit(px, py, dx * rem, dy * rem, wx, wy);
@@ -2499,6 +2768,9 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       activeSlide = null;
       hasLastFree = false;
       lastAlongSign = 1;
+      railPreferSign = 0;
+      railPreferTravel = 0;
+      railEscape = 0;
       lastRailTx = 1;
       lastRailTy = 0;
       lastRailNx = 0;
@@ -2769,7 +3041,17 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null)
     spot.position.set(e, spotY, n);
     // Луч чуть вниз в комнату — с верхней части окна.
     spot.target.position.set(te, Math.max(0.2, spotY - 1.6), tn);
-    spot.castShadow = false;
+    // Тень мебели днём: солнце под крышу не доходит, потолочные ночью без тени.
+    // castShadow только здесь, при создании. Позже не переключать — иначе
+    // NUM_SPOT_LIGHT_SHADOWS меняется и все шейдеры пересобираются.
+    spot.castShadow = true;
+    spot.shadow.mapSize.set(512, 512);
+    spot.shadow.bias = -0.0008;
+    spot.shadow.normalBias = 0.04;
+    spot.shadow.radius = 2;
+    spot.shadow.camera.near = 0.25;
+    spot.shadow.camera.far = 9;
+    spot.shadow.camera.updateProjectionMatrix();
     spot.userData.base = 4.0 + win.wide * 2.0;
     group.add(spot, spot.target);
     spots.push(spot);

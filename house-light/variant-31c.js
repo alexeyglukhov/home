@@ -855,6 +855,27 @@ export function buildVariant31c(api) {
       q([xGableW, yOut, bW], [xGableW, yOut, zW], [xGableW, yIn, zW], [xGableW, yIn, bW]);
       q([xGableE, yOut, bE], [xGableE, yIn, bE], [xGableE, yIn, zE], [xGableE, yOut, zE]);
     }
+    // Откосы проёма в фронтоне. Без них из комнаты виден торец и наружная облицовка.
+    // До рамы, не на её плоскость: общая грань с брусом дрожит.
+    {
+      const FRAME_LAP = 0.025;
+      const yFrameIn = (yOut + yIn) * 0.5 + 0.045;
+      const yFrameOut = (yOut + yIn) * 0.5 - 0.045;
+      const zReveal0 = zBase + 0.06;
+      const jamb = (x, z0, z1, yA, yB, intoPlusX) => {
+        if (z1 <= z0 + 0.02 || yB <= yA + 0.01) return;
+        if (intoPlusX) q([x, yA, z0], [x, yB, z0], [x, yB, z1], [x, yA, z1]);
+        else q([x, yA, z0], [x, yA, z1], [x, yB, z1], [x, yB, z0]);
+      };
+      for (const w of gableWinSpans) {
+        const topL = w.zt0 - FRAME_LAP;
+        const topR = w.zt1 - FRAME_LAP;
+        jamb(w.x0, zReveal0, topL, yFrameIn, yIn, true);
+        jamb(w.x1, zReveal0, topR, yFrameIn, yIn, false);
+        jamb(w.x0, zReveal0, topL, yOut, yFrameOut, true);
+        jamb(w.x1, zReveal0, topR, yOut, yFrameOut, false);
+      }
+    }
   }
   // Северный фронтон козырька — тонкая пластина на грани врезки (не стена дома).
   gableFillEW(
