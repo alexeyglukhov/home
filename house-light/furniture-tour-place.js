@@ -615,6 +615,27 @@ function exclusiveToneMat(mesh, mat) {
   return copy;
 }
 
+/**
+ * У одинаковых экземпляров GLB материал может быть общим после clone(true).
+ * Перед правкой тона отвязываем материалы от соседей, чтобы одно кресло
+ * не откатывалось к яркости другого после фиксации.
+ */
+function makeToneMaterialsExclusive(root) {
+  if (!root) return;
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.material) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    let swapped = false;
+    const own = mats.map((m) => {
+      if (!m) return m;
+      const next = exclusiveToneMat(obj, m);
+      if (next !== m) swapped = true;
+      return next;
+    });
+    if (swapped) obj.material = own.length === 1 ? own[0] : own;
+  });
+}
+
 function bindTone(mat) {
   const have = toneUniforms.get(mat);
   if (have && mat.userData._toneLive === mat.uuid) return have;
@@ -650,6 +671,7 @@ function paintTone(root, b, c) {
   if (!root) return;
   const f = toneFactors(b, c);
   const neutral = f.b === 0 && f.c === 0;
+  if (!neutral) makeToneMaterialsExclusive(root);
   root.traverse((obj) => {
     if (!obj.isMesh || !obj.material) return;
     let mats = Array.isArray(obj.material) ? obj.material.slice() : [obj.material];
