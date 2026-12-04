@@ -8,9 +8,10 @@ description: >-
   optimizing GLB, MeshoptDecoder, furniture-tour-place, catalog.json,
   model-meta.json, nativeM/cm bounds, FOOT_CLEAR/WALL_CLEAR 1cm, crooked
   dimensions, loadModel, warmModelFiles, orbit after select, shadows, тени,
-  экскурсия, свет, ночь, день, окна, потолок, or the house-light graphics
-  pipeline. Always re-verify visible bounds (bake + catalog cm) when touching
-  furniture models.
+  экскурсия, tour-nav-mask, SDF, скольжение, slide, FPS, frustumCulled,
+  свет, ночь, день, окна, потолок, or the house-light graphics pipeline.
+  Always re-verify visible bounds (bake + catalog cm) when touching furniture
+  models.
 ---
 
 # house-light: графика и управление
@@ -35,7 +36,34 @@ description: >-
 
 Непроходимы как стены — позиции с `blockWalk: true` в `furniture/catalog.json` (в маске наравне со стенами). По умолчанию так помечены **W** шкафы, **L** стеллажи, **G** гардеробы, **H** кухня. **K — кровати, их проходят.** В каталоге галочка «Непроходимый» (автор); смена → `PUT /api/furniture-catalog` и пересчёт nav-mask.
 
-**Ход экскурсии — только `tour-nav-mask`:** контур непроходимого — изокривая **SDF** (евклидов DT + билинейная выборка), без микроступенек сетки. Скольжение: `v = t̂ · |wish| · max(0, t̂·ŵ)`; на скруглённом угле (wish ≈ −n) — crawl по ±T. Когда препятствие отступает, вектор снова = wish. Старые рельсы/GAP по полигонам не задают проходимость.
+### Алгоритм хода (`tour-nav-mask.js`)
+
+Единственный источник проходимости в туре — растровая маска + SDF. Рельсы/GAP по полигонам **не** задают ход (`tour-d2.js` → `slide()` → `mask.move`).
+
+| Параметр | Значение | Смысл |
+| --- | --- | --- |
+| `NAV_CELL` | 0.03 м | Ячейка сетки (точка) |
+| `NAV_RADIUS` / clearance | 0.10 м | Изокривая контакта (нельзя ближе) |
+| `SDF_SMOOTH_PASSES` | 5 | Box-blur SDF: скругление углов/узких мест, не «10 см от зубчатой границы» |
+| `MOVE_SUB` | 5 | Подшаги внутри chunk |
+
+Поток кадра:
+
+1. Закраска непроходимого (стены / `furn-wall` / видимые `car`) без dilate.
+2. EDT → SDF (+ свободно, − внутри) → blur.
+3. `move` / `moveOnce`: если цель свободна (`sdf > clearance`) — полный wish; иначе огибание.
+4. Скольжение: вычесть из wish нормальную составляющую внутрь; `|v| = |wish| · max(proj, crawl)`; шаг по `±T` + `snapToSkin` на изокривую clearance.
+5. На «лобе» / шумной нормали — **всегда** пробовать crawl `±T` (ранний head-on `break` запрещён: иначе стоп при ещё скользящем угле у окна).
+6. **`lastT` между кадрами** (`hasSlideT`): без этого crawl каждый кадр flip → пинг-понг на месте.
+7. Глубоко внутри solid (`sdf ≪ 0`) — полный wish (выход); снаружи войти в solid нельзя.
+
+Коллизии машин:
+
+- В маску только **живые видимые** holders: `parent` есть, `shownNode`, цепочка доходит до `scene`.
+- Orphan/detached holder даёт `shownNode=true` и фантомный AABB в комнате — отсекать.
+- `car` **никогда из localStorage**; ключ кэша `house-light-walk-v6:*` (foot/furn можно кэшировать). Старт тура не подставляет `cached.car`.
+
+Файлы: `tour-nav-mask.js`, вызов из `tour-d2.js` (`slide` / `debugSlide` / `debugSampleSdf`). Тесты: `scripts/test-nav-mask.mjs`. После правок поднять `?v=` у `tour-nav-mask` → `tour-d2` → `app.js` / `index.html`.
 
 ## Первый кадр мебели
 
@@ -61,7 +89,7 @@ node house-light/scripts/optimize-glb-assets.mjs
 
 **HLFP pack (быстрый кэш):** контейнер сырых meshopt-GLB из `catalog.json`. Рантайм: `ensureFurnPack()` → один fetch `furn-pack.bin` → Cache Storage (`house-furn-glb-v1` по `fileUrl`) + `packBufMap`; `warmEntireCatalog` парсит все модели. `FURN_GLB_V` в `furniture-tour-place.js` и `GLB_V` в `pack-furniture-glb.mjs` держать синхронно. Поштучные `.glb` — источник правды; pack — доставка. Без pack — fallback на per-file fetch.
 
-**Старт / экскурсия (perf):** тяжёлые варианты D3+/3.1* — `ensureHeavyVariant` (лениво). Коллизии/двери/hit-цели экскурсии — реестры при сборке (`footByGroup`, `tourHitMeshes`, `tourDoorLeaves`), walk-снимок в `localStorage` (`house-light-walk-v1:*`). Не `scene.traverse` на вход в тур. Тени в экскурсии **вкл.**; `shadowMap.needsUpdate` раз в ~120 мс при ×30. Мебель: HLFP pack + Cache Storage + `warmModelFiles` concurrency 4 + yield каждые 4 spawn.
+**Старт / экскурсия (perf):** тяжёлые варианты D3+/3.1* — `ensureHeavyVariant` (лениво). Коллизии/двери/hit-цели экскурсии — реестры при сборке (`footByGroup`, `tourHitMeshes`, `tourDoorLeaves`), walk-снимок в `localStorage` (`house-light-walk-v6:*`, без `car`). Не `scene.traverse` на вход в тур. Тени в экскурсии **вкл.**, `shadowMap.autoUpdate = false`; `needsUpdate` при сдвиге камеры ≥~15 см или раз в ~0.5 с (стоя — ~1.15 с). Скрытые корни вариантов: `matrixAutoUpdate = false` (`syncHiddenVariantMatrixFreeze`) — иначе updateMatrixWorld по тысячам мешей вне кадра. Мебель: HLFP pack + Cache Storage + `warmModelFiles` concurrency 4 + yield каждые 4 spawn; `frustumCulled` выкл. только при mirror (negative scale); после `unghostify` без mirror — снова вкл. F2 — оверлей FPS/calls/triangles.
 
 ## Куда класть файлы
 

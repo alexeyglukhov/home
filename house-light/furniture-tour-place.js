@@ -558,6 +558,10 @@ function disposeMats(mat) {
 }
 
 function unghostify(root) {
+  let mirrorScale = false;
+  root.traverse((obj) => {
+    if (obj.scale && (obj.scale.x < 0 || obj.scale.z < 0)) mirrorScale = true;
+  });
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     if (obj.userData._furnMatBak == null) return;
@@ -566,6 +570,11 @@ function unghostify(root) {
     delete obj.userData._furnMatBak;
     delete obj.userData._furnCast;
     delete obj.userData._furnRecv;
+    // ghostify гасил cull; без mirror — вернуть (иначе все расставленные всегда в shadow/draw)
+    if (!mirrorScale) {
+      if (obj.geometry && !obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+      obj.frustumCulled = true;
+    }
   });
   enableFurnitureShadows(root);
 }

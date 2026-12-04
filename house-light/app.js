@@ -22,7 +22,7 @@ import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_B
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=157";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=65";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=247";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=248";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
 
@@ -207,6 +207,32 @@ function pruneTinyShadowCasters(root) {
     const r = bs.radius * Math.max(Math.abs(_pruneScale.x), Math.abs(_pruneScale.y), Math.abs(_pruneScale.z));
     if (r < 0.032) obj.castShadow = false;
   });
+}
+
+/**
+ * Скрытые варианты всё равно в scene и каждый кадр гоняют updateMatrixWorld
+ * по тысячам мешей. Заморозка matrixAutoUpdate на невидимых корнях — без
+ * изменения картинки (их и так не рисуют).
+ */
+function freezeInvisibleBranch(root, freeze) {
+  if (!root) return;
+  root.traverse((obj) => {
+    obj.matrixAutoUpdate = !freeze;
+  });
+  if (!freeze) root.updateMatrixWorld(true);
+}
+
+function syncHiddenVariantMatrixFreeze() {
+  const tops = [
+    sharedGroup, northDriveGroup, variant2Group, variantBGroup, variantCGroup,
+    variantD2Group, variantD3Group, variantD4Group, variantD6Group,
+    variant31Group, variant31aGroup, variant31bGroup, variant31cGroup, variant31dGroup,
+    topochnayaGroup, greenhouseGroup,
+  ];
+  for (const g of tops) {
+    if (!g) continue;
+    freezeInvisibleBranch(g, !g.visible);
+  }
 }
 
 /** Фонарь экскурсии — всегда в сцене (dim), без смены NUM_POINT_LIGHTS.
@@ -904,6 +930,10 @@ function tickEditTime(dt) {
 let tourShadowAge = 0;
 /** Rebuild теней в экскурсии ~2 Гц (не вместе с каждым applySun). */
 const TOUR_SHADOW_PERIOD = 0.5;
+/** Пока камера почти стоит — тени реже (картинка та же: солнце/мебель не двигаются). */
+const TOUR_SHADOW_IDLE_PERIOD = 1.15;
+const _tourShadowCam = new THREE.Vector3();
+let _tourShadowCamInit = false;
 /** Не писать timeInput каждый кадр — иначе DOM/лайаут «залипает». */
 let tourSliderAge = 0;
 const TOUR_SLIDER_PERIOD = 0.5;
@@ -8042,6 +8072,7 @@ function setVariant(id) {
   topochnayaGroup.visible = topo;
   // Мелочь без теней: shadow pass дешевле, картинка та же.
   for (const g of visibleTopGroups()) pruneTinyShadowCasters(g);
+  syncHiddenVariantMatrixFreeze();
   renderer.setClearColor(topo ? 0x1c2228 : 0xd5e2ef);
   // топочная: сразу без «крыши», иначе снаружи глухой ящик
   if (topo) {
@@ -8647,6 +8678,7 @@ function startTour(poseOverride = null, opts = {}) {
   // Тени — без dispose/смены type: иначе 3–5 с фриз и шейдеры заново.
   renderer.shadowMap.autoUpdate = false;
   tourShadowAge = -0.8;
+  _tourShadowCamInit = false;
   tourSliderAge = 0;
   tourClockUiAge = 0;
   tourSunAge = TOUR_SUN_PERIOD; // первый applySun — через кадр-два, не синхронно
@@ -9190,11 +9222,23 @@ function frame() {
         timeInput.value = String(Math.round(tourClockMin));
       }
       tourShadowAge += dt;
-      if (tourShadowAge >= TOUR_SHADOW_PERIOD) {
-        tourShadowAge = 0;
-        // Один shadow rebuild за кадр — не вместе с applySun/boot.
-        if (!tourBootJobs.length) renderer.shadowMap.needsUpdate = true;
-        else tourShadowAge = TOUR_SHADOW_PERIOD - 0.05;
+      {
+        const camMoved = !_tourShadowCamInit
+          || camera.position.distanceToSquared(_tourShadowCam) > 0.0225; // ~15 см
+        const due = camMoved
+          ? tourShadowAge >= TOUR_SHADOW_PERIOD
+          : tourShadowAge >= TOUR_SHADOW_IDLE_PERIOD;
+        if (due) {
+          tourShadowAge = 0;
+          // Один shadow rebuild за кадр — не вместе с applySun/boot.
+          if (!tourBootJobs.length) {
+            renderer.shadowMap.needsUpdate = true;
+            _tourShadowCam.copy(camera.position);
+            _tourShadowCamInit = true;
+          } else {
+            tourShadowAge = TOUR_SHADOW_PERIOD - 0.05;
+          }
+        }
       }
     }
   } else {
