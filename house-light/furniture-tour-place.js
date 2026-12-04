@@ -6027,10 +6027,10 @@ export function createTourFurniturePlace(opts) {
     applySurface();
   }
 
-  // ── Детализация по расстоянию (без скрытия предметов) ─────────────────
-  // Вся мебель видна всегда — в том числе через окна и из других комнат.
-  // Удешевляем только незаметное: вдали предмет не отбрасывает тень и не
-  // рисует детали мельче ~пикселя на экране; вблизи — полное качество.
+  // ── LOD мебели: near / mid / far (предметы не прячем целиком) ─────────
+  // Вся мебель видна всегда — в том числе через окна. Удешевляем рендер:
+  // near — полный PBR + тени; mid/far — Lambert (без normal/PBR-карт),
+  // сильнее режем мелкие меши и castShadow. В экскурсии пороги жёстче.
   // Выбранную/редактируемую мебель не трогаем.
   const _lodCamPos = new THREE.Vector3();
   const _lodCenter = new THREE.Vector3();
@@ -6061,13 +6061,76 @@ export function createTourFurniturePlace(opts) {
     return box;
   }
 
+  /** Дешёвый lit-материал: цвет + albedo. Не мутируем общий кэш GLB. */
+  function lodMakeLambert(src) {
+    const list = Array.isArray(src) ? src : [src];
+    const out = list.map((m) => {
+      if (!m) return m;
+      const c = new THREE.MeshLambertMaterial({
+        color: m.color?.isColor ? m.color.clone() : new THREE.Color(0x9a9a9a),
+        map: m.map || null,
+        lightMap: m.lightMap || null,
+        transparent: !!m.transparent,
+        opacity: m.opacity == null ? 1 : m.opacity,
+        side: m.side != null ? m.side : THREE.FrontSide,
+        alphaTest: m.alphaTest || 0,
+        depthWrite: m.depthWrite !== false,
+        fog: m.fog !== false,
+        vertexColors: !!m.vertexColors,
+      });
+      if (m.alphaMap) c.alphaMap = m.alphaMap;
+      c.userData._lodCheap = true;
+      return c;
+    });
+    return out.length === 1 ? out[0] : out;
+  }
+
+  function lodCaptureFull(obj) {
+    if (obj.userData._lodMatFull == null) obj.userData._lodMatFull = obj.material;
+    return obj.userData._lodMatFull;
+  }
+
+  function lodEnsureCheap(obj) {
+    if (obj.userData._lodMatCheap) return obj.userData._lodMatCheap;
+    const full = lodCaptureFull(obj);
+    obj.userData._lodMatCheap = lodMakeLambert(full);
+    return obj.userData._lodMatCheap;
+  }
+
+  function lodSetMaterial(obj, next) {
+    if (!next || obj.material === next) return;
+    obj.material = next;
+  }
+
+  /** 0 near · 1 mid · 2 far; гистерезис, чтобы не мигало на границе. */
+  function lodPickTier(dist, prev, tour) {
+    const nearIn = tour ? 6.5 : 10;
+    const nearOut = tour ? 5.5 : 8.5;
+    const farIn = tour ? 16 : 24;
+    const farOut = tour ? 13 : 20;
+    if (prev === 2) {
+      if (dist < farOut) return dist < nearOut ? 0 : 1;
+      return 2;
+    }
+    if (prev === 1) {
+      if (dist < nearOut) return 0;
+      if (dist > farIn) return 2;
+      return 1;
+    }
+    if (dist > farIn) return 2;
+    if (dist > nearIn) return 1;
+    return 0;
+  }
+
   function lodRestoreFull(holder) {
     holder.visible = true;
+    holder.userData._lodTier = 0;
     holder.userData._lodFar = false;
     holder.traverse((obj) => {
       if (!obj.isMesh || obj.userData._furnMatBak != null) return;
       obj.visible = true;
       obj.castShadow = true;
+      if (obj.userData._lodMatFull != null) lodSetMaterial(obj, obj.userData._lodMatFull);
     });
   }
 
@@ -6081,6 +6144,7 @@ export function createTourFurniturePlace(opts) {
     if (_lodClock < 0.12) return; // при движении — не чаще ~8 раз/с
     _lodClock = 0;
     _lodLastCamKey = camKey;
+    const tour = typeof isTourActive === "function" && isTourActive();
 
     for (const rec of records) {
       const holder = rec.holder;
@@ -6101,19 +6165,43 @@ export function createTourFurniturePlace(opts) {
       const radius = _lodSize.length() / 2;
       const dist = Math.max(0, _lodCamPos.distanceTo(_lodCenter) - radius);
 
-      // Дальний план: без отбрасывания теней (гистерезис 20/26 м) и без
-      // деталей мельче ~пикселя (и никогда — крупнее 12 см).
-      const wantFar = holder.userData._lodFar ? dist > 20 : dist > 26;
-      holder.userData._lodFar = wantFar;
-      const hideBelow = Math.min(0.06, dist * 0.0008);
-      const cast = !wantFar;
+      const prev = holder.userData._lodTier | 0;
+      // Вне экскурсии — только mid/far по теням и мелким мешам, материалы полные.
+      const tier = tour ? lodPickTier(dist, prev, true) : (dist > 22 ? 2 : dist > 12 ? 1 : 0);
+      holder.userData._lodTier = tier;
+      holder.userData._lodFar = tier === 2;
+
+      let hideBelow;
+      let castMinR;
+      if (tier === 0) {
+        hideBelow = Math.min(0.035, dist * 0.0005);
+        castMinR = 0.032;
+      } else if (tier === 1) {
+        hideBelow = Math.min(0.11, 0.04 + dist * 0.0035);
+        castMinR = tour ? 0.22 : 0.12;
+      } else {
+        hideBelow = Math.min(0.22, 0.07 + dist * 0.006);
+        castMinR = Infinity; // far — без castShadow
+      }
+
       holder.traverse((obj) => {
         if (!obj.isMesh || obj.userData._furnMatBak != null) return;
         const r = obj.userData._lodR;
         obj.visible = !(r != null && r < hideBelow);
-        // Мельче текселя тени (~3 см радиуса) — тени не даёт даже вблизи.
-        const castHere = cast && (r == null || r >= 0.032);
+        const castHere = Number.isFinite(castMinR) && (r == null || r >= castMinR);
         if (obj.castShadow !== castHere) obj.castShadow = castHere;
+
+        if (!tour) {
+          // осмотр: не подменяем материалы, только тени/мелочь
+          if (obj.userData._lodMatFull != null) lodSetMaterial(obj, obj.userData._lodMatFull);
+          return;
+        }
+        if (tier === 0) {
+          lodCaptureFull(obj);
+          lodSetMaterial(obj, obj.userData._lodMatFull);
+        } else {
+          lodSetMaterial(obj, lodEnsureCheap(obj));
+        }
       });
     }
   }
@@ -6152,11 +6240,26 @@ export function createTourFurniturePlace(opts) {
    * Без обхода вершин GLB — иначе после «Расставляем» главный поток мертво виснет.
    * PAD наружу небольшой: дверки внутри; стык зеркальных шкафов не должен
    * раздуваться в «упор» (клинил скольжение). Щели режет tour soft/GAP.
+   * cmW — базовый габарит (fitted), sx/sz — инстанс. Если в layout cmW уже
+   * ≈ fitted×sx (битое сохранение), не умножаем второй раз — иначе фантомный упор.
    */
   function dataWalkPoly(data, holder) {
     const PAD = 0.01;
-    const w = Math.max(0.25, (data.cmW || 0.8) * Math.abs(data.sx || 1) + 2 * PAD);
-    const d = Math.max(0.25, (data.cmD || 0.8) * Math.abs(data.sz || 1) + 2 * PAD);
+    const sx = Math.abs(data.sx || 1);
+    const sz = Math.abs(data.sz || 1);
+    let baseW = data.cmW || 0.8;
+    let baseD = data.cmD || 0.8;
+    const fitted = metaEntry(data.id)?.fittedM;
+    if (fitted?.w > 0.05 && fitted?.d > 0.05) {
+      // раздут относительно bake: берём fitted
+      if (baseW > fitted.w * 1.35) baseW = fitted.w;
+      if (baseD > fitted.d * 1.35) baseD = fitted.d;
+      // уже записан мир (fitted×sx): не множить sx ещё раз
+      if (sx > 1.05 && baseW > fitted.w * sx * 0.88) baseW = fitted.w;
+      if (sz > 1.05 && baseD > fitted.d * sz * 0.88) baseD = fitted.d;
+    }
+    const w = Math.max(0.25, baseW * sx + 2 * PAD);
+    const d = Math.max(0.25, baseD * sz + 2 * PAD);
     const hw = w * 0.5;
     const hd = d * 0.5;
     holder.updateWorldMatrix(true, false);

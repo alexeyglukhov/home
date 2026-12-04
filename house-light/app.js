@@ -19,10 +19,10 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=41";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=154";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=127";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=100";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=113";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=64";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=236";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=238";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
 
