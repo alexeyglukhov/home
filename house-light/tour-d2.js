@@ -4612,23 +4612,24 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null)
   const FRAME_TOP = 0.08;
   for (const win of windows) {
     // Центр проёма по плану; inset — в комнату по нормали (не сдвиг вдоль окна).
-    const inset = 0.45;
+    const inset = 0.28;
     const px = win.x + moveX + win.dx * inset;
     const py = win.y + moveY + win.dy * inset;
     const [e, n] = planToWorld(px, py);
-    const [te, tn] = planToWorld(px + win.dx * 4.2, py + win.dy * 4.2);
+    // Цель ближе и у пола — луч сильнее вниз, не вдоль комнаты.
+    const [te, tn] = planToWorld(px + win.dx * 2.2, py + win.dy * 2.2);
     const glassH = win.h || 1.2;
     const sill = Number.isFinite(win.sill)
       ? win.sill
       : Math.max(0.35, (Number.isFinite(win.head) ? win.head : HEAD_DEFAULT) - glassH);
     const head = Number.isFinite(win.head) ? win.head : sill + glassH;
-    // Верхняя треть стекла, ниже верхней рамы.
-    const spotY = head - FRAME_TOP - 0.04;
+    // Верх проёма у перемычки / верхней рамы.
+    const spotY = head - Math.min(FRAME_TOP, 0.05);
     // intensity > 0 всегда: иначе свет не в счётчике до первой смены.
-    const spot = new THREE.SpotLight(0xfff3dc, 1e-4, 10, 0.72, 0.82, 1.35);
+    const spot = new THREE.SpotLight(0xfff3dc, 1e-4, 9.5, 0.78, 0.55, 1.4);
     spot.position.set(e, spotY, n);
-    // Луч чуть вниз в комнату — с верхней части окна.
-    spot.target.position.set(te, Math.max(0.2, spotY - 1.6), tn);
+    // Луч вниз в комнату с верхней части окна/входа.
+    spot.target.position.set(te, Math.max(0.12, sill * 0.15), tn);
     // Тень мебели днём: солнце под крышу не доходит, потолочные ночью без тени.
     // castShadow только здесь, при создании. Позже не переключать — иначе
     // NUM_SPOT_LIGHT_SHADOWS меняется и все шейдеры пересобираются.
@@ -4650,11 +4651,15 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null)
       for (const spot of spots) spot.intensity = 1e-4;
     },
     setElevation(el) {
-      // Днём заметно; на закате/ночи гасим (без красной заливки стен).
-      const night = Math.max(0, Math.min(1, (4 - el) / 10));
+      // Днём заметно; ночью (el ≲ −4° / lampK≈1) полностью гасим окна и входы.
+      const night = Math.max(0, Math.min(1, (4 - el) / 8));
+      if (night >= 0.92) {
+        for (const spot of spots) spot.intensity = 1e-4;
+        return;
+      }
       const day = el > 4 ? Math.max(0.55, Math.min(1, el / 22)) : el > 0 ? 0.28 : 0.04;
       for (const spot of spots) {
-        const next = spot.userData.base * day * (1 - night * 0.92);
+        const next = spot.userData.base * day * (1 - night);
         spot.intensity = Math.max(1e-4, next);
       }
     },

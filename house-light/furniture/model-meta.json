@@ -5899,9 +5899,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.6500000000000006,
-        "sy": 2.6999999999999984,
-        "sz": 1.6000000000000005,
+        "sx": 2.2,
+        "sy": 2.2,
+        "sz": 2.2,
         "mirror": false,
         "mirrorZ": false
       }

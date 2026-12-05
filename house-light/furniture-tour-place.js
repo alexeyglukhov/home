@@ -588,6 +588,7 @@ function enableFurnitureShadows(root, on = true) {
   });
 }
 
+
 const toneUniforms = new WeakMap();
 
 function clampTone(v) {
@@ -5042,9 +5043,17 @@ export function createTourFurniturePlace(opts) {
       wrap.scale.set(sc.x, sc.y, sc.z);
       if (sc.x < 0 || sc.z < 0) {
         ensureMirrorMaterials(wrap);
-        wrap.traverse((obj) => {
-          if (obj.isMesh) obj.frustumCulled = false;
-        });
+      }
+      // Неравномерный/отрицательный scale ломает sphere-culling — меши «пропадают»,
+      // из‑за этого ёлка/ножки выглядят взлетевшими.
+      {
+        const ax = Math.abs(sc.x), ay = Math.abs(sc.y), az = Math.abs(sc.z);
+        const nonUniform = Math.max(ax, ay, az) / Math.max(1e-6, Math.min(ax, ay, az)) > 1.12;
+        if (nonUniform || sc.x < 0 || sc.z < 0) {
+          wrap.traverse((obj) => {
+            if (obj.isMesh) obj.frustumCulled = false;
+          });
+        }
       }
     }
     wrap.add(model);
