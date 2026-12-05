@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated": "2026-12-04T21:59:42.582Z",
+  "updated": "2026-12-05T12:36:58.183Z",
   "models": {
     "D01": {
       "file": "models/D01.glb",
@@ -5899,9 +5899,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 2.2,
-        "sy": 2.2,
-        "sz": 2.2,
+        "sx": 2.4806250000000003,
+        "sy": 2.4255000000000004,
+        "sz": 2.4255000000000004,
         "mirror": false,
         "mirrorZ": false
       }

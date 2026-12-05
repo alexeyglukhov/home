@@ -160,7 +160,10 @@ camera.position.set(24, 36, -52);
 
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(-2, 0.4, -6);
-controls.maxPolarAngle = Math.PI * 0.49;
+// Осмотр/редактирование: можно уйти под землю и смотреть снизу.
+// В экскурсии снова ограничиваем (см. startTour/stopTour).
+controls.maxPolarAngle = Math.PI;
+controls.minPolarAngle = 0;
 controls.update();
 
 // Env-карта только для зеркальных материалов мебели (не scene.environment).
@@ -1006,6 +1009,7 @@ function syncNightSky(el, sunDir, moonState = null, skyEpoch = null, sunAzDeg = 
   if (tw > 0.02) skyCol = lerpHex(skyCol, morning ? 0xffe8c4 : 0xffd2a8, tw * 0.35);
   skyLight.color.setHex(skyCol);
   skyLight.groundColor.setHex(lerpHex(PLOT_GRASS, 0x1a1814, night));
+  if (typeof syncIceDiskLighting === "function") syncIceDiskLighting(night);
 
   // Луна: только свет, без диска на куполе.
   moonDisk.visible = false;
@@ -1078,12 +1082,16 @@ variant31cGroup.visible = false;
 variant31dGroup.visible = false;
 let bucket = sharedGroup;
 
+/** Верх диска земли (трава) — чуть ниже y=0. */
+const GROUND_DISK_Y = -0.12;
+/** Белый низ — ниже цоколя/плит дома, чтобы снизу не просвечивало пятно. */
+const GROUND_BOTTOM_Y = -0.85;
 const ground = new THREE.Mesh(
   new THREE.CircleGeometry(1, 8),
-  new THREE.MeshLambertMaterial({ vertexColors: true })
+  new THREE.MeshLambertMaterial({ vertexColors: true }),
 );
 ground.rotation.x = -Math.PI / 2;
-ground.position.y = -0.08;
+ground.position.y = GROUND_DISK_Y;
 ground.receiveShadow = true;
 // Подложка уходит назад по глубине — не просвечивает сквозь тонкие стены 3.1* на скользящих углах.
 ground.material.polygonOffset = true;
@@ -1093,22 +1101,247 @@ ground.renderOrder = -2;
 ground.name = "far-ground";
 scene.add(ground);
 
-/** Круг до края купола: PLOT_GRASS у участка → светло-зелёный к горизонту. */
+/** Бесшовная текстура льда (периодический value-noise, без градиентов и разомкнутых штрихов). */
+function createIceTexture(size = 1024) {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+
+  function hash2(ix, iy, seed) {
+    let n = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263) + Math.imul(seed | 0, 1274126177)) | 0;
+    n = Math.imul(n ^ (n >>> 13), 1274126177);
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+  }
+
+  /** x,y ∈ [0,1); freq — целое → бесшовно на торе. */
+  function valueNoise(x, y, freq, seed) {
+    const fx = ((x % 1) + 1) % 1 * freq;
+    const fy = ((y % 1) + 1) % 1 * freq;
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const ux = tx * tx * (3 - 2 * tx);
+    const uy = ty * ty * (3 - 2 * ty);
+    const x1 = (x0 + 1) % freq;
+    const y1 = (y0 + 1) % freq;
+    const x0w = ((x0 % freq) + freq) % freq;
+    const y0w = ((y0 % freq) + freq) % freq;
+    const v00 = hash2(x0w, y0w, seed);
+    const v10 = hash2(x1, y0w, seed);
+    const v01 = hash2(x0w, y1, seed);
+    const v11 = hash2(x1, y1, seed);
+    return v00 * (1 - ux) * (1 - uy) + v10 * ux * (1 - uy) + v01 * (1 - ux) * uy + v11 * ux * uy;
+  }
+
+  function fbm(x, y, octaves, baseFreq, seed) {
+    let sum = 0;
+    let amp = 0.5;
+    let norm = 0;
+    let f = baseFreq;
+    for (let o = 0; o < octaves; o++) {
+      sum += amp * valueNoise(x, y, f, seed + o * 131);
+      norm += amp;
+      amp *= 0.5;
+      f *= 2;
+    }
+    return sum / norm;
+  }
+
+  const inv = 1 / size;
+  for (let py = 0; py < size; py++) {
+    const v = (py + 0.5) * inv;
+    for (let px = 0; px < size; px++) {
+      const u = (px + 0.5) * inv;
+      // Domain warp — тоже периодический
+      const wx = u + 0.12 * (fbm(u, v, 4, 4, 11) - 0.5);
+      const wy = v + 0.12 * (fbm(u, v, 4, 4, 29) - 0.5);
+      const frost = fbm(wx, wy, 5, 4, 47);
+      const grain = fbm(u * 0.97 + 0.03, v * 0.97 + 0.02, 3, 16, 73);
+      // Прожилки: |noise−0.5| → тонкие линии без разрывов на краю тайла
+      const veinRaw = Math.abs(fbm(wx + 0.17, wy - 0.09, 4, 6, 101) - 0.5);
+      const vein = Math.pow(1 - Math.min(1, veinRaw * 5.5), 2.4);
+      const vein2Raw = Math.abs(fbm(wx - 0.21, wy + 0.13, 3, 8, 157) - 0.5);
+      const vein2 = Math.pow(1 - Math.min(1, vein2Raw * 7.0), 2.8);
+
+      const base = 0.88 + frost * 0.12 + (grain - 0.5) * 0.04;
+      const sparkle = Math.max(0, frost - 0.58) * 0.4;
+      let r = base * 245 + sparkle * 28 - vein * 22 - vein2 * 14;
+      let g = base * 250 + sparkle * 22 - vein * 12 - vein2 * 8;
+      let b = 255 - vein * 4 + sparkle * 8 + vein2 * 2;
+      const i = (py * size + px) * 4;
+      d[i] = Math.max(0, Math.min(255, r));
+      d[i + 1] = Math.max(0, Math.min(255, g));
+      d[i + 2] = Math.max(0, Math.min(255, b));
+      d[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 4);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const iceDiskTex = createIceTexture(1024);
+const iceDiskNightHint = 0x6e8498; // ночь: приглушённый лёд, не почти-чёрный
+
+function makeIceDiskMaterial(side = THREE.FrontSide, opts = {}) {
+  return new THREE.MeshStandardMaterial({
+    map: iceDiskTex,
+    color: 0xf2f9fd,
+    roughness: 0.38,
+    metalness: 0.12,
+    envMapIntensity: 0.55,
+    side,
+    depthWrite: true,
+    polygonOffset: !!opts.polygonOffset,
+    polygonOffsetFactor: opts.polygonOffsetFactor || 0,
+    polygonOffsetUnits: opts.polygonOffsetUnits || 0,
+  });
+}
+
+const groundIceBottomMat = makeIceDiskMaterial(THREE.FrontSide);
+const groundIceRimMat = makeIceDiskMaterial(THREE.DoubleSide, {
+  polygonOffset: true,
+  polygonOffsetFactor: 2,
+  polygonOffsetUnits: 2,
+});
+const groundIceEdgeMat = makeIceDiskMaterial(THREE.DoubleSide, {
+  polygonOffset: true,
+  polygonOffsetFactor: -2,
+  polygonOffsetUnits: -2,
+});
+const iceDiskMats = [groundIceBottomMat, groundIceRimMat, groundIceEdgeMat];
+
+let underDiskFogReady = false;
+
+/** Днём низ в тени (нормаль вниз) — подсветить; ночью приглушить без яркого свечения. */
+function syncIceDiskLighting(night = 0) {
+  const n = Math.max(0, Math.min(1, night));
+  const day = new THREE.Color(0xf4fafd);
+  const dark = new THREE.Color(iceDiskNightHint);
+  const col = day.clone().lerp(dark, n * 0.58);
+  const dayFill = 1 - n;
+  for (const mat of iceDiskMats) {
+    mat.color.copy(col);
+    mat.roughness = 0.34 + n * 0.22;
+    mat.metalness = 0.12 * (1 - n * 0.4);
+    mat.envMapIntensity = 0.55 * (1 - n * 0.45);
+  }
+  // Низ и юбка почти не получают солнце — мягкая заливка; кайма сверху — почти без.
+  groundIceBottomMat.emissive.setHex(0xd8eaf6);
+  groundIceBottomMat.emissiveIntensity = 0.55 * dayFill + 0.1 * n;
+  groundIceRimMat.emissive.setHex(0xc8deee);
+  groundIceRimMat.emissiveIntensity = 0.38 * dayFill + 0.09 * n;
+  groundIceEdgeMat.emissive.setHex(0x243848);
+  groundIceEdgeMat.emissiveIntensity = 0.06 * n;
+  for (const mat of iceDiskMats) mat.needsUpdate = true;
+  if (underDiskFogReady) {
+    underDiskFogMat.color.copy(day.clone().lerp(dark, n * 0.5));
+  }
+}
+
+/** Низ диска: лёд, непрозрачный при взгляде снизу. */
+const groundBottom = new THREE.Mesh(
+  new THREE.CircleGeometry(1, 8),
+  groundIceBottomMat,
+);
+groundBottom.rotation.x = Math.PI / 2; // нормаль вниз
+groundBottom.position.y = GROUND_BOTTOM_Y;
+groundBottom.receiveShadow = false;
+groundBottom.castShadow = false;
+groundBottom.frustumCulled = false;
+groundBottom.renderOrder = -3;
+groundBottom.name = "far-ground-bottom";
+scene.add(groundBottom);
+
+/** Юбка/кромка льда — только под плоскостью травы. */
+const groundRim = new THREE.Mesh(
+  new THREE.CylinderGeometry(1, 1, 1, 64, 1, true),
+  groundIceRimMat,
+);
+groundRim.receiveShadow = false;
+groundRim.castShadow = false;
+groundRim.frustumCulled = false;
+groundRim.renderOrder = -2;
+groundRim.name = "far-ground-rim";
+scene.add(groundRim);
+
+/** Ледяная полоса сверху: широкое Ring. */
+const groundEdge = new THREE.Mesh(
+  new THREE.RingGeometry(0.9, 1, 64),
+  groundIceEdgeMat,
+);
+groundEdge.rotation.x = -Math.PI / 2;
+groundEdge.position.y = GROUND_DISK_Y + 0.004;
+groundEdge.receiveShadow = true;
+groundEdge.castShadow = false;
+groundEdge.frustumCulled = false;
+groundEdge.renderOrder = -1;
+groundEdge.name = "far-ground-edge";
+scene.add(groundEdge);
+
+/**
+ * Туман только внутри толщины диска (вид сверху/трава не трогаем).
+ * Сфера у камеры: near иначе пробивает полость и видны низ стен/обрывки.
+ */
+const underDiskFogMat = new THREE.MeshBasicMaterial({
+  color: 0xeef6fb,
+  side: THREE.BackSide,
+  depthTest: false,
+  depthWrite: false,
+  fog: false,
+  toneMapped: false,
+});
+const underDiskFog = new THREE.Mesh(
+  new THREE.SphereGeometry(8, 20, 14),
+  underDiskFogMat,
+);
+underDiskFog.frustumCulled = false;
+underDiskFog.renderOrder = 1000;
+underDiskFog.visible = false;
+underDiskFog.name = "under-disk-fog";
+scene.add(underDiskFog);
+underDiskFogReady = true;
+
+function syncUnderDiskFog() {
+  const y = camera.position.y;
+  const top = GROUND_DISK_Y - 0.01;
+  const bot = GROUND_BOTTOM_Y + 0.01;
+  const inside = y < top && y > bot;
+  underDiskFog.visible = inside;
+  if (inside) underDiskFog.position.copy(camera.position);
+}
+
+syncIceDiskLighting(0);
+
+/** Круг до края купола: трава → светлая кайма; белый обод — отдельным широким кольцом. */
 function layoutFarGround() {
   const R = Math.max(20, skyDomeRadius * 0.998);
-  // Плотная трава до ~забора; дальше плавный спад к светло-зелёному у купола.
-  const solidR = Math.min(R * 0.85, Math.max(8, skyDomeSiteR * 1.02));
-  const geo = new THREE.CircleGeometry(R, 128);
+  // 5–10 м ширины: на горизонте полоска сплошная, не «пунктир».
+  const whiteW = Math.min(10, Math.max(5, R * 0.04));
+  const grassR = Math.max(2, R - whiteW);
+  const solidR = Math.min(grassR * 0.85, Math.max(8, skyDomeSiteR * 1.02));
+  const geo = new THREE.CircleGeometry(grassR, 256);
   const pos = geo.attributes.position;
   const cols = new Float32Array(pos.count * 3);
   const c0 = new THREE.Color(PLOT_GRASS);
   const c1 = new THREE.Color(GROUND_RIM_GREEN);
   const tmp = new THREE.Color();
-  const span = Math.max(1e-3, R - solidR);
+  const span = Math.max(1e-3, grassR - solidR);
   for (let i = 0; i < pos.count; i++) {
     const r = Math.hypot(pos.getX(i), pos.getY(i));
     let t = r <= solidR ? 0 : Math.min(1, (r - solidR) / span);
-    // плавный спад к основанию сферы
     t = t * t * (3 - 2 * t);
     tmp.copy(c0).lerp(c1, t);
     cols[i * 3] = tmp.r;
@@ -1118,7 +1351,28 @@ function layoutFarGround() {
   geo.setAttribute("color", new THREE.BufferAttribute(cols, 3));
   if (ground.geometry) ground.geometry.dispose();
   ground.geometry = geo;
-  ground.position.set(skyDomeCenter.x, -0.08, skyDomeCenter.z);
+  ground.position.set(skyDomeCenter.x, GROUND_DISK_Y, skyDomeCenter.z);
+
+  if (groundEdge.geometry) groundEdge.geometry.dispose();
+  groundEdge.geometry = new THREE.RingGeometry(grassR, R, 384, 4);
+  groundEdge.position.set(skyDomeCenter.x, GROUND_DISK_Y + 0.004, skyDomeCenter.z);
+
+  if (groundBottom.geometry) groundBottom.geometry.dispose();
+  groundBottom.geometry = new THREE.CircleGeometry(Math.max(1, R * 0.997), 256);
+  groundBottom.position.set(skyDomeCenter.x, GROUND_BOTTOM_Y, skyDomeCenter.z);
+
+  if (groundRim.geometry) groundRim.geometry.dispose();
+  const rimTop = GROUND_DISK_Y - 0.03;
+  const rimBot = GROUND_BOTTOM_Y;
+  const rimR = Math.max(1, R * 0.998);
+  const rimH = Math.max(0.05, rimTop - rimBot);
+  groundRim.geometry = new THREE.CylinderGeometry(rimR, rimR, rimH, 384, 1, true);
+  groundRim.position.set(skyDomeCenter.x, (rimTop + rimBot) * 0.5, skyDomeCenter.z);
+
+  // Крупный тайл (~35–45 м), бесшовный — без сетки квадратов.
+  const iceRepeat = Math.max(2, Math.round(R / 40));
+  iceDiskTex.repeat.set(iceRepeat, iceRepeat);
+  iceDiskTex.needsUpdate = true;
 }
 
 function pushTri(pos, a, b, c) {
@@ -9132,6 +9386,7 @@ function startTour(poseOverride = null, opts = {}) {
     pos: camera.position.clone(),
     target: controls.target.clone(),
   };
+  controls.maxPolarAngle = Math.PI * 0.49;
   controls.enabled = false;
   tourActive = true;
   // ?tour=1 preview: курсор виден, мышь не крутит; WASD/стрелки → полный режим
@@ -9246,6 +9501,7 @@ function stopTour(restore) {
     camera.updateProjectionMatrix();
   }
   controls.enabled = true;
+  controls.maxPolarAngle = Math.PI;
   if (restore && savedTourView) {
     camera.position.copy(savedTourView.pos);
     controls.target.copy(savedTourView.target);
@@ -9749,6 +10005,7 @@ function frame() {
     }
   }
   tuneRenderResolution(now);
+  syncUnderDiskFog();
   try {
     renderer.render(scene, camera);
     showPerfDiag(now);
