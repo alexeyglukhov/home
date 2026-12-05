@@ -37,23 +37,31 @@ SAFE_CATALOG_ID = __import__("re").compile(r"^[A-Za-z][A-Za-z0-9]{0,15}$")
 TV_EXTS = {".gif", ".mp4", ".webm", ".mov", ".m4v"}
 
 
-def resolve_tv_dir() -> Path | None:
-    for cand in (ROOT / "tv", ROOT.parent / "tv"):
-        try:
-            if cand.is_dir():
-                return cand.resolve()
-        except OSError:
-            continue
+def resolve_media_dir(*names: str) -> Path | None:
+    for name in names:
+        for cand in (ROOT / name, ROOT.parent / name):
+            try:
+                if cand.is_dir():
+                    return cand.resolve()
+            except OSError:
+                continue
     return None
 
 
-def list_tv_files() -> list[str]:
-    tv_dir = resolve_tv_dir()
-    if tv_dir is None:
+def resolve_tv_dir() -> Path | None:
+    return resolve_media_dir("tv")
+
+
+def resolve_monitors_dir() -> Path | None:
+    return resolve_media_dir("monitors")
+
+
+def list_media_files(media_dir: Path | None) -> list[str]:
+    if media_dir is None:
         return []
     out = []
     try:
-        for p in sorted(tv_dir.iterdir()):
+        for p in sorted(media_dir.iterdir()):
             if not p.is_file():
                 continue
             if p.suffix.lower() not in TV_EXTS:
@@ -64,6 +72,14 @@ def list_tv_files() -> list[str]:
     except OSError:
         return []
     return out
+
+
+def list_tv_files() -> list[str]:
+    return list_media_files(resolve_tv_dir())
+
+
+def list_monitors_files() -> list[str]:
+    return list_media_files(resolve_monitors_dir())
 SECRET = hashlib.sha256(f"house-author:{PASSWORD}".encode("utf-8")).digest()
 SAFE_THUMB = __import__("re").compile(r"^[A-Za-z0-9._-]{1,64}$")
 SAFE_VARIANT = __import__("re").compile(r"^[A-Za-z0-9._-]{1,32}$")
@@ -512,6 +528,9 @@ class Handler(SimpleHTTPRequestHandler):
             return
         if path == "/api/tv":
             self.send_json(HTTPStatus.OK, {"files": list_tv_files()})
+            return
+        if path == "/api/monitors":
+            self.send_json(HTTPStatus.OK, {"files": list_monitors_files()})
             return
         if path.startswith("/api/"):
             self.send_error(HTTPStatus.NOT_FOUND)

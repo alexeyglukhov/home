@@ -4,6 +4,11 @@ import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=7";
 import { prepareMirrorFurniture, needsMirrorPrep, ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=2";
 import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
+import {
+  prepareMonitorModel,
+  isMonitorCatalogId,
+  tickMonitorCartoon,
+} from "./monitor-cartoon.js?v=7";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -273,6 +278,12 @@ export function mountFurnitureCatalog(hooks = {}) {
       }
       if (isTvCatalogId(itemId) || /E0[123]|flat-screen-tv/i.test(file + itemId)) {
         prepareTvModel(clone, itemId || file);
+      }
+      if (
+        isMonitorCatalogId(itemId) ||
+        /F1[012]|laptop|monitor|27-inch|24-inch|15-6-inch/i.test(file + itemId)
+      ) {
+        prepareMonitorModel(clone, itemId || file, { preview: true });
       }
       if (needsMirrorPrep(itemId || file)) prepareMirrorFurniture(clone, renderer);
       return clone;
@@ -625,6 +636,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
     last = now;
     tickTvCartoon(dt);
+    tickMonitorCartoon(dt);
     for (const entry of cards) {
       if (!entry.ready || entry === orbitDrag?.entry) continue;
       entry.theta += SPIN * dt;

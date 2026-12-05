@@ -8,6 +8,11 @@ import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=7";
 import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=2";
 import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
 import {
+  prepareMonitorModel,
+  isMonitorCatalogId,
+  tickMonitorCartoon,
+} from "./monitor-cartoon.js?v=7";
+import {
   parseGlbInWorker,
   unpackGlbPayload,
   glbWorkerAvailable,
@@ -235,8 +240,8 @@ function ensureModelCached(file) {
   return job;
 }
 
-/** Клон из уже разобранной сцены (+ prepare авто/ТВ/зеркало). */
-function clonePrepared(scene, file, itemId = null) {
+/** Клон из уже разобранной сцены (+ prepare авто/ТВ/зеркало/мониторы). */
+function clonePrepared(scene, file, itemId = null, opts = {}) {
   const clone = scene.clone(true);
   const id = itemId || "";
   if (isCarCatalogId(id) || /Y01|Y02|geely|coolray|mazda/i.test(file + id)) {
@@ -245,6 +250,12 @@ function clonePrepared(scene, file, itemId = null) {
   if (isTvCatalogId(id) || /E0[123]|flat-screen-tv/i.test(file + id)) {
     prepareTvModel(clone, id || file);
   }
+  if (
+    isMonitorCatalogId(id) ||
+    /F1[012]|laptop|monitor|27-inch|24-inch|15-6-inch/i.test(file + id)
+  ) {
+    prepareMonitorModel(clone, id || file, { preview: !!opts.preview });
+  }
   if (needsMirrorPrep(id || file)) prepareMirrorFurniture(clone, null);
   return clone;
 }
@@ -252,11 +263,12 @@ function clonePrepared(scene, file, itemId = null) {
 /**
  * GLB из кэша → clone.
  * opts.yieldBeforeClone — пауза перед sync clone (по умолчанию true для одиночных вставок).
+ * opts.preview — каталог: мониторы на общий канал, без слотов расстановки.
  */
 async function loadModel(file, itemId = null, opts = {}) {
   const scene = await ensureModelCached(file);
   if (opts.yieldBeforeClone !== false) await yieldFrame();
-  return clonePrepared(scene, file, itemId);
+  return clonePrepared(scene, file, itemId, opts);
 }
 
 function withTimeout(promise, ms, label) {
@@ -6308,6 +6320,7 @@ export function createTourFurniturePlace(opts) {
   function tick(dt = 0.016) {
     updateFurnitureLod(dt);
     tickTvCartoon(dt);
+    tickMonitorCartoon(dt);
     if (!canEditFurniture()) {
       if (ghostRoot.visible) clearGhost();
       if (selectedUids.size) exitSelectMode();
@@ -6853,7 +6866,8 @@ export function createTourFurniturePlace(opts) {
     setCatalog,
     warmEntireCatalog,
     /** Общий воркерный кэш моделей — для превью каталога (без повторного разбора на главном потоке). */
-    loadModelShared: (file, itemId) => loadModel(file, itemId || null, { yieldBeforeClone: false }),
+    loadModelShared: (file, itemId) =>
+      loadModel(file, itemId || null, { yieldBeforeClone: false, preview: true }),
     beginPlace,
     /** Совместимость: раньше откладывал прогрев при вводе — теперь no-op. */
     noteControlActivity,
