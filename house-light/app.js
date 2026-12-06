@@ -17,8 +17,8 @@ import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSe
 import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=56";
 import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=28";
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=42";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=164";
-import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=130";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=166";
+import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=131";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=160";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=70";
@@ -1298,6 +1298,9 @@ scene.add(groundEdge);
 const underDiskFogMat = new THREE.MeshBasicMaterial({
   color: 0xeef6fb,
   side: THREE.BackSide,
+  // transparent + огромный renderOrder: рисуется последним, поверх стекла/подписей/неба.
+  transparent: true,
+  opacity: 1,
   depthTest: false,
   depthWrite: false,
   fog: false,
@@ -1308,17 +1311,93 @@ const underDiskFog = new THREE.Mesh(
   underDiskFogMat,
 );
 underDiskFog.frustumCulled = false;
-underDiskFog.renderOrder = 1000;
+underDiskFog.renderOrder = 1e6;
 underDiskFog.visible = false;
 underDiskFog.name = "under-disk-fog";
 scene.add(underDiskFog);
 underDiskFogReady = true;
 
+/** Луч вниз стартует с этой высоты: выше — полы, плитка, плиты, трава уже не могут быть над камерой. */
+const DISK_FOG_RAY_TOP = 1.05;
+const _fogRaycaster = new THREE.Raycaster();
+const _fogRayOrigin = new THREE.Vector3();
+const _fogRayDown = new THREE.Vector3(0, -1, 0);
+const _fogViewDir = new THREE.Vector3();
+const _fogNormal = new THREE.Vector3();
+const _fogNormalMat = new THREE.Matrix3();
+const _fogHits = [];
+let underDiskFogOn = false;
+
+/** Корни, на которых лежат «верхние грани»: трава, кайма, дом, плитка, плиты, цоколь. */
+function diskFogRayRoots() {
+  return [
+    ground, groundEdge, sharedGroup, northDriveGroup,
+    variant2Group, variantBGroup, variantCGroup,
+    variantD2Group, variantD3Group, variantD4Group, variantD6Group,
+    variant31Group, variant31aGroup, variant31bGroup, variant31cGroup, variant31dGroup,
+    topochnayaGroup,
+  ];
+}
+
+function diskFogRaycastTree(obj, raycaster, out) {
+  if (!obj || !obj.visible) return;
+  if (obj.isMesh && obj.name !== "under-disk-fog" && obj.material) {
+    obj.raycast(raycaster, out);
+  }
+  const ch = obj.children;
+  for (let i = 0; i < ch.length; i++) diskFogRaycastTree(ch[i], raycaster, out);
+}
+
+/**
+ * Камера ниже какой-либо горизонтальной грани (трава, плитка, пол, плита, цоколь)?
+ * Луч идёт СВЕРХУ вниз, поэтому односторонние грани (видимые только сверху) тоже ловятся.
+ * margin — запас на near-плоскость: поверхность пропадает раньше, чем камера её пересекла.
+ */
+function cameraUnderSurface(camY, margin) {
+  const reachY = camY - margin;
+  if (reachY >= DISK_FOG_RAY_TOP) return false;
+  _fogRayOrigin.set(camera.position.x, DISK_FOG_RAY_TOP, camera.position.z);
+  _fogRaycaster.set(_fogRayOrigin, _fogRayDown);
+  _fogRaycaster.near = 0;
+  _fogRaycaster.far = DISK_FOG_RAY_TOP - reachY;
+  _fogHits.length = 0;
+  for (const root of diskFogRayRoots()) diskFogRaycastTree(root, _fogRaycaster, _fogHits);
+  for (const hit of _fogHits) {
+    const face = hit.face;
+    if (!face || !hit.object) continue;
+    _fogNormalMat.getNormalMatrix(hit.object.matrixWorld);
+    _fogNormal.copy(face.normal).applyMatrix3(_fogNormalMat).normalize();
+    // Только горизонтальные грани; вертикальные стены не считаем.
+    if (Math.abs(_fogNormal.y) > 0.35) {
+      _fogHits.length = 0;
+      return true;
+    }
+  }
+  _fogHits.length = 0;
+  return false;
+}
+
+/**
+ * Погружение: пока камера выше верхних граней — обычная сцена. Как только она
+ * уходит ниже травы/плитки/пола — сплошной туман без просвета. Ниже дна диска
+ * (с запасом на near) туман сразу пропадает: вид на нижнюю сторону диска.
+ */
 function syncUnderDiskFog() {
   const y = camera.position.y;
-  const top = GROUND_DISK_Y - 0.01;
-  const bot = GROUND_BOTTOM_Y + 0.01;
-  const inside = y < top && y > bot;
+  const near = camera.near || 0.35;
+  camera.getWorldDirection(_fogViewDir);
+  // Взгляд вниз — поверхность режется near сильнее, чем при горизонтальном взгляде.
+  const down = Math.max(0, -_fogViewDir.y);
+  const hold = underDiskFogOn ? 0.08 : 0; // гистерезис против мерцания у границы
+  const margin = near * (0.3 + 0.75 * down) + 0.02 + hold;
+
+  const exitY = GROUND_BOTTOM_Y - near * 1.15 - (underDiskFogOn ? 0.0 : 0.05);
+  let inside = false;
+  if (y > exitY) {
+    // Всё ниже верхней грани травы — туман в любом случае (трава везде под камерой).
+    inside = y < GROUND_DISK_Y + margin || cameraUnderSurface(y, margin);
+  }
+  underDiskFogOn = inside;
   underDiskFog.visible = inside;
   if (inside) underDiskFog.position.copy(camera.position);
 }
@@ -2201,8 +2280,19 @@ function segmentQuad(a, b, half) {
   ];
 }
 
+/**
+ * Панели забора (1,5 м, толщина 0,06, от нуля): трава вне участка лежит на GROUND_DISK_Y,
+ * а не на нуле — без опускания нижняя кромка висит над землёй. Заглубляем ниже кромки травы.
+ */
+const FENCE_PANEL_H = 1.5;
+const FENCE_PANEL_HALF = 0.06;
+const FENCE_SINK = 0.06;
+
 function addWallRun(a, b, half, y0, y1, color) {
-  planBox(segmentQuad(a, b, half), y0, y1, color);
+  const isFencePanel =
+    y0 === 0 && Math.abs(y1 - FENCE_PANEL_H) < 1e-6 && Math.abs(half - FENCE_PANEL_HALF) < 1e-6;
+  const base = isFencePanel ? GROUND_DISK_Y - FENCE_SINK : y0;
+  planBox(segmentQuad(a, b, half), base, y1, color);
 }
 
 const sillZ = PLINTH + geo.sill;

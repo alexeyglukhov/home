@@ -92,11 +92,14 @@ const COLUMNS = [
 
 // Навес для авто — L: западный рукав (rect1689) + север до карниза козырька крыльца (как 3.1c).
 // Колонны rect1691/1693/1695 у западного края.
+// Южная кромка северной полосы = карниз основной кровли N (yWallN 18.214 + свес 0,80 = 19.014),
+// без щели между навесом и кровлей.
+const CARPORT_N_EAVE_Y = 19.014;
 const CARPORT_POLY = [
   [-11.629, 9.947],
   [-5.573, 9.947],
-  [-5.573, 19.058],
-  [-0.619, 19.058],
+  [-5.573, CARPORT_N_EAVE_Y],
+  [-0.619, CARPORT_N_EAVE_Y],
   [-0.619, 19.778],
   [-11.629, 19.778],
 ];
@@ -106,7 +109,7 @@ const CARPORT = {
   y0: 9.947,
   y1: 19.778,
   xArm: -5.573, // вост. край навеса (= дом)
-  yArm: 19.058,
+  yArm: CARPORT_N_EAVE_Y,
 };
 const CARPORT_COLUMNS = [
   // rect1691 — южная широкая
@@ -1077,6 +1080,8 @@ export function buildVariant31d(api) {
     const t0 = t - half;
     const t1 = t + half;
     const zBot = HEAD;
+    /** Половина ширины средней рамы между панорамами: [prev.x1 − fw … next.x0 + fw], как внизу. */
+    const midFrameHalf = (xPrevEnd, xNextStart) => (xNextStart - xPrevEnd) * 0.5 + fw;
     const frameTris = [];
     const glassTrisAll = [];
     const qTri = (bag, a, b, c, d) => { bag.push([a, b, c], [a, c, d]); };
@@ -1129,7 +1134,8 @@ export function buildVariant31d(api) {
         const a = g.wins[i];
         const b = g.wins[i + 1];
         const mid = (a.x1 + b.x0) * 0.5;
-        const halfM = Math.max(fw * 0.55, (b.x0 - a.x1) * 0.5 + fw * 0.35);
+        // Как у нижних панорам: стойка fw с каждой стороны щели + импост в щели.
+        const halfM = midFrameHalf(a.x1, b.x0);
         const m0 = mid - halfM;
         const m1 = mid + halfM;
         const zTop = zAtG((m0 + m1) * 0.5);
@@ -1146,13 +1152,13 @@ export function buildVariant31d(api) {
         if (wi > 0) {
           const prev = g.wins[wi - 1];
           const mid = (prev.x1 + w.x0) * 0.5;
-          const halfM = Math.max(fw * 0.55, (w.x0 - prev.x1) * 0.5 + fw * 0.35);
+          const halfM = midFrameHalf(prev.x1, w.x0);
           gx0 = Math.max(gx0, mid + halfM + 0.004);
         }
         if (wi < g.wins.length - 1) {
           const next = g.wins[wi + 1];
           const mid = (w.x1 + next.x0) * 0.5;
-          const halfM = Math.max(fw * 0.55, (next.x0 - w.x1) * 0.5 + fw * 0.35);
+          const halfM = midFrameHalf(w.x1, next.x0);
           gx1 = Math.min(gx1, mid - halfM - 0.004);
         }
         if (gx1 <= gx0 + 0.04) continue;
