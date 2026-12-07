@@ -564,7 +564,9 @@ function createDayZenithCloud() {
   const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 64), skyDayZenithCloudMat);
   mesh.name = "sky-day-zenith-cloud";
   mesh.frustumCulled = false;
-  mesh.renderOrder = -44;
+  // После всех слоёв неба (день −45 … ночь −41): рассвет/закат/сумерки/звёзды не
+  // просвечивают сквозь непрозрачный центр заплатки.
+  mesh.renderOrder = -40;
   mesh.rotation.x = Math.PI / 2;
   // чуть под поверхностью купола
   mesh.position.set(0, Math.cos(ang) * 0.992, 0);
@@ -801,8 +803,15 @@ function syncSkyDome(elDeg, sunAzDeg, skyEpoch, sunDir = null) {
     else skyDayMat.color.setRGB(1, 1 - 0.22 * warm, 1 - 0.28 * warm);
   }
   if (skyDayZenithCloud && skyDayZenithCloudMat && skyDayMat) {
-    skyDayZenithCloudMat.opacity = skyDayMat.opacity;
-    skyDayZenithCloud.visible = skyDayMesh.visible;
+    // Центр заплатки (α=1 в текстуре) остаётся абсолютно непрозрачным, пока день заметен:
+    // не привязываем к w.day напрямую (иначе утром/вечером/зимой заплатка «просвечивает»).
+    // Гаснет только когда день почти исчез (ночь/глубокие сумерки).
+    const patchOp = skySmoothstep(0.04, 0.4, w.day);
+    skyDayZenithCloudMat.opacity = patchOp;
+    skyDayZenithCloudMat.color.copy(skyDayMat.color); // тот же тёплый тинт, что у купола
+    // Заплатка — потомок skyDayMesh: когда купол скрыт, она не рисуется сама. Не копируем
+    // skyDayMesh.visible: пока грузится текстура, он false, а sync может не повторяться.
+    skyDayZenithCloud.visible = patchOp > 0.01;
   }
 
   if (w.night > 0.01) orientNightSkyDome(skyEpoch);
