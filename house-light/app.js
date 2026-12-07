@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
+import { KTX2Loader } from "./vendor/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { mergeVertices } from "./vendor/utils/BufferGeometryUtils.js";
 import { ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=2";
@@ -25,6 +26,7 @@ import { mountFurnitureCatalog } from "./furniture-catalog.js?v=70";
 import { createTourFurniturePlace } from "./furniture-tour-place.js?v=262";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
+import { mountSpaceTurtle } from "./space-turtle.js?v=32";
 
 const panel = document.getElementById("panel");
 const dateInput = document.getElementById("date");
@@ -849,7 +851,8 @@ function ensureSkyDomeMetrics() {
   skyDomeSiteR = siteR;
   skyDomeRadius = Math.max(80, siteR * 3);
   if (camera) {
-    camera.far = Math.max(camera.far, skyDomeRadius * 2.2);
+    // Запас: под диском черепаха и столбы уходят на ~2R вниз.
+    camera.far = Math.max(camera.far, skyDomeRadius * 4);
     camera.updateProjectionMatrix();
   }
   if (controls) {
@@ -1409,6 +1412,70 @@ function syncUnderDiskFog() {
   underDiskFogOn = inside;
   underDiskFog.visible = inside;
   if (inside) underDiskFog.position.copy(camera.position);
+}
+
+/**
+ * Оптимизация: ниже диска — только низ/черепаха/столбы;
+ * выше — дом, небо, участок; подземелье не рисуем.
+ */
+let diskWorldSide = "above"; // 'above' | 'below'
+let spaceTurtleApi = null;
+const UNDER_DISK_CLEAR = 0x05080f;
+
+function aboveWorldRoots() {
+  return [
+    sharedGroup, northDriveGroup,
+    variant2Group, variantBGroup, variantCGroup,
+    variantD2Group, variantD3Group, variantD4Group, variantD6Group,
+    variant31Group, variant31aGroup, variant31bGroup, variant31cGroup, variant31dGroup,
+    topochnayaGroup,
+    ground, groundEdge,
+  ];
+}
+
+function syncDiskWorldLayers() {
+  const y = camera.position.y;
+  // Гистерезис: не мигать на границе толщины диска.
+  if (diskWorldSide === "above" && y < GROUND_BOTTOM_Y - 0.2) diskWorldSide = "below";
+  else if (diskWorldSide === "below" && y > GROUND_DISK_Y + 0.15) diskWorldSide = "above";
+
+  const below = diskWorldSide === "below";
+  for (const root of aboveWorldRoots()) {
+    if (!root) continue;
+    if (below) {
+      if (root.userData._diskVisSaved == null) root.userData._diskVisSaved = root.visible;
+      root.visible = false;
+    } else if (root.userData._diskVisSaved != null) {
+      root.visible = root.userData._diskVisSaved;
+      delete root.userData._diskVisSaved;
+    }
+  }
+  if (skyDomeRoot) {
+    if (below) {
+      if (skyDomeRoot.userData._diskVisSaved == null) {
+        skyDomeRoot.userData._diskVisSaved = skyDomeRoot.visible;
+      }
+      skyDomeRoot.visible = false;
+    } else if (skyDomeRoot.userData._diskVisSaved != null) {
+      skyDomeRoot.visible = skyDomeRoot.userData._diskVisSaved;
+      delete skyDomeRoot.userData._diskVisSaved;
+    }
+  }
+  // Низ диска виден снизу; сверху достаточно травы/кайма.
+  groundBottom.visible = below;
+  groundRim.visible = true;
+  if (spaceTurtleApi) spaceTurtleApi.setVisible(below);
+
+  const ghost = scene.getObjectByName("tour-furniture-ghost");
+  if (ghost && below) ghost.visible = false;
+
+  if (below) {
+    renderer.setClearColor(UNDER_DISK_CLEAR);
+  } else if (syncDiskWorldLayers._wasBelow) {
+    // Вернуть небо/солнце после выхода из-под диска.
+    applySun(geo);
+  }
+  syncDiskWorldLayers._wasBelow = below;
 }
 
 syncIceDiskLighting(0);
@@ -4547,6 +4614,19 @@ try {
 } catch {
   /* ignore */
 }
+const ktx2Loader = new KTX2Loader()
+  .setTranscoderPath("./vendor/basis/")
+  .detectSupport(renderer);
+gltfLoader.setKTX2Loader(ktx2Loader);
+
+spaceTurtleApi = mountSpaceTurtle({
+  scene,
+  loader: gltfLoader,
+  url: "./models/sea-turtle-hawksbill.glb?v=1",
+  diskPoint: () => groundBottom.position,
+  diskRadius: () => Math.max(20, skyDomeRadius * 0.998),
+  iceMap: iceDiskTex,
+});
 
 // Модель из glb: длина вдоль Z, вверх Y. Нос на запад или на север, длина заводская.
 // Верх плитки 0.065. У Coolray шина доходит до низа модели, у Mazda видимое колесо выше.
@@ -10105,6 +10185,8 @@ function frame() {
   }
   tuneRenderResolution(now);
   syncUnderDiskFog();
+  syncDiskWorldLayers();
+  if (spaceTurtleApi) spaceTurtleApi.tick(dt);
   try {
     renderer.render(scene, camera);
     showPerfDiag(now);
