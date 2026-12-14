@@ -58,7 +58,7 @@ const LIFT_STEP = 0.9; // м/с вдоль стены
 const WALL_MAX_H = 2.55;
 
 /** bump при strip/optimize/pack GLB — иначе браузер держит старый хелпер ±1 м (W08). */
-const FURN_GLB_V = 17;
+const FURN_GLB_V = 18;
 
 function fileUrl(file) {
   const u = new URL("./furniture/" + file, import.meta.url);

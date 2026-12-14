@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "updated": "2026-12-05T21:03:15.804Z",
+  "updated": "2026-12-14T18:34:26.188Z",
   "models": {
     "D01": {
       "file": "models/D01.glb",
@@ -12,18 +12,18 @@
       "fit": 1.002,
       "fittedM": {
         "w": 2.28,
-        "d": 0.927,
+        "d": 0.926,
         "h": 0.919
       },
       "nativeM": {
         "w": 2.275,
-        "d": 0.925,
+        "d": 0.924,
         "h": 0.917
       },
       "nativeMin": [
         -1.137,
         0.005,
-        -0.458
+        -0.457
       ],
       "nativeMax": [
         1.138,
@@ -43,9 +43,9 @@
       "feetY": 0.005,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -91,9 +91,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -139,9 +139,9 @@
       "feetY": 0.18,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -156,12 +156,12 @@
       "fit": 1,
       "fittedM": {
         "w": 2.418,
-        "d": 0.888,
+        "d": 0.887,
         "h": 0.93
       },
       "nativeM": {
         "w": 2.418,
-        "d": 0.888,
+        "d": 0.887,
         "h": 0.93
       },
       "nativeMin": [
@@ -187,9 +187,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -235,9 +235,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -283,9 +283,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -331,9 +331,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -379,9 +379,9 @@
       "feetY": 0.11,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
+        "sx": 1,
         "sy": 0.9,
-        "sz": 1.0,
+        "sz": 1,
         "mirror": true,
         "mirrorZ": false
       }
@@ -475,9 +475,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -523,9 +523,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -571,9 +571,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -619,9 +619,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -667,9 +667,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -715,9 +715,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -811,9 +811,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -859,9 +859,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -955,9 +955,9 @@
       "feetY": 0.006,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1003,9 +1003,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1051,9 +1051,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1148,8 +1148,8 @@
       "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.1,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1245,7 +1245,7 @@
       "lastPose": {
         "sx": 1.075,
         "sy": 0.6,
-        "sz": 1.0,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1291,9 +1291,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1341,7 +1341,7 @@
       "lastPose": {
         "sx": 1.1,
         "sy": 0.903,
-        "sz": 1.0,
+        "sz": 1,
         "mirror": true,
         "mirrorZ": false
       }
@@ -1387,7 +1387,7 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
+        "sx": 1,
         "sy": 0.903,
         "sz": 1.2,
         "mirror": true,
@@ -1435,9 +1435,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1483,9 +1483,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": true,
         "mirrorZ": true
       }
@@ -1579,9 +1579,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1627,9 +1627,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1675,9 +1675,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1723,9 +1723,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1771,9 +1771,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
+        "sx": 1,
         "sy": 1.05,
-        "sz": 1.0,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1819,9 +1819,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1867,9 +1867,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1915,9 +1915,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -1963,9 +1963,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2011,9 +2011,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2059,9 +2059,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2109,7 +2109,7 @@
       "lastPose": {
         "sx": 1.5,
         "sy": 0.95,
-        "sz": 1.0,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2155,9 +2155,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2203,9 +2203,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2251,9 +2251,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2299,9 +2299,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2347,9 +2347,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2491,9 +2491,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2540,8 +2540,8 @@
       "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.2000000000000002,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": true
       }
@@ -2587,9 +2587,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2635,9 +2635,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2683,9 +2683,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2732,7 +2732,7 @@
       "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.6999999999999997,
-        "sy": 1.0,
+        "sy": 1,
         "sz": 0.6999999999999997,
         "mirror": false,
         "mirrorZ": false
@@ -2779,9 +2779,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2827,9 +2827,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -2923,9 +2923,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3115,8 +3115,8 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
+        "sx": 1,
+        "sy": 1,
         "sz": 1.392,
         "mirror": false,
         "mirrorZ": false
@@ -3211,9 +3211,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3259,9 +3259,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3307,9 +3307,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3403,7 +3403,7 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
+        "sx": 1,
         "sy": 0.7499999999999998,
         "sz": 0.95,
         "mirror": false,
@@ -3451,9 +3451,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3499,8 +3499,8 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
+        "sx": 1,
+        "sy": 1,
         "sz": 1.054,
         "mirror": false,
         "mirrorZ": false
@@ -3547,9 +3547,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3595,9 +3595,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3643,7 +3643,7 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
+        "sx": 1,
         "sy": 0.6999999999999997,
         "sz": 1.2500000000000002,
         "mirror": false,
@@ -3691,9 +3691,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3739,9 +3739,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3787,9 +3787,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3835,9 +3835,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3883,9 +3883,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -3979,9 +3979,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4027,9 +4027,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4075,9 +4075,9 @@
       "feetY": 0,
       "droppedMeshes": 1,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4123,9 +4123,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4171,9 +4171,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4219,9 +4219,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4267,9 +4267,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4315,9 +4315,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4364,7 +4364,7 @@
       "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.8999999999999999,
-        "sy": 1.0,
+        "sy": 1,
         "sz": 1.15,
         "mirror": true,
         "mirrorZ": false
@@ -4411,9 +4411,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4460,7 +4460,7 @@
       "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.842,
-        "sy": 1.0,
+        "sy": 1,
         "sz": 0.85,
         "mirror": true,
         "mirrorZ": false
@@ -4507,9 +4507,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4556,7 +4556,7 @@
       "droppedMeshes": 0,
       "lastPose": {
         "sx": 0.8499999999999999,
-        "sy": 1.0,
+        "sy": 1,
         "sz": 0.8999999999999999,
         "mirror": false,
         "mirrorZ": false
@@ -4603,9 +4603,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4651,9 +4651,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4699,9 +4699,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4843,9 +4843,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4891,9 +4891,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4939,9 +4939,9 @@
       "feetY": -0.007,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -4987,9 +4987,9 @@
       "feetY": -0.008,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5035,9 +5035,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5083,9 +5083,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5131,9 +5131,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5179,9 +5179,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5227,9 +5227,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5277,7 +5277,7 @@
       "lastPose": {
         "sx": 1.25,
         "sy": 1.25,
-        "sz": 1.0,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5323,9 +5323,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5371,9 +5371,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5417,11 +5417,11 @@
         0
       ],
       "feetY": 0,
-      "droppedMeshes": 9,
+      "droppedMeshes": 8,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5467,9 +5467,9 @@
       "feetY": 0,
       "droppedMeshes": 2,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5515,9 +5515,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5659,9 +5659,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -5685,7 +5685,7 @@
         "h": 1.495
       },
       "nativeMin": [
-        -0.518,
+        -0.517,
         0,
         -0.527
       ],
@@ -5696,7 +5696,7 @@
       ],
       "nativeCenter": [
         -0.003,
-        0.748,
+        0.747,
         -0.05
       ],
       "seatOffset": [
@@ -5803,9 +5803,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6091,9 +6091,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6139,9 +6139,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6187,9 +6187,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6235,9 +6235,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6283,9 +6283,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6331,9 +6331,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6427,9 +6427,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6475,9 +6475,9 @@
       "feetY": 0,
       "droppedMeshes": 0,
       "lastPose": {
-        "sx": 1.0,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sx": 1,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }
@@ -6524,8 +6524,8 @@
       "droppedMeshes": 0,
       "lastPose": {
         "sx": 1.6500000000000006,
-        "sy": 1.0,
-        "sz": 1.0,
+        "sy": 1,
+        "sz": 1,
         "mirror": false,
         "mirrorZ": false
       }

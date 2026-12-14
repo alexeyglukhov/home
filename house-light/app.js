@@ -23,7 +23,7 @@ import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_B
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=162";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=71";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=270";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=271";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
 import { mountSpaceTurtle } from "./space-turtle.js?v=34";
@@ -9228,16 +9228,15 @@ async function setVariant(id) {
       if (showBusy) updateSceneBusy("Мебель…", 0.55);
       await tourFurniturePlace.onVariantChange();
     }
+    // Тени: не держать blocking, пока render печёт shadow map (секунды на 100+ caster).
+    // Сначала снять оверлей, потом needsUpdate — bake в обычном кадре без «повисло».
     if (showBusy) {
       updateSceneBusy("Тени…", 0.97);
-      if (sceneBusyEl) {
-        sceneBusyEl.hidden = false;
-        sceneBusyEl.classList.add("blocking");
-      }
       await yieldFrames(1);
-      if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
-      await yieldFrames(5);
+      forceHideSceneBusy();
+      if (!tourActive) controls.enabled = true;
     }
+    if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
     return true;
   } finally {
     forceHideSceneBusy();
