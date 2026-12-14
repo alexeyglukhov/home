@@ -10,8 +10,8 @@ const SWIM_SPEED = 0.28;
 const YAW_SPEED = 0.012;
 /** Зазор панцирь→диск (доля радиуса диска). */
 const PILLAR_GAP_R = 0.06;
-/** Толщина диска (трава − низ льда), чтобы столб прошёл насквозь. */
-const DISK_THICK = 0.73;
+/** Толщина диска (трава 0.02 − низ льда −0.85), чтобы столб прошёл насквозь. */
+const DISK_THICK = 0.87;
 
 function iceLookInPlace(mat) {
   mat.transparent = false;
@@ -95,7 +95,8 @@ export function mountSpaceTurtle({ scene, loader, url, diskPoint, diskRadius }) 
   const _head = new THREE.Vector3();
   const _box = new THREE.Box3();
 
-  loader.load(
+  // ~3.5 МБ — не конкурировать с первым кадром дома через медленный туннель.
+  const startTurtleLoad = () => loader.load(
     url,
     (gltf) => {
       const model = gltf.scene;
@@ -192,6 +193,11 @@ export function mountSpaceTurtle({ scene, loader, url, diskPoint, diskRadius }) 
     undefined,
     (err) => console.warn("черепаха не загрузилась", err),
   );
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(startTurtleLoad, { timeout: 5000 });
+  } else {
+    setTimeout(startTurtleLoad, 1500);
+  }
 
   function setVisible(v) {
     wantVisible = !!v;

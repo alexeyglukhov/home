@@ -3525,7 +3525,7 @@ export function buildVariantD3(api) {
   for (const s of [0, 5, 9, 10, len]) post(along(s));
   post(plot[1]); post(plot[2]);
   api.addSlab([
-    at(5, -5), at(10, -5), at(10, 0), at(5, 0),
+    at(5, -5.5), at(10, -5.5), at(10, 0), at(5, 0),
   ], 0.03, 0.035, 0xe4ddd2, false);
 
   // Как на схеме: носом к воротам, Кулрей на северном месте, Мазда на южном.

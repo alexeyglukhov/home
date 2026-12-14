@@ -20458,6 +20458,40 @@ function WebGLProgram( renderer, cacheKey, parameters, bindingStates ) {
 
 	};
 
+	// gl.useProgram before KHR_parallel_shader_compile finishes is
+	// INVALID_OPERATION ("program not valid"). Chrome then stops reporting
+	// any further GL errors on this context. LINK_STATUS before
+	// COMPLETION_STATUS_KHR either stalls the frame or looks like a failure,
+	// so checkShaderErrors stays off and the draw is skipped until this is true.
+	let linkStatus = null;
+
+	this.canUse = function () {
+
+		if ( this.isReady() === false ) return false;
+
+		if ( linkStatus === null ) {
+
+			linkStatus = gl.getProgramParameter( program, gl.LINK_STATUS );
+
+			if ( ! linkStatus ) {
+
+				console.error(
+					'THREE.WebGLProgram: Shader Error\n' +
+					'Material Name: ' + this.name + '\n' +
+					'Material Type: ' + this.type + '\n' +
+					'Program Info Log: ' + gl.getProgramInfoLog( program ).trim() + '\n' +
+					gl.getShaderInfoLog( glVertexShader ).trim() + '\n' +
+					gl.getShaderInfoLog( glFragmentShader ).trim()
+				);
+
+			}
+
+		}
+
+		return !! linkStatus;
+
+	};
+
 	// free resource
 
 	this.destroy = function () {
@@ -29614,6 +29648,8 @@ class WebGLRenderer {
 
 			const program = setProgram( camera, scene, geometry, material, object );
 
+			if ( program === null ) return;
+
 			state.setMaterial( material, frontFaceCW );
 
 			//
@@ -30817,6 +30853,10 @@ class WebGLRenderer {
 				program = getProgram( material, scene, object );
 
 			}
+
+			// Still linking, or the link failed. Do not query ACTIVE_UNIFORMS yet:
+			// that result is cached for the life of the program.
+			if ( program.canUse() === false ) return null;
 
 			let refreshProgram = false;
 			let refreshMaterial = false;

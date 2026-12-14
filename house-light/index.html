@@ -427,7 +427,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(18, 20, 24, .38);
+    /* Непрозрачный: иначе сквозь 0.38 видно «ледяной диск» на линковке шейдеров. */
+    background: #141618;
     pointer-events: all;
   }
   #scene-busy[hidden] { display: none !important; }
@@ -882,7 +883,7 @@
 </script>
 <script src="./author-mode.js?v=1"></script>
 <script type="importmap">
-{ "imports": { "three": "./vendor/three.module.js?v=2" } }
+{ "imports": { "three": "./vendor/three.module.js?v=3" } }
 </script>
 <script>
 // Имя окна — чтобы «К модели» из каталога стилей могло вернуть фокус.
@@ -905,7 +906,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=1807");
+if (!window.__houseOpenStyles) import("./app.js?v=1828");
 </script>
 </body>
 </html>

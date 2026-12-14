@@ -11,22 +11,22 @@ import { FURNITURE_D } from "./furniture-d.js?v=7";
 import { WALL_LINES } from "./wall-sketch.js?v=2";
 import { buildFacadeOverlays, paintFacadeFaces, wallFace } from "./facade-overlay.js?v=105";
 import { FACADE_CHOICES, applyFacadeStyle, syncInteriorSurfaces } from "./facade-styles.js?v=94";
-import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=94";
-import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=16";
-import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=30";
-import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=40";
-import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=56";
-import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=28";
-import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=42";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=166";
-import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=131";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=160";
+import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=95";
+import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=17";
+import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=31";
+import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=41";
+import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=57";
+import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=29";
+import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=43";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=167";
+import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=132";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=162";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=70";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=262";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=71";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=270";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
-import { mountSpaceTurtle } from "./space-turtle.js?v=32";
+import { mountSpaceTurtle } from "./space-turtle.js?v=34";
 
 const panel = document.getElementById("panel");
 const dateInput = document.getElementById("date");
@@ -45,8 +45,10 @@ function showSceneBusy(msg = "Готовим сцену…", progress = null, op
   sceneBusyDepth += 1;
   if (sceneBusyEl) {
     sceneBusyEl.hidden = false;
-    // blocking только для тяжёлой сборки варианта; мебель — панель снизу без блокировки.
-    sceneBusyEl.classList.toggle("blocking", opts.block === true);
+    // blocking только поднимаем; вложенный show (мебель block:false) не снимает
+    // полноэкранный оверлей смены варианта — иначе «бар пропал, а тормоз остался».
+    if (opts.block === true) sceneBusyEl.classList.add("blocking");
+    else if (sceneBusyDepth === 1) sceneBusyEl.classList.remove("blocking");
   }
   if (sceneBusyMsg) sceneBusyMsg.textContent = msg;
   if (sceneBusyBar) {
@@ -90,39 +92,76 @@ function forceHideSceneBusy() {
 }
 
 const GL_RETRY_KEY = "house-gl-retry";
+const UA = navigator.userAgent || "";
+const IS_ANDROID = /Android/i.test(UA);
+const IS_COARSE =
+  IS_ANDROID
+  || /Mobi|iPhone|iPad/i.test(UA)
+  || (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches)
+  || (navigator.maxTouchPoints || 0) > 1;
+/** Слабый/мобильный GPU: без теней и без лишних вариантов — иначе useProgram invalid. */
+const IS_LITE = IS_COARSE;
+/** ?variants=… из index.html — до сборки сцены, чтобы не строить чужие дома. */
+const EARLY_ALLOWED = Array.isArray(window.__houseAllowedVariants) && window.__houseAllowedVariants.length
+  ? window.__houseAllowedVariants.slice()
+  : null;
+function earlyWants(...ids) {
+  if (!EARLY_ALLOWED) return true;
+  return ids.some((id) => EARLY_ALLOWED.includes(id));
+}
+
+function showGlBlocked(detail) {
+  try { sessionStorage.removeItem(GL_RETRY_KEY); } catch { /* ignore */ }
+  let el = document.getElementById("gl-blocked");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "gl-blocked";
+    el.setAttribute("role", "alert");
+    el.style.cssText = [
+      "position:fixed", "inset:0", "z-index:99999",
+      "display:flex", "align-items:center", "justify-content:center",
+      "padding:28px", "background:#141618", "color:#f3efe6",
+      "font:15px/1.45 system-ui,sans-serif", "text-align:center",
+    ].join(";");
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<div style="max-width:28rem"><p style="margin:0 0 12px;font-size:18px;font-weight:600">WebGL в этой вкладке заблокирован</p><p style="margin:0 0 8px;opacity:.9">Браузер отключил 3D после потери контекста (часто из‑за второго рендерера каталога или нехватки GPU).</p><p style="margin:0;opacity:.9"><b>Закройте вкладку полностью</b> и откройте ссылку заново — обновление страницы не поможет.</p>${detail ? `<p style="margin:14px 0 0;opacity:.55;font-size:12px">${detail}</p>` : ""}</div>`;
+}
+
 function createRenderer() {
   try {
-    // Тени выкл., DPR=1, ленивые варианты — MSAA снова можно (иначе зубчатый край кровли).
-    const created = new THREE.WebGLRenderer({
-      antialias: true,
+    return new THREE.WebGLRenderer({
+      antialias: !IS_COARSE,
       alpha: false,
       depth: true,
       stencil: false,
       preserveDrawingBuffer: false,
-      powerPreference: "high-performance",
+      powerPreference: IS_COARSE ? "low-power" : "high-performance",
       failIfMajorPerformanceCaveat: false,
     });
-    return created;
   } catch (error) {
-    const n = Number(sessionStorage.getItem(GL_RETRY_KEY) || 0);
-    if (n < 1) {
-      sessionStorage.setItem(GL_RETRY_KEY, String(n + 1));
-      location.reload();
-    }
-    throw error;
+    const msg = String(error?.message || error || "");
+    showGlBlocked(msg);
+    // Не location.reload(): после «context loss and was blocked» reload только усугубляет блок.
+    return null;
   }
 }
 const renderer = createRenderer();
-// Мягкие тени + умеренный DPR; краш гасим ленивой сборкой вариантов, не «пиксельной» картинкой.
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+if (!renderer) {
+  throw new Error("WEBGL_BLOCKED");
+}
+// Телефон/Android: DPR=1, без теней и clipping — иначе шейдеры не линкуются (useProgram invalid).
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_LITE ? 1 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.localClippingEnabled = true;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-// getProgramInfoLog на первом кадре мебели синхронно ждёт линковку всех шейдеров.
+renderer.localClippingEnabled = !IS_LITE;
+renderer.shadowMap.enabled = !IS_LITE;
+// Только через needsUpdate: autoUpdate=true печёт тени каждый кадр и после
+// смены варианта даёт многосекундный фриз («ледяной диск») без busy.
+renderer.shadowMap.autoUpdate = false;
+renderer.shadowMap.type = IS_LITE ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
+// Не включать: LINK_STATUS до конца линковки либо фризит кадр, либо ложный провал.
+// Пока программа не готова, кадр пропускает WebGLProgram.canUse.
 renderer.debug.checkShaderErrors = false;
-// Тени — каждый кадр, как раньше: «заморозка» карты теней убивала тени мебели.
-// Ускорение — не тенями, а отсечением невидимой/дальней мебели (furniture-tour-place).
 renderer.setClearColor(0xd5e2ef);
 document.body.appendChild(renderer.domElement);
 let frameHandle = 0;
@@ -136,7 +175,6 @@ window.addEventListener("pageshow", (event) => {
   else if (glAlive && !frameHandle) frameHandle = requestAnimationFrame(frame);
 });
 document.addEventListener("visibilitychange", () => {
-  // Не запускаем прогрев каталога. Только возвращаем цикл кадра, если pagehide его снял.
   if (!document.hidden && glAlive && !frameHandle) {
     frameHandle = requestAnimationFrame(frame);
   }
@@ -146,14 +184,12 @@ renderer.domElement.addEventListener("webglcontextlost", (event) => {
   glAlive = false;
   cancelAnimationFrame(frameHandle);
   frameHandle = 0;
-  const n = Number(sessionStorage.getItem(GL_RETRY_KEY) || 0);
-  if (n >= 1) return;
-  sessionStorage.setItem(GL_RETRY_KEY, String(n + 1));
-  setTimeout(() => location.reload(), 250);
+  showGlBlocked("webglcontextlost");
 });
 renderer.domElement.addEventListener("webglcontextrestored", () => {
   glAlive = true;
-  sessionStorage.removeItem(GL_RETRY_KEY);
+  try { sessionStorage.removeItem(GL_RETRY_KEY); } catch { /* ignore */ }
+  if (!frameHandle) frameHandle = requestAnimationFrame(frame);
 });
 
 const scene = new THREE.Scene();
@@ -169,7 +205,8 @@ controls.minPolarAngle = 0;
 controls.update();
 
 // Env-карта только для зеркальных материалов мебели (не scene.environment).
-ensureMirrorEnvMap(renderer);
+// На Android PMREM часто валит контекст до первого кадра дома.
+if (!IS_LITE) ensureMirrorEnvMap(renderer);
 
 const FILL_LIGHT = 0.38;
 const SKY_LIGHT = 0.28;
@@ -178,8 +215,8 @@ const skyLight = new THREE.HemisphereLight(0xd5e2ef, 0x8aa86a, SKY_LIGHT);
 scene.add(fillLight, skyLight);
 
 const sun = new THREE.DirectionalLight(0xfff2d8, 3.2);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.castShadow = !IS_LITE;
+sun.shadow.mapSize.set(IS_LITE ? 512 : 2048, IS_LITE ? 512 : 2048);
 sun.shadow.bias = -0.00025;
 sun.shadow.normalBias = 0.04;
 {
@@ -236,7 +273,9 @@ function syncHiddenVariantMatrixFreeze() {
   ];
   for (const g of tops) {
     if (!g) continue;
-    freezeInvisibleBranch(g, !g.visible);
+    // Под диском .visible временно false — смотрим intentional (_diskVisSaved).
+    const intended = g.userData._diskVisSaved != null ? !!g.userData._diskVisSaved : g.visible;
+    freezeInvisibleBranch(g, !intended);
   }
 }
 
@@ -1094,8 +1133,8 @@ variant31cGroup.visible = false;
 variant31dGroup.visible = false;
 let bucket = sharedGroup;
 
-/** Верх диска земли (трава) — чуть ниже y=0. */
-const GROUND_DISK_Y = -0.12;
+/** Верх диска земли (трава вне участка) = верх газона на участке (addSlab plot 0…0.02). */
+const GROUND_DISK_Y = 0.02;
 /** Белый низ — ниже цоколя/плит дома, чтобы снизу не просвечивало пятно. */
 const GROUND_BOTTOM_Y = -0.85;
 const ground = new THREE.Mesh(
@@ -1431,6 +1470,25 @@ function aboveWorldRoots() {
     topochnayaGroup,
     ground, groundEdge,
   ];
+}
+
+/**
+ * Видимость «верхнего» мира с учётом режима под диском.
+ * Если сейчас below — пишем в _diskVisSaved и оставляем hidden; иначе обычный visible.
+ * Иначе setVariant/расстановка затирают флаги, а syncDiskWorldLayers потом
+ * восстанавливает устаревший save → дом+трава пропадают до выхода камеры вверх.
+ */
+function setAboveRootVisible(root, visible) {
+  if (!root) return;
+  // Только реальный режим below. Не смотреть на хвост _diskVisSaved —
+  // иначе setVariant прячет дом+траву, пока syncDiskWorldLayers не «вынырнет».
+  if (diskWorldSide === "below") {
+    root.userData._diskVisSaved = !!visible;
+    root.visible = false;
+    return;
+  }
+  delete root.userData._diskVisSaved;
+  root.visible = !!visible;
 }
 
 function syncDiskWorldLayers() {
@@ -2782,6 +2840,13 @@ const ROOM_LIGHT_DECAY = 1.55;
 /** Реестр потолочных ламп — без traverse при sync. */
 const roomCeilingLights = [];
 const roomLightGroups = [];
+/**
+ * Лампы НЕ в группе варианта: иначе при первом visible скачет NUM_POINT_LIGHTS,
+ * все шейдеры перелинковываются и кадр «проваливается» в ледяной диск.
+ */
+const roomLightsRoot = new THREE.Group();
+roomLightsRoot.name = "room-lights-root";
+scene.add(roomLightsRoot);
 let tourLightingArmed = false;
 let _interiorLightEl = NaN;
 /** Какой набор оконных Spot сейчас visible (не переключать без смены варианта). */
@@ -2863,8 +2928,15 @@ function restoreDaylightSpotHomes(spots) {
   _nightHijackActive = false;
 }
 
+function lampBelongsToView(lamp) {
+  const id = lamp?.userData?.variantId;
+  if (id == null || id === "") return true;
+  return id === viewVariant;
+}
+
 function visibleRoomCeilingLamps() {
   return roomCeilingLights.filter((lamp) => {
+    if (!lampBelongsToView(lamp)) return false;
     let p = lamp;
     while (p) {
       if (p.visible === false) return false;
@@ -2965,6 +3037,10 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
       if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
     }
     for (const lamp of roomCeilingLights) {
+      if (!lampBelongsToView(lamp)) {
+        lamp.intensity = 1e-4;
+        continue;
+      }
       const target = lamp.userData.targetIntensity ?? ceilingLampIntensity(lamp, lampK);
       lamp.intensity = target;
       lamp.distance = ROOM_LIGHT_DIST;
@@ -2979,6 +3055,7 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
   let refI = 0;
   let n = 0;
   for (const lamp of roomCeilingLights) {
+    if (!lampBelongsToView(lamp)) continue;
     const t = lamp.userData.targetIntensity ?? ceilingLampIntensity(lamp, lampK);
     if (t > 0.2) {
       refI += t;
@@ -2989,6 +3066,10 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
 
   // Главный свет — все потолочные точки одинаково (ощущение «с потолка»).
   for (const lamp of roomCeilingLights) {
+    if (!lampBelongsToView(lamp)) {
+      lamp.intensity = 1e-4;
+      continue;
+    }
     lamp.distance = ROOM_LIGHT_DIST;
     lamp.decay = ROOM_LIGHT_DECAY;
     const t = lamp.userData.targetIntensity ?? ceilingLampIntensity(lamp, lampK);
@@ -3003,6 +3084,24 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
   if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
 }
 
+function variantIdForLightBucket(b) {
+  if (b === variantD2Group) return "vd1";
+  if (b === variantD3Group) return "vd3";
+  if (b === variantD4Group) return "vd4";
+  if (b === variantD6Group) return "vd6";
+  if (b === variant31Group) return "v31";
+  if (b === variant31aGroup) return "v31a";
+  if (b === variant31bGroup) return "v31b";
+  if (b === variant31cGroup) return "v31c";
+  if (b === variant31dGroup) return "v31d";
+  if (b === variantBGroup) return "vb";
+  if (b === variantCGroup) return "vc";
+  if (b === variant2Group) return "v2";
+  if (b === topochnayaGroup) return "topo3";
+  // shared/northDrive и т.п. — без привязки (не трогаем viewVariant: он ниже по файлу).
+  return null;
+}
+
 function addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, dist, intensity, alwaysCeiling = false) {
   const [e, n] = planToWorld(cx, cy);
   // Дневные «служебные» комнаты — чуть ярче, иначе за окном их не видно.
@@ -3015,6 +3114,7 @@ function addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, dist, intens
   lamp.userData.floorY = floorY;
   // Гардероб, кладовая и прочие комнаты без окна и входной двери: потолок и днём.
   lamp.userData.alwaysCeiling = !!alwaysCeiling;
+  lamp.userData.variantId = group.userData.variantId;
   lamp.name = `room-light:${name || "room"}`;
   group.add(lamp);
   roomCeilingLights.push(lamp);
@@ -3027,6 +3127,7 @@ function addRoomCeilingLights(rooms, opts = {}) {
   const roomH = opts.roomH ?? 2.95;
   const group = new THREE.Group();
   group.name = "room-ceiling-lights";
+  group.userData.variantId = variantIdForLightBucket(bucket);
   for (const room of rooms) {
     let name;
     let floorY;
@@ -3073,14 +3174,22 @@ function addRoomCeilingLights(rooms, opts = {}) {
       addOneRoomCeilingLamp(group, name, room.x, room.y, floorY, lightY, dist, room.intensity ?? 14, room.alwaysCeiling);
     }
   }
-  // Видима сразу с intensity≈0: смена visible/NUM_* на старте тура = фриз шейдеров.
-  group.visible = true;
+  // В roomLightsRoot, но visible только у активного варианта (см. syncRoomLightGroupsVisible).
+  // Иначе все собранные дома × PointLight тоже упираются в MAX_VERTEX_UNIFORM_VECTORS.
+  group.visible = false;
   group.userData.roomLightGroup = true;
   if (group.children.length) {
-    bucket.add(group);
+    roomLightsRoot.add(group);
     roomLightGroups.push(group);
   }
   _nightShadowAssignedKey = "";
+}
+
+function syncRoomLightGroupsVisible() {
+  for (const g of roomLightGroups) {
+    const id = g.userData.variantId;
+    g.visible = id == null || id === "" || id === viewVariant;
+  }
 }
 
 /** Точка на потолке над камерой (следует в экскурсии). */
@@ -3094,9 +3203,9 @@ function placeTourFollowCeilingLight() {
 }
 
 /**
- * Один набор оконных Spot в сцене (остальные hidden).
- * Вызывать при смене варианта / инициализации — НЕ на старте экскурсии:
- * смена NUM_SPOT_LIGHTS = перекомпиляция всех lit-материалов («перерисовка» дома).
+ * Один набор оконных Spot visible (остальные hidden).
+ * Нельзя держать все наборы visible: Spot+shadow × варианты →
+ * VERTEX uniforms > MAX_VERTEX_UNIFORM_VECTORS(1024), дом/трава не рисуются.
  */
 function armDaylightForVariant() {
   if (typeof allTourDaylights === "undefined" || !allTourDaylights) return;
@@ -3137,8 +3246,13 @@ function syncInteriorLights(force = false) {
 
   // Потолочные с окном/входной дверью: гаснут выше ~4°, полная яркость к −4°.
   // Без них (гардероб, кладовая) — потолок и днём.
+  syncRoomLightGroupsVisible();
   const lampK = Math.max(0, Math.min(1, (4 - el) / 8));
   for (const lamp of roomCeilingLights) {
+    if (!lampBelongsToView(lamp)) {
+      lamp.intensity = 1e-4;
+      continue;
+    }
     lamp.userData.targetIntensity = ceilingLampIntensity(lamp, lampK);
     lamp.intensity = lamp.userData.targetIntensity;
   }
@@ -3183,6 +3297,7 @@ function pumpInteriorLightJobs(budgetMs = 4) {
 function scheduleInteriorLights(force = false) {
   const el = typeof sunElevation === "number" ? sunElevation : 20;
   if (tourActive) placeTourFollowCeilingLight();
+  syncRoomLightGroupsVisible();
   const lampK = Math.max(0, Math.min(1, (4 - el) / 8));
   const smallStep = Number.isFinite(_interiorLightEl) && Math.abs(el - _interiorLightEl) < 0.4;
   const modeFlip = Number.isFinite(_lastLampK) && Math.abs(lampK - _lastLampK) >= 0.25;
@@ -3206,6 +3321,11 @@ function scheduleInteriorLights(force = false) {
     const slice = lamps.slice(i, i + chunk);
     enqueueInteriorLightJob(() => {
       for (const lamp of slice) {
+        if (!lampBelongsToView(lamp)) {
+          lamp.userData.targetIntensity = 1e-4;
+          lamp.intensity = 1e-4;
+          continue;
+        }
         lamp.userData.targetIntensity = ceilingLampIntensity(lamp, lampK);
         lamp.intensity = lamp.userData.targetIntensity;
       }
@@ -4086,8 +4206,9 @@ function addSite() {
   addSlab(plot, 0.0, 0.02, PLOT_GRASS, false);
   // Подъезд с севера к воротам вариантов A–В. У Д2 въезд только с запада.
   bucket = northDriveGroup;
+  // Чуть заезжаем на полотно дороги (+0.4), иначе стык с травой выглядит обрывом.
   addSlab(
-    [[gateX0 - 1, fenceY - 0.25], [kalX1 + 1, fenceY - 0.25], [kalX1 + 1, roadNear], [gateX0 - 1, roadNear]],
+    [[gateX0 - 1, fenceY - 0.25], [kalX1 + 1, fenceY - 0.25], [kalX1 + 1, roadNear + 0.4], [gateX0 - 1, roadNear + 0.4]],
     0.03, 0.035, 0xe6d3b0, false
   );
   bucket = northGroup;
@@ -4129,7 +4250,7 @@ function addSite() {
   addSlab(court, 0.03, 0.035, 0xe6d3b0, false);
   addSlab(path, 0.03, 0.035, 0xe6d3b0, false);
   addSlab(
-    [[gateX0, fenceY - 0.25], [kalX1, fenceY - 0.25], [kalX1, roadNear], [gateX0, roadNear]],
+    [[gateX0, fenceY - 0.25], [kalX1, fenceY - 0.25], [kalX1, roadNear + 0.4], [gateX0, roadNear + 0.4]],
     0.03, 0.035, 0xe6d3b0, false
   );
   // Площадка у люка скважины и дорожка 1 м до отмостки гаража.
@@ -4652,29 +4773,37 @@ function addParkedModel({ url, length, centerE, centerN, heading = "west", planY
   const [wx, wz] = planToWorld(centerE, centerN);
   holder.position.set(wx, 0, wz);
   parent.add(holder);
-  gltfLoader.load(url, (gltf) => {
-    const model = gltf.scene;
-    model.rotation.y = Math.PI / 2;
-    const fit = new THREE.Group();
-    fit.add(model);
-    fit.updateMatrixWorld(true);
-    const size = new THREE.Box3().setFromObject(fit).getSize(new THREE.Vector3());
-    fit.scale.setScalar(length / size.x);
-    fit.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(fit);
-    const center = box.getCenter(new THREE.Vector3());
-    fit.position.set(-center.x, ground - box.min.y, -center.z);
-    prepareCarModel(model, url);
-    holder.add(fit);
-    holder.userData.carFoot = carFootprint(holder);
-    if (holder.userData.carFoot) {
-      measureFootPoly(holder.userData.carFoot);
-      holder.userData.carFoot.kind = "car";
-      registerCarFoot(holder);
-      // сменить вариант — сбросить кэш walk для затронутых id
-      walkCacheByVariant.clear();
-    }
-  });
+  // Машины ~15 МБ — после первого кадра, иначе через туннель душат дом на телефоне.
+  const startCarLoad = () => {
+    gltfLoader.load(url, (gltf) => {
+      const model = gltf.scene;
+      model.rotation.y = Math.PI / 2;
+      const fit = new THREE.Group();
+      fit.add(model);
+      fit.updateMatrixWorld(true);
+      const size = new THREE.Box3().setFromObject(fit).getSize(new THREE.Vector3());
+      fit.scale.setScalar(length / size.x);
+      fit.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(fit);
+      const center = box.getCenter(new THREE.Vector3());
+      fit.position.set(-center.x, ground - box.min.y, -center.z);
+      prepareCarModel(model, url);
+      holder.add(fit);
+      holder.userData.carFoot = carFootprint(holder);
+      if (holder.userData.carFoot) {
+        measureFootPoly(holder.userData.carFoot);
+        holder.userData.carFoot.kind = "car";
+        registerCarFoot(holder);
+        // сменить вариант — сбросить кэш walk для затронутых id
+        walkCacheByVariant.clear();
+      }
+    });
+  };
+  if (typeof requestIdleCallback === "function") {
+    requestIdleCallback(startCarLoad, { timeout: 4000 });
+  } else {
+    setTimeout(startCarLoad, 1200);
+  }
   holder.userData.canopy = true;
 }
 
@@ -6266,7 +6395,7 @@ function addVariant2() {
   addSlabHole(blind, holeUV, 0.04, 0.02, 0xd4cfc4);
   const roadNear = fenceY + 13;
   addSlab(
-    [[driveWest, fenceY - 0.25], [driveEast, fenceY - 0.25], [driveEast, roadNear], [driveWest, roadNear]],
+    [[driveWest, fenceY - 0.25], [driveEast, fenceY - 0.25], [driveEast, roadNear + 0.4], [driveWest, roadNear + 0.4]],
     0.03, 0.035, 0xe6d3b0, false
   );
   const { gx0, gx1, gy0 } = garageBox;
@@ -7636,11 +7765,13 @@ function addVariantC() {
   rememberTour("vc", site(12.74, 19.6), site(12.74, 17.4));
 }
 
-addVariant2();
-rememberTour("v2", v2p(6.23, 17.7), v2p(6.23, 15.5));
-rememberTour("d2", v2p(6.23, 17.7), v2p(6.23, 15.5));
-addVariantB();
-addVariantC();
+if (earlyWants("v2", "d2")) {
+  addVariant2();
+  rememberTour("v2", v2p(6.23, 17.7), v2p(6.23, 15.5));
+  rememberTour("d2", v2p(6.23, 17.7), v2p(6.23, 15.5));
+}
+if (earlyWants("vb")) addVariantB();
+if (earlyWants("vc")) addVariantC();
 
 function addVariantD2Scene() {
   bucket = variantD2Group;
@@ -7667,7 +7798,7 @@ function addVariantD2Scene() {
     },
   });
 }
-addVariantD2Scene();
+if (earlyWants("vd1")) addVariantD2Scene();
 
 function addVariantD3Scene() {
   bucket = variantD3Group;
@@ -7964,11 +8095,34 @@ function revealInteriorExtras() {
 }
 
 const heavyBuilt = Object.create(null);
-function ensureHeavyVariant(id) {
-  if (!id || heavyBuilt[id]) return;
-  showSceneBusy(`Сборка варианта ${id}…`, 0.15, { block: true });
+const HEAVY_VARIANT_IDS = new Set(["vd3", "vd4", "vd6", "v31", "v31a", "v31b", "v31c", "v31d"]);
+const VARIANT_BUSY_LABEL = {
+  vd3: "Д3", vd4: "Д4", vd6: "Д6",
+  v31: "3.1", v31a: "3.1a", v31b: "3.1b", v31c: "3.1c", v31d: "3.1d",
+};
+
+/** Отдать кадры браузеру — иначе showSceneBusy не успевает нарисоваться до sync-сборки. */
+function yieldFrames(n = 2) {
+  return new Promise((resolve) => {
+    let left = Math.max(1, n | 0);
+    const tick = () => {
+      left -= 1;
+      if (left <= 0) resolve();
+      else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+}
+
+/** Сборка тяжёлого варианта. Busy снаружи (setVariant) — без вложенного depth. */
+async function ensureHeavyVariant(id) {
+  if (!id || heavyBuilt[id]) return false;
+  if (!HEAVY_VARIANT_IDS.has(id)) return false;
+  const label = VARIANT_BUSY_LABEL[id] || id;
   try {
     heavyBuilt[id] = true;
+    updateSceneBusy(`Геометрия ${label}…`, 0.28);
+    await yieldFrames(1);
     if (id === "vd3") addVariantD3Scene();
     else if (id === "vd4") addVariantD4Scene();
     else if (id === "vd6") addVariantD6Scene();
@@ -7979,18 +8133,21 @@ function ensureHeavyVariant(id) {
     else if (id === "v31d") addVariant31dScene();
     else {
       delete heavyBuilt[id];
-      return;
+      return false;
     }
-    updateSceneBusy("Отделка и свет…", 0.75);
+    updateSceneBusy("Отделка и свет…", 0.7);
+    await yieldFrames(1);
     tourHitTargetsLive = null;
     walkCacheByVariant.clear();
     syncRoomCeilingLights();
-    // Новые меши без отделки — докрасить текущим стилем.
     if (typeof applyFacadeStyle === "function" && facadeSelect) {
       refreshInteriorSurfaces();
     }
-  } finally {
-    hideSceneBusy();
+    return true;
+  } catch (err) {
+    delete heavyBuilt[id];
+    console.warn("variant build", id, err);
+    throw err;
   }
 }
 
@@ -8893,6 +9050,8 @@ window.addEventListener("beforeunload", () => {
 
 roofToggle.addEventListener("change", () => {
   if (tourActive && !roofToggle.checked) stopTour(true);
+  // Срез стен нужен clipping; на lite включаем только когда крышу сняли.
+  if (IS_LITE) renderer.localClippingEnabled = !roofToggle.checked;
   showRoofs(roofToggle.checked);
   refreshInteriorSurfaces();
   renderer.shadowMap.needsUpdate = true;
@@ -8924,6 +9083,11 @@ function retargetKeepOffset(id) {
   const offset = new THREE.Vector3().subVectors(camera.position, controls.target);
   controls.target.copy(focus);
   camera.position.copy(focus).add(offset);
+  // Смена варианта не должна уводить осмотр под диск: иначе кадр «только лёд»,
+  // пока камера не вынырнет, а _diskVisSaved конфликтует с visible групп.
+  if (diskWorldSide === "above" && camera.position.y < GROUND_DISK_Y + 1.2) {
+    camera.position.y = Math.max(focus.y + 4, GROUND_DISK_Y + 6);
+  }
   controls.update();
   saveView();
 }
@@ -8955,93 +9119,135 @@ if (location.hash && location.hash !== "#styles") {
   history.replaceState(null, "", location.pathname + location.search);
 }
 
-function setVariant(id) {
+let _bootVariantSettled = false;
+
+async function setVariant(id) {
   let next = id === "vb" || id === "vc" || id === "d2" || id === "vd1" || id === "vd3" || id === "vd4" || id === "vd6" || id === "v31" || id === "v31a" || id === "v31b" || id === "v31c" || id === "v31d" || id === "topo3" ? id : "v2";
   if (allowedVariants && !allowedVariants.includes(next)) {
     if (allowedVariants.includes(viewVariant)) return false;
     next = allowedVariants[0];
   }
   if (tourActive) stopTour(false);
-  ensureHeavyVariant(next);
-  viewVariant = next;
-  renderer.shadowMap.needsUpdate = true;
-  const topo = viewVariant === "topo3";
-  const eastHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
-  sharedGroup.visible = !topo;
-  ground.visible = !topo;
-  northDriveGroup.visible = !topo && !eastHouse;
-  variant2Group.visible = !topo && !eastHouse;
-  if (v2House) v2House.visible = viewVariant === "v2";
-  if (v2HouseD2) v2HouseD2.visible = viewVariant === "d2";
-  if (roofDims) roofDims.visible = !topo && (viewVariant === "v2" || viewVariant === "d2");
-  variantBGroup.visible = viewVariant === "vb";
-  variantCGroup.visible = viewVariant === "vc";
-  variantD2Group.visible = viewVariant === "vd1";
-  variantD3Group.visible = viewVariant === "vd3";
-  variantD4Group.visible = viewVariant === "vd4";
-  variantD6Group.visible = viewVariant === "vd6";
-  variant31Group.visible = viewVariant === "v31";
-  variant31aGroup.visible = viewVariant === "v31a";
-  variant31bGroup.visible = viewVariant === "v31b";
-  variant31cGroup.visible = viewVariant === "v31c";
-  variant31dGroup.visible = viewVariant === "v31d";
-  topochnayaGroup.visible = topo;
-  // Мелочь без теней: shadow pass дешевле, картинка та же.
-  for (const g of visibleTopGroups()) pruneTinyShadowCasters(g);
-  syncHiddenVariantMatrixFreeze();
-  renderer.setClearColor(topo ? 0x1c2228 : 0xd5e2ef);
-  // топочная: сразу без «крыши», иначе снаружи глухой ящик
-  if (topo) {
-    roofToggle.checked = false;
-    showRoofs(false);
+  const needsBuild = HEAVY_VARIANT_IDS.has(next) && !heavyBuilt[next];
+  const switching = next !== viewVariant;
+  const showBusy = switching || needsBuild || !_bootVariantSettled;
+  // Blocking только на сборку/шейдеры и короткий «Тени…».
+  // Мебель — нижний бар, сцена крутится (как раньше).
+  if (showBusy) {
+    const label = VARIANT_BUSY_LABEL[next] || next;
+    showSceneBusy(
+      needsBuild ? `Сборка варианта ${label}…` : (!_bootVariantSettled ? "Загрузка сцены…" : "Переключение варианта…"),
+      needsBuild ? 0.12 : 0.35,
+      { block: true },
+    );
+    await yieldFrames(2);
   }
-  blurb.textContent = viewVariant === "vb" ? BLURB_B
-    : viewVariant === "vc" ? BLURB_C
-      : viewVariant === "d2" ? BLURB_D2
-        : viewVariant === "vd1" ? BLURB_VD1
-          : viewVariant === "vd3" ? BLURB_VD3
-            : viewVariant === "vd4" ? BLURB_VD4
-              : viewVariant === "vd6" ? BLURB_VD6
-                : viewVariant === "v31" ? BLURB_V31
-                  : viewVariant === "v31a" ? BLURB_V31A
-                    : viewVariant === "v31b" ? BLURB_V31B
-                    : viewVariant === "v31c" ? BLURB_V31C
-                    : viewVariant === "v31d" ? BLURB_V31D
-                      : viewVariant === "topo3" ? BLURB_TOPO3
-              : BLURB_2;
-  document.getElementById("var-v2").classList.toggle("active", viewVariant === "v2");
-  document.getElementById("var-d2").classList.toggle("active", viewVariant === "d2");
-  document.getElementById("var-b").classList.toggle("active", viewVariant === "vb");
-  document.getElementById("var-c").classList.toggle("active", viewVariant === "vc");
-  document.getElementById("var-vd1").classList.toggle("active", viewVariant === "vd1");
-  document.getElementById("var-vd3").classList.toggle("active", viewVariant === "vd3");
-  document.getElementById("var-vd4").classList.toggle("active", viewVariant === "vd4");
-  document.getElementById("var-vd6").classList.toggle("active", viewVariant === "vd6");
-  const v31Btn = document.getElementById("var-v31");
-  if (v31Btn) v31Btn.classList.toggle("active", viewVariant === "v31");
-  const v31aBtn = document.getElementById("var-v31a");
-  if (v31aBtn) v31aBtn.classList.toggle("active", viewVariant === "v31a");
-  const v31bBtn = document.getElementById("var-v31b");
-  if (v31bBtn) v31bBtn.classList.toggle("active", viewVariant === "v31b");
-  const v31cBtn = document.getElementById("var-v31c");
-  if (v31cBtn) v31cBtn.classList.toggle("active", viewVariant === "v31c");
-  const v31dBtn = document.getElementById("var-v31d");
-  if (v31dBtn) v31dBtn.classList.toggle("active", viewVariant === "v31d");
-  const topoBtn = document.getElementById("var-topo3");
-  if (topoBtn) topoBtn.classList.toggle("active", viewVariant === "topo3");
-  showRoofs(roofToggle.checked);
-  // Смена NUM_SPOT — здесь (смена варианта), не на старте экскурсии.
-  armDaylightForVariant();
-  syncInteriorLights(true);
-  saveView();
-  syncPrintSheets(viewVariant);
-  syncTourButton();
-  if (tourFurniturePlace) tourFurniturePlace.onVariantChange();
-  return true;
+  try {
+    await ensureHeavyVariant(next);
+    viewVariant = next;
+    const topo = viewVariant === "topo3";
+    const eastHouse = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6" || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b" || viewVariant === "v31c" || viewVariant === "v31d";
+    setAboveRootVisible(sharedGroup, !topo);
+    setAboveRootVisible(ground, !topo);
+    setAboveRootVisible(groundEdge, !topo);
+    setAboveRootVisible(northDriveGroup, !topo && !eastHouse);
+    setAboveRootVisible(variant2Group, !topo && !eastHouse);
+    if (v2House) v2House.visible = viewVariant === "v2";
+    if (v2HouseD2) v2HouseD2.visible = viewVariant === "d2";
+    if (roofDims) roofDims.visible = !topo && (viewVariant === "v2" || viewVariant === "d2");
+    setAboveRootVisible(variantBGroup, viewVariant === "vb");
+    setAboveRootVisible(variantCGroup, viewVariant === "vc");
+    setAboveRootVisible(variantD2Group, viewVariant === "vd1");
+    setAboveRootVisible(variantD3Group, viewVariant === "vd3");
+    setAboveRootVisible(variantD4Group, viewVariant === "vd4");
+    setAboveRootVisible(variantD6Group, viewVariant === "vd6");
+    setAboveRootVisible(variant31Group, viewVariant === "v31");
+    setAboveRootVisible(variant31aGroup, viewVariant === "v31a");
+    setAboveRootVisible(variant31bGroup, viewVariant === "v31b");
+    setAboveRootVisible(variant31cGroup, viewVariant === "v31c");
+    setAboveRootVisible(variant31dGroup, viewVariant === "v31d");
+    setAboveRootVisible(topochnayaGroup, topo);
+    for (const g of visibleTopGroups()) pruneTinyShadowCasters(g);
+    syncHiddenVariantMatrixFreeze();
+    renderer.setClearColor(topo ? 0x1c2228 : 0xd5e2ef);
+    if (topo) {
+      roofToggle.checked = false;
+      showRoofs(false);
+    }
+    blurb.textContent = viewVariant === "vb" ? BLURB_B
+      : viewVariant === "vc" ? BLURB_C
+        : viewVariant === "d2" ? BLURB_D2
+          : viewVariant === "vd1" ? BLURB_VD1
+            : viewVariant === "vd3" ? BLURB_VD3
+              : viewVariant === "vd4" ? BLURB_VD4
+                : viewVariant === "vd6" ? BLURB_VD6
+                  : viewVariant === "v31" ? BLURB_V31
+                    : viewVariant === "v31a" ? BLURB_V31A
+                      : viewVariant === "v31b" ? BLURB_V31B
+                      : viewVariant === "v31c" ? BLURB_V31C
+                      : viewVariant === "v31d" ? BLURB_V31D
+                        : viewVariant === "topo3" ? BLURB_TOPO3
+                : BLURB_2;
+    document.getElementById("var-v2").classList.toggle("active", viewVariant === "v2");
+    document.getElementById("var-d2").classList.toggle("active", viewVariant === "d2");
+    document.getElementById("var-b").classList.toggle("active", viewVariant === "vb");
+    document.getElementById("var-c").classList.toggle("active", viewVariant === "vc");
+    document.getElementById("var-vd1").classList.toggle("active", viewVariant === "vd1");
+    document.getElementById("var-vd3").classList.toggle("active", viewVariant === "vd3");
+    document.getElementById("var-vd4").classList.toggle("active", viewVariant === "vd4");
+    document.getElementById("var-vd6").classList.toggle("active", viewVariant === "vd6");
+    const v31Btn = document.getElementById("var-v31");
+    if (v31Btn) v31Btn.classList.toggle("active", viewVariant === "v31");
+    const v31aBtn = document.getElementById("var-v31a");
+    if (v31aBtn) v31aBtn.classList.toggle("active", viewVariant === "v31a");
+    const v31bBtn = document.getElementById("var-v31b");
+    if (v31bBtn) v31bBtn.classList.toggle("active", viewVariant === "v31b");
+    const v31cBtn = document.getElementById("var-v31c");
+    if (v31cBtn) v31cBtn.classList.toggle("active", viewVariant === "v31c");
+    const v31dBtn = document.getElementById("var-v31d");
+    if (v31dBtn) v31dBtn.classList.toggle("active", viewVariant === "v31d");
+    const topoBtn = document.getElementById("var-topo3");
+    if (topoBtn) topoBtn.classList.toggle("active", viewVariant === "topo3");
+    showRoofs(roofToggle.checked);
+    if (showBusy) updateSceneBusy("Свет…", 0.85);
+    armDaylightForVariant();
+    syncInteriorLights(true);
+    if (showBusy) {
+      updateSceneBusy(needsBuild ? "Шейдеры…" : "Готово…", needsBuild ? 0.92 : 0.95);
+      await yieldFrames(needsBuild || !_bootVariantSettled ? 6 : 2);
+      _bootVariantSettled = true;
+      // Снять полноэкранный оверлей — дальше мебель с орбитой.
+      if (sceneBusyEl) sceneBusyEl.classList.remove("blocking");
+      updateSceneBusy("Мебель…", 0.55);
+      if (!tourActive) controls.enabled = true;
+    }
+    saveView();
+    syncPrintSheets(viewVariant);
+    syncTourButton();
+    if (tourFurniturePlace) {
+      if (showBusy) updateSceneBusy("Мебель…", 0.55);
+      await tourFurniturePlace.onVariantChange();
+    }
+    if (showBusy) {
+      updateSceneBusy("Тени…", 0.97);
+      if (sceneBusyEl) {
+        sceneBusyEl.hidden = false;
+        sceneBusyEl.classList.add("blocking");
+      }
+      await yieldFrames(1);
+      if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+      await yieldFrames(5);
+    }
+    return true;
+  } finally {
+    forceHideSceneBusy();
+    try { syncFurnitureOrbitLock(); } catch { /* ignore */ }
+    if (!tourActive) controls.enabled = true;
+  }
 }
 
-function chooseVariant(id, focusId) {
-  if (setVariant(id)) retargetKeepOffset(focusId);
+async function chooseVariant(id, focusId) {
+  if (await setVariant(id)) retargetKeepOffset(focusId);
 }
 
 document.getElementById("var-v2").addEventListener("click", () => chooseVariant("v2", "v2"));
@@ -9058,7 +9264,8 @@ document.getElementById("var-v31b").addEventListener("click", () => chooseVarian
 document.getElementById("var-v31c").addEventListener("click", () => chooseVariant("v31c", "v31c"));
 document.getElementById("var-v31d").addEventListener("click", () => chooseVariant("v31d", "v31d"));
 document.getElementById("var-topo3").addEventListener("click", () => {
-  if (setVariant("topo3")) {
+  void (async () => {
+    if (!(await setVariant("topo3"))) return;
     roofToggle.checked = false;
     showRoofs(false);
     const rig = topoCameraRigs(topoBuilt.focus).iso;
@@ -9066,12 +9273,12 @@ document.getElementById("var-topo3").addEventListener("click", () => {
     camera.position.copy(rig.pos);
     controls.update();
     saveView();
-  }
+  })();
 });
 
 window.__topoRender = {
   async setView(name) {
-    if (viewVariant !== "topo3") setVariant("topo3");
+    if (viewVariant !== "topo3") await setVariant("topo3");
     // для топочной всегда без «крыши», иначе снаружи глухой ящик
     roofToggle.checked = false;
     showRoofs(false);
@@ -9152,6 +9359,10 @@ const allTourDaylights = [
   tourDaylight, tourDaylightD3, tourDaylightD4, tourDaylightD6,
   tourDaylightV31, tourDaylightV31a, tourDaylightV31b, tourDaylightV31c, tourDaylightV31d,
 ];
+for (const d of allTourDaylights) {
+  d.object.visible = false;
+  d.dim();
+}
 function activeDaylight() {
   if (viewVariant === "vd4") return tourDaylightD4;
   if (viewVariant === "vd6") return tourDaylightD6;
@@ -9168,7 +9379,7 @@ function syncTourDaylightPresence() {
   syncInteriorLights(true);
 }
 
-// До первого кадра: один набор Spot уже в сцене (без скачка на «Экскурсия»).
+// До первого кадра: один набор Spot (без превышения MAX_VERTEX_UNIFORM_VECTORS).
 armDaylightForVariant();
 const tourButton = document.getElementById("tour");
 let savedTourView = null;
@@ -9305,9 +9516,22 @@ tourFurniturePlace = createTourFurniturePlace({
   },
   setHint: setTourFurnHint,
   onBusy: (kind, msg, progress, opts) => {
-    if (kind === "show") showSceneBusy(msg, progress, { block: false, ...opts });
-    else if (kind === "update") updateSceneBusy(msg, progress);
-    else if (kind === "hide") forceHideSceneBusy();
+    // Мебель: нижний бар (block:false). Не поднимать blocking снова.
+    if (kind === "show") {
+      if (sceneBusyDepth > 0 && sceneBusyEl && !sceneBusyEl.hidden) {
+        if (sceneBusyEl.classList.contains("blocking")) sceneBusyEl.classList.remove("blocking");
+        updateSceneBusy(msg, progress);
+        if (!tourActive) controls.enabled = true;
+      } else {
+        showSceneBusy(msg, progress, { block: false, ...opts });
+      }
+    } else if (kind === "update") {
+      updateSceneBusy(msg, progress);
+      if (sceneBusyEl?.classList.contains("blocking")) sceneBusyEl.classList.remove("blocking");
+    } else if (kind === "hide") {
+      // Не снимать внешний depth смены варианта — setVariant сам закроет после «Тени…».
+      if (sceneBusyDepth > 1) hideSceneBusy();
+    }
   },
   /** JSON раскладки готов — сразу W/G/H/L в маску, не ждать GLB. */
   onWalkLayoutReady: () => {
@@ -9692,7 +9916,8 @@ function stopTour(restore) {
     timeInput.value = String(clamped);
   }
   tourClockMin = null;
-  renderer.shadowMap.autoUpdate = true;
+  // Не включать autoUpdate: иначе каждый кадр осмотра снова печёт все тени.
+  renderer.shadowMap.autoUpdate = false;
   // needsUpdate теней — в фоне (синхронный rebuild = фриз на стопе)
   tourHitTargetsLive = null;
   activeTour().clearMove();
@@ -9931,10 +10156,12 @@ tourButton.addEventListener("click", () => {
   else startTour();
 });
 
-setVariant(pendingVariant);
-// Восстановленный ракурс (в т.ч. пан ПКМ) не сбрасываем к якорю варианта.
-if (!restoredCamera) placeCamera(viewVariant, "side");
-else saveView();
+void (async () => {
+  await setVariant(pendingVariant);
+  // Восстановленный ракурс (в т.ч. пан ПКМ) не сбрасываем к якорю варианта.
+  if (!restoredCamera) placeCamera(viewVariant, "side");
+  else saveView();
+})();
 dateInput.addEventListener("input", () => {
   updateTimeScaleMarks(true);
   applySun(geo);
@@ -10045,8 +10272,8 @@ requestAnimationFrame(() => {
 // Адаптивное разрешение: при просадке кадра снижаем pixelRatio ступенями,
 // при запасе — возвращаем до исходного. Предметы и тени не трогаем —
 // только чёткость картинки на слабых кадрах.
-const PERF_PR_STEPS = [0.9, 1, 1.1, 1.25, 1.5];
-const PERF_PR_CAP = Math.min(window.devicePixelRatio || 1, 1.5);
+const PERF_PR_STEPS = IS_COARSE ? [0.75, 0.9, 1] : [0.9, 1, 1.1, 1.25, 1.5];
+const PERF_PR_CAP = Math.min(window.devicePixelRatio || 1, IS_COARSE ? 1 : 1.5);
 let _perfPrIdx = PERF_PR_STEPS.reduce((acc, v, i) => (v <= PERF_PR_CAP + 1e-6 ? i : acc), 0);
 let _perfEmaMs = 16;
 let _perfPrevNow = 0;
@@ -10189,6 +10416,15 @@ function frame() {
   if (spaceTurtleApi) spaceTurtleApi.tick(dt);
   try {
     renderer.render(scene, camera);
+    if (IS_LITE && glOkFrames < 3) {
+      const gl = renderer.getContext();
+      const ge = gl && gl.getError();
+      if (ge) {
+        glAlive = false;
+        showGlBlocked(`WebGL getError=${ge} (шейдеры не собрались — облегчённый режим)`);
+        return;
+      }
+    }
     showPerfDiag(now);
     if (glOkFrames < 8) {
       glOkFrames += 1;
@@ -10197,6 +10433,7 @@ function frame() {
   } catch (err) {
     glAlive = false;
     console.warn("render failed", err);
+    showGlBlocked(String(err?.message || err));
     return;
   }
   frameHandle = requestAnimationFrame(frame);
@@ -10220,6 +10457,8 @@ window.__house = {
   tourFurnObstacleCount: () => activeTour()?.countObstacles?.("furn-wall") ?? -1,
 };
 furnitureCatalogApi = mountFurnitureCatalog({
+  // Один WebGL-контекст на всю страницу — второй у каталога ломал телефон (context blocked).
+  sharedRenderer: renderer,
   // Превью берут модели из общего воркерного кэша расстановки, а не разбирают GLB сами.
   loadModelScene: (file, itemId) => tourFurniturePlace.loadModelShared(file, itemId),
   onPick: (item) => {
@@ -10463,7 +10702,7 @@ async function makeStyleThumbs() {
   const prevRoof = roofToggle.checked;
   roofToggle.checked = true;
   showRoofs(true);
-  setVariant("v31c");
+  await setVariant("v31c");
   // Южный фасад 3.1c: камера с юга, чуть сбоку, взгляд на север к дому.
   const [te, tn] = planToWorld(5.2, 9.0);
   const [ce, cn] = planToWorld(1.5, -9.5);

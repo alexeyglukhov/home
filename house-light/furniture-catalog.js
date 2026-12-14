@@ -49,22 +49,28 @@ export function mountFurnitureCatalog(hooks = {}) {
   let itemsRef = [];
   const CATALOG_API = "/api/furniture-catalog";
 
+  const PREVIEW_W = 400;
+  const PREVIEW_H = 280;
+  /** Только общий renderer сцены — второй WebGLContext на телефоне даёт context loss + block. */
   let renderer = null;
+  let previewRT = null;
+  let previewPixels = null;
+  let previewImageData = null;
   let stage = null;
   let camera = null;
+  const _prevClear = new THREE.Color();
 
   function ensureRenderer() {
-    if (renderer) return;
-    renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-    renderer.setSize(400, 280, false);
-    renderer.setPixelRatio(1);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    renderer.setClearColor(0xe7e0d2, 1);
-    renderer.domElement.setAttribute("aria-hidden", "true");
-    renderer.domElement.style.cssText = "position:fixed;left:-2000px;top:0;width:400px;height:280px;pointer-events:none";
-    document.body.appendChild(renderer.domElement);
+    if (stage) return !!renderer;
+    renderer = hooks.sharedRenderer || null;
+    if (!renderer) return false;
+    previewRT = new THREE.WebGLRenderTarget(PREVIEW_W, PREVIEW_H, {
+      type: THREE.UnsignedByteType,
+      format: THREE.RGBAFormat,
+      depthBuffer: true,
+      stencilBuffer: false,
+    });
+    previewPixels = new Uint8Array(PREVIEW_W * PREVIEW_H * 4);
     stage = new THREE.Scene();
     ensureMirrorEnvMap(renderer);
     stage.add(new THREE.HemisphereLight(0xfff6ea, 0x9aa3aa, 1.15));
@@ -74,7 +80,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     const fill = new THREE.DirectionalLight(0xd7e6f6, 0.55);
     fill.position.set(-2.2, 1.4, -1.2);
     stage.add(fill);
-    camera = new THREE.PerspectiveCamera(32, 400 / 280, 0.02, 40);
+    camera = new THREE.PerspectiveCamera(32, PREVIEW_W / PREVIEW_H, 0.02, 40);
     camera.position.set(
       VIEW_TARGET.x + VIEW_RADIUS * Math.sin(PHI_DEFAULT) * Math.sin(THETA_DEFAULT),
       VIEW_TARGET.y + VIEW_RADIUS * Math.cos(PHI_DEFAULT),
@@ -85,6 +91,21 @@ export function mountFurnitureCatalog(hooks = {}) {
       running = false;
       warmStop = true;
     });
+    return true;
+  }
+
+  function blitPreview(entry) {
+    renderer.readRenderTargetPixels(previewRT, 0, 0, PREVIEW_W, PREVIEW_H, previewPixels);
+    if (!previewImageData || previewImageData.width !== PREVIEW_W) {
+      previewImageData = entry.ctx.createImageData(PREVIEW_W, PREVIEW_H);
+    }
+    const dst = previewImageData.data;
+    const row = PREVIEW_W * 4;
+    for (let y = 0; y < PREVIEW_H; y++) {
+      const src = (PREVIEW_H - 1 - y) * row;
+      dst.set(previewPixels.subarray(src, src + row), y * row);
+    }
+    entry.ctx.putImageData(previewImageData, 0, 0);
   }
 
   const cards = [];
@@ -583,9 +604,9 @@ export function mountFurnitureCatalog(hooks = {}) {
 
   function startWarm() {
     if (warmScheduled) return;
+    if (!ensureRenderer()) return;
     warmScheduled = true;
     warmStop = false;
-    ensureRenderer();
     const step = () => {
       if (warmStop) return;
       // пока каталог открыт и грузит видимое — подождать
@@ -662,13 +683,29 @@ export function mountFurnitureCatalog(hooks = {}) {
         try {
           placeEntryCamera(entry);
           stage.add(entry.pivot);
+          const prevTarget = renderer.getRenderTarget();
+          const prevShadow = renderer.shadowMap.enabled;
+          const prevAlpha = renderer.getClearAlpha();
+          const prevTone = renderer.toneMapping;
+          const prevExposure = renderer.toneMappingExposure;
+          renderer.getClearColor(_prevClear);
+          renderer.shadowMap.enabled = false;
+          renderer.toneMapping = THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure = 1.05;
+          renderer.setClearColor(0xe7e0d2, 1);
+          renderer.setRenderTarget(previewRT);
+          renderer.clear();
           renderer.render(stage, camera);
+          blitPreview(entry);
+          renderer.setRenderTarget(prevTarget);
+          renderer.setClearColor(_prevClear, prevAlpha);
+          renderer.toneMapping = prevTone;
+          renderer.toneMappingExposure = prevExposure;
+          renderer.shadowMap.enabled = prevShadow;
           entry._rendered = true;
-          entry.ctx.globalCompositeOperation = "copy";
-          entry.ctx.drawImage(renderer.domElement, 0, 0, entry.canvas.width, entry.canvas.height);
-          entry.ctx.globalCompositeOperation = "source-over";
           stage.remove(entry.pivot);
         } catch {
+          try { renderer.setRenderTarget(null); } catch { /* ignore */ }
           if (entry.pivot.parent) entry.pivot.parent.remove(entry.pivot);
           entry.ready = false;
           entry.failed = true;
@@ -686,8 +723,9 @@ export function mountFurnitureCatalog(hooks = {}) {
     openButton.hidden = open;
     document.body.classList.toggle("catalog-open", open);
     if (open) {
-      ensureRenderer();
-      if (!running) {
+      if (!ensureRenderer()) {
+        if (status) status.textContent = "Превью 3D недоступно (нет WebGL). Список позиций работает.";
+      } else if (!running) {
         running = true;
         last = 0;
         requestAnimationFrame(frame);
@@ -696,7 +734,7 @@ export function mountFurnitureCatalog(hooks = {}) {
       applyFilter();
       search.focus();
       updateStatus();
-      startWarm();
+      if (renderer) startWarm();
     } else {
       running = false;
     }

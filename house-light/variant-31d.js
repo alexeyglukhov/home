@@ -1341,7 +1341,7 @@ export function buildVariant31d(api) {
       }
       return mesh;
     };
-    // Верх плитки 0,065 — заметно выше травы (−0,08), иначе сверху z-fight и плитка «тонет» в газоне.
+    // Верх плитки 0,065 — чуть выше газона участка/диска (0,02), иначе z-fight.
     // Машины (Y01/Y02) садятся stick на walkTop, не вручную в «подиум».
     const TILE_Y0 = 0.03;
     const TILE_H = 0.035;
@@ -1367,6 +1367,12 @@ export function buildVariant31d(api) {
       [[xArm, cy1], [cx1, cy1], [cx1, yArm], [xArm, yArm]],
       TILE_Y0, TILE_H, 0xe4ddd2, false
     ));
+    // Въезд от ворот/калитки до северной дороги (+0.4 на полотно).
+    const roadNear = g.y + 13;
+    mark(api.addSlab([
+      [g.x0 - 0.5, g.y - 0.25], [xTileE + 0.3, g.y - 0.25],
+      [xTileE + 0.3, roadNear + 0.4], [g.x0 - 0.5, roadNear + 0.4],
+    ], TILE_Y0, TILE_H, 0xe4ddd2, false));
   }
 
   // Фасады для отделки (наружные плоскости).

@@ -4603,8 +4603,8 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null)
   const moveY = shift ? shift.y : 0;
   const group = new THREE.Group();
   group.name = "tour-daylight";
-  // По умолчанию скрыт; app.js делает visible активный набор при смене варианта
-  // (не при старте тура — иначе NUM_SPOT_LIGHTS → перекомпиляция шейдеров).
+  // Только один набор visible: иначе все варианты × Spot+shadow →
+  // MAX_VERTEX_UNIFORM_VECTORS(1024) и MeshLambert/Standard не линкуются.
   group.visible = false;
   const spots = [];
   // Верх проёма по умолчанию (линия перемычек у 3.1*); рама ~6–10 см.

@@ -147,6 +147,28 @@ function hydrateFurnPack(buf, { mirrorToCache = true } = {}) {
   return count;
 }
 
+/** Скачать pack целиком в память (с ретраями). Cache.put — только от готового буфера. */
+async function fetchFurnPackBuffer(packUrl, tries = 3) {
+  let lastErr = null;
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(packUrl.href, { cache: "no-store" });
+      if (!res.ok) throw new Error(`furn-pack ${res.status}`);
+      const buf = await res.arrayBuffer();
+      if (buf.byteLength < 12) throw new Error("furn-pack too small");
+      const headers = new Headers(res.headers);
+      if (!headers.has("Content-Type")) {
+        headers.set("Content-Type", "application/octet-stream");
+      }
+      return { buf, headers };
+    } catch (err) {
+      lastErr = err;
+      await new Promise((r) => setTimeout(r, 500 * (i + 1)));
+    }
+  }
+  throw lastErr || new Error("furn-pack fetch failed");
+}
+
 /**
  * Один fetch furn-pack.bin → Cache Storage + packBufMap.
  * Без пакета — false, дальше per-file fetch.
@@ -163,23 +185,28 @@ function ensureFurnPack() {
       const packUrl = new URL("./furniture/furn-pack.bin", import.meta.url);
       packUrl.searchParams.set("v", String(man.sha256 || man.glbV || FURN_GLB_V));
       let buf = null;
+      let fromPackCache = false;
       if (typeof caches !== "undefined") {
         const pstore = await caches.open(PACK_CACHE);
-        let cres = await pstore.match(packUrl.href);
-        if (!cres) {
-          const res = await fetch(packUrl.href);
-          if (!res.ok) return false;
-          await pstore.put(packUrl.href, res.clone());
-          buf = await res.arrayBuffer();
-        } else {
+        const cres = await pstore.match(packUrl.href);
+        if (cres) {
           buf = await cres.arrayBuffer();
+          fromPackCache = true;
         }
-      } else {
-        const res = await fetch(packUrl.href);
-        if (!res.ok) return false;
-        buf = await res.arrayBuffer();
       }
-      const fromPackCache = typeof caches !== "undefined";
+      if (!buf || buf.byteLength < 12) {
+        const got = await fetchFurnPackBuffer(packUrl, 3);
+        buf = got.buf;
+        if (typeof caches !== "undefined") {
+          try {
+            const pstore = await caches.open(PACK_CACHE);
+            await pstore.put(packUrl.href, new Response(buf.slice(0), { headers: got.headers }));
+            fromPackCache = true;
+          } catch (err) {
+            console.warn("furn pack cache put", err);
+          }
+        }
+      }
       const n = hydrateFurnPack(buf, { mirrorToCache: true });
       console.info(`furn-pack: ${n} models ready${fromPackCache ? " (pack cache)" : ""}`);
       return true;
@@ -199,11 +226,16 @@ function ensureModelCached(file) {
   const job = (async () => {
     await ensureFurnPack();
     const packed = packBufMap.get(file);
-    if (packed) {
+    const softYield = async () => {
       await yieldToInput();
-      await yieldFrame();
+      // Под blocking один macrotask хватает; иначе ещё кадр для орбиты.
+      if (!sceneBusyBlocking()) await yieldFrame();
+    };
+    if (packed) {
+      await softYield();
       const scene = await parseGlbBuffer(packed);
-      await yieldAfterHeavy(1);
+      if (sceneBusyBlocking()) await yieldToInput();
+      else await yieldAfterHeavy(1);
       return scene;
     }
     let buf = null;
@@ -222,18 +254,18 @@ function ensureModelCached(file) {
       console.warn("furn cache", file, err);
     }
     if (buf) {
-      await yieldToInput();
-      await yieldFrame();
+      await softYield();
       const scene = await parseGlbBuffer(buf);
-      await yieldAfterHeavy(1);
+      if (sceneBusyBlocking()) await yieldToInput();
+      else await yieldAfterHeavy(1);
       return scene;
     }
-    await yieldToInput();
-    await yieldFrame();
+    await softYield();
     const scene = await new Promise((resolve, reject) => {
       loader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
     });
-    await yieldAfterHeavy(1);
+    if (sceneBusyBlocking()) await yieldToInput();
+    else await yieldAfterHeavy(1);
     return scene;
   })();
   cache.set(file, job);
@@ -297,8 +329,15 @@ function yieldMacrotask() {
   });
 }
 
+/** Blocking-оверлей закрывает сцену — rAF не нужен и только тормозит parse/spawn. */
+function sceneBusyBlocking() {
+  if (typeof document === "undefined") return false;
+  const el = document.getElementById("scene-busy");
+  return !!(el && !el.hidden && el.classList.contains("blocking"));
+}
+
 function yieldFrame() {
-  if (pageHidden()) return yieldMacrotask();
+  if (pageHidden() || sceneBusyBlocking()) return yieldMacrotask();
   return new Promise((r) => {
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => r());
     else setTimeout(r, 16);
@@ -331,8 +370,16 @@ async function compileObjectsSliced(renderer, camera, targetScene, root, onStep)
     if (obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite) meshes.push(obj);
   });
   if (!meshes.length) return;
-  if (pageHidden()) {
-    try { await renderer.compileAsync?.(meshesAsCompileRoot(meshes), camera, targetScene); } catch { /* ignore */ }
+  // Вкладка скрыта или blocking-оверлей: орбита недоступна — один compileAsync, без нарезки.
+  if (pageHidden() || sceneBusyBlocking()) {
+    try {
+      if (typeof renderer.compileAsync === "function") {
+        await renderer.compileAsync(meshesAsCompileRoot(meshes), camera, targetScene);
+      } else {
+        renderer.compile(meshesAsCompileRoot(meshes), camera, targetScene);
+      }
+    } catch { /* ignore */ }
+    if (typeof onStep === "function") onStep(meshes.length, meshes.length);
     return;
   }
   // scheduler.yield отдаёт ввод, но может не пустить кадр — орбита тогда стоит.
@@ -381,7 +428,7 @@ async function warmPlacedTextures(root, renderer, onStep) {
     return;
   }
   if (typeof onStep === "function") onStep(0, textures.length);
-  const budget = 10;
+  const budget = sceneBusyBlocking() ? 28 : 10;
   let t0 = performance.now();
   for (let i = 0; i < textures.length; i++) {
     try { renderer.initTexture(textures[i]); } catch { /* одна битая карта не стопорит остальные */ }
@@ -398,7 +445,7 @@ async function warmPlacedTextures(root, renderer, onStep) {
 
 /** Отдать очередь вводу/рендеру (Chrome scheduler.yield), иначе кадр. */
 function yieldToInput() {
-  if (pageHidden()) return yieldMacrotask();
+  if (pageHidden() || sceneBusyBlocking()) return yieldMacrotask();
   if (typeof scheduler !== "undefined" && typeof scheduler.yield === "function") {
     return scheduler.yield();
   }
@@ -5413,6 +5460,14 @@ export function createTourFurniturePlace(opts) {
     // 1) parse уникальных — лёгкие раньше, машины (Y01/Y02) в конце.
     // 2) сразу после каждого клона — compile и показ, бар на загрузку и расстановку.
     placed.visible = true;
+    // Пустая раскладка (v31c и т.п.) — не качать furn-pack.bin (~40 МБ) через туннель.
+    if (!spawnJobs.length) {
+      revealInteriorExtras();
+      if (typeof opts.afterFurnitureReveal === "function") {
+        try { opts.afterFurnitureReveal(); } catch (err) { console.warn("afterFurnitureReveal", err); }
+      }
+      return;
+    }
     const onBusy = opts.onBusy;
     const nPlace = spawnJobs.length;
     const busy = nPlace ? createDeferredBusy(onBusy, 120) : null;
@@ -5456,8 +5511,6 @@ export function createTourFurniturePlace(opts) {
         return holder;
       }
 
-      // Прогрев не ждёт тишины управления — только кадр между задачами.
-      const SPAWN_BUDGET_MS = 6;
       // 5% pack · до 55% файлы · до 75% расстановка · дальше текстуры/шейдеры
       const progressOf = () => {
         const fileP = nFiles ? filesDone / nFiles : 1;
@@ -5469,54 +5522,53 @@ export function createTourFurniturePlace(opts) {
         return `Мебель… загрузка ${filesDone}/${nFiles} · расстановка ${placedCount}/${nLight}${tail}`;
       };
       busy?.update(busyMsg(""), progressOf());
-      const slot = () => waitControlSlot(0);
-      // Разбор GLB — пул воркеров: запустить все файлы сразу, в цикле только ждать готовности.
-      for (const f of uniqueFiles) {
-        try {
-          const p = ensureModelCached(f);
-          if (p && typeof p.catch === "function") p.catch(() => {});
-        } catch { /* ignore */ }
-      }
-      for (let fi = 0; fi < uniqueFiles.length; fi++) {
-        if (seq !== loadSeq) break;
-        const file = uniqueFiles[fi];
-        const short = file.replace(/^models\//, "");
-        const jobs = byFile.get(file) || [];
-        busy?.update(busyMsg(short), progressOf());
-        await slot();
-        if (seq !== loadSeq) break;
-        await yieldPaint(1);
-        const tParse = performance.now();
-        try {
-          await withTimeout(ensureModelCached(file), 20000, file);
-        } catch (err) {
-          console.warn("furn warm", file, err);
-          cache.delete(file);
+      // Пул: parse файла → сразу его расстановка (параллельно с другими файлами).
+      const PARSE_CONCURRENCY = Math.max(2, Math.min(4, uniqueFiles.length || 1));
+      const SPAWN_BUDGET_MS = 10;
+      let fileCursor = 0;
+      async function fileWorker() {
+        while (fileCursor < uniqueFiles.length) {
+          if (seq !== loadSeq) return;
+          const fi = fileCursor++;
+          const file = uniqueFiles[fi];
+          const short = file.replace(/^models\//, "");
+          const jobs = byFile.get(file) || [];
+          busy?.update(busyMsg(short), progressOf());
+          try {
+            await withTimeout(ensureModelCached(file), 20000, file);
+          } catch (err) {
+            console.warn("furn warm", file, err);
+            cache.delete(file);
+            filesDone += 1;
+            busy?.update(busyMsg(short), progressOf());
+            await yieldFrame();
+            continue;
+          }
           filesDone += 1;
           busy?.update(busyMsg(short), progressOf());
-          continue;
-        }
-        filesDone += 1;
-        busy?.update(busyMsg(short), progressOf());
-        await yieldToInput();
-        for (let ji = 0; ji < jobs.length; ji++) {
-          if (seq !== loadSeq) break;
-          await slot();
-          if (seq !== loadSeq) break;
-          const { data, item } = jobs[ji];
-          const t0 = performance.now();
-          try {
-            await spawnOne(data, item, { yieldBeforeClone: true });
-            placedCount += 1;
-          } catch (err) {
-            console.warn("furn load", data.id, err);
+          let sinceYield = 0;
+          for (let ji = 0; ji < jobs.length; ji++) {
+            if (seq !== loadSeq) return;
+            const { data, item } = jobs[ji];
+            const t0 = performance.now();
+            try {
+              await spawnOne(data, item, { yieldBeforeClone: false });
+              placedCount += 1;
+            } catch (err) {
+              console.warn("furn load", data.id, err);
+            }
+            busy?.update(busyMsg(short), progressOf());
+            sinceYield += 1;
+            const spent = performance.now() - t0;
+            if (spent > SPAWN_BUDGET_MS || sinceYield >= 6) {
+              sinceYield = 0;
+              await yieldFrame();
+            }
           }
-          busy?.update(busyMsg(short), progressOf());
-          const spent = performance.now() - t0;
-          if (spent > SPAWN_BUDGET_MS) await yieldAfterHeavy(1);
-          else await yieldToInput();
+          await yieldFrame();
         }
       }
+      await Promise.all(Array.from({ length: PARSE_CONCURRENCY }, () => fileWorker()));
       if (seq !== loadSeq) {
         for (const rec of records) if (rec.holder) rec.holder.visible = true;
         placed.visible = true;
@@ -5533,7 +5585,7 @@ export function createTourFurniturePlace(opts) {
         return;
       }
       busy?.update("Мебель… прогрев текстур", 0.76);
-      await yieldPaint(1);
+      await yieldToInput();
       await warmPlacedTextures(placed, renderer, (done, total) => {
         if (seq !== loadSeq) return;
         const t = Math.max(1, total);
@@ -5551,9 +5603,9 @@ export function createTourFurniturePlace(opts) {
       // Посадка на столы до показа — иначе предметы «прыгают» после появления.
       seatAllTabletopItems();
       placed.visible = true;
-      // Показ порциями: compile+visible на батч, без 3 с «тишины» и pop-in всего сразу.
       const toReveal = records.filter((r) => r.holder && !r.holder.visible);
-      const REVEAL_BATCH = 3;
+      // С орбитой: батч побольше, но с yieldFrame между ними.
+      const REVEAL_BATCH = 8;
       for (let i = 0; i < toReveal.length; i += REVEAL_BATCH) {
         if (seq !== loadSeq) break;
         await waitWhileTouring(isTourActive, () => seq === loadSeq);
@@ -5569,8 +5621,6 @@ export function createTourFurniturePlace(opts) {
           `Мебель… показ ${shown}/${toReveal.length}`,
           0.90 + 0.09 * (shown / Math.max(1, toReveal.length)),
         );
-        // compile и в экскурсии: куски с yieldFrame, иначе при входе в тур
-        // сразу после старта шейдеры так и не прогреваются.
         if (!pageHidden() && renderer && camera && scene) {
           try {
             await compileObjectsSliced(
@@ -5585,8 +5635,7 @@ export function createTourFurniturePlace(opts) {
             );
           } catch { /* покажем как есть */ }
         }
-        await yieldPaint(1);
-        await yieldToInput();
+        await yieldFrame();
       }
       if (seq !== loadSeq) {
         for (const rec of records) if (rec.holder) rec.holder.visible = true;
@@ -5594,7 +5643,7 @@ export function createTourFurniturePlace(opts) {
         revealInteriorExtras();
         return;
       }
-      if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+      // shadowMap.needsUpdate — в app.setVariant после loadVariant, под blocking «Тени…».
       busy?.hide();
       await yieldPaint(1);
 
@@ -6859,7 +6908,7 @@ export function createTourFurniturePlace(opts) {
     await loadVariant();
   }
 
-  // Ранний прогрев пакета (ещё до catalog onReady).
+  // Ранний прогрев пакета (параллельно со стартом дома) — иначе первая расстановка ждёт ~40 МБ.
   ensureFurnPack().catch(() => {});
 
   return {

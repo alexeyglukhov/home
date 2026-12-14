@@ -542,10 +542,17 @@ class Handler(SimpleHTTPRequestHandler):
             super().do_GET()
 
 
+class ViewerServer(ThreadingHTTPServer):
+    # Браузер тянет десятки модулей + furn-pack (~40 МБ) сразу.
+    # Дефолт listen backlog=5 → SYN drop / ERR_CONNECTION_RESET через Caddy/SSH.
+    request_queue_size = 128
+    allow_reuse_address = True
+
+
 def main():
     # Соль для cookie чуть разная на каждый старт процесса не нужна — привязана к паролю.
     _ = secrets.token_hex(8)
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server = ViewerServer((HOST, PORT), Handler)
     server.serve_forever()
 
 

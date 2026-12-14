@@ -2301,7 +2301,7 @@ export function buildVariantD4(api) {
     parking.material.polygonOffsetUnits = -1;
   }
   const gatePad = api.addSlab([
-    at(5, -5), at(10, -5), at(10, 0), at(5, 0),
+    at(5, -5.5), at(10, -5.5), at(10, 0), at(5, 0),
   ], 0.03, 0.035, BLIND_C, false);
   if (gatePad) {
     gatePad.material.polygonOffset = true;
