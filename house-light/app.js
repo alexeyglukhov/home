@@ -11,15 +11,15 @@ import { FURNITURE_D } from "./furniture-d.js?v=7";
 import { WALL_LINES } from "./wall-sketch.js?v=2";
 import { buildFacadeOverlays, paintFacadeFaces, wallFace } from "./facade-overlay.js?v=105";
 import { FACADE_CHOICES, applyFacadeStyle, syncInteriorSurfaces } from "./facade-styles.js?v=95";
-import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=95";
-import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=17";
-import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=31";
-import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=41";
-import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=57";
-import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=29";
-import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=43";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=198";
-import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=132";
+import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=96";
+import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=18";
+import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=32";
+import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=42";
+import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=59";
+import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=30";
+import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=44";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=199";
+import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=133";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=173";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=71";
@@ -7046,8 +7046,14 @@ function addVariant2() {
     v2p(uOutW - 0.06, vOutS + 0.06), v2p(13.8, vOutS + 0.06),
     v2p(13.8, 2.4), v2p(6.6, 2.4), v2p(6.6, vOutS + 0.06), v2p(uOutE + 0.06, vOutS + 0.06),
   ], V2_PLINTH + 0.02, 0.08, 0xf3efe6, false);
-  withFinish("base", () => addSlab([v2p(3.435, 16.22), v2p(9.685, 16.22), v2p(9.685, vOutN - 0.06), v2p(3.435, vOutN - 0.06)], V2_PLINTH + 0.02, 0.16, 0xcfc6b8, false));
-  withFinish("base", () => addSlab([v2p(13.939, vOutS + 0.02), v2p(6.451, vOutS + 0.02), v2p(6.451, 0), v2p(13.939, 0)], V2_PLINTH + 0.08, 0.1, 0xd7c4a3, false));
+  const markOutdoorDeck = (mesh) => {
+    if (!mesh) return mesh;
+    mesh.userData.outdoorLit = true;
+    mesh.layers.enable(2);
+    return mesh;
+  };
+  withFinish("base", () => markOutdoorDeck(addSlab([v2p(3.435, 16.22), v2p(9.685, 16.22), v2p(9.685, vOutN - 0.06), v2p(3.435, vOutN - 0.06)], V2_PLINTH + 0.02, 0.16, 0xcfc6b8, false)));
+  withFinish("base", () => markOutdoorDeck(addSlab([v2p(13.939, vOutS + 0.02), v2p(6.451, vOutS + 0.02), v2p(6.451, 0), v2p(13.939, 0)], V2_PLINTH + 0.08, 0.1, 0xd7c4a3, false)));
 
   v2wallU(uE, vS, vN, ext, [
     yelV(4.35, 5.33),
@@ -7700,6 +7706,44 @@ function addVariant2() {
       boxes,
     ];
   }));
+  // Ночь: терраса / крыльцо — outdoor Spot под софитом (A / A2).
+  // Не вешать в конёк двускатки: sof~6 м, ночной reach 4,5 м не достаёт до настила.
+  {
+    const deckY = 0.48;
+    const hang = (sof) => Math.min(sof - 0.03, deckY + 3.1);
+    const terrV = (0 + 3.4) * 0.5;
+    const terrUE = 6.45 + (13.94 - 6.45) * 0.28;
+    const terrUW = 6.45 + (13.94 - 6.45) * 0.72;
+    const porchV = (13.96 + 16.22) * 0.5;
+    const porchUE = 3.43 + (9.69 - 3.43) * 0.28;
+    const porchUW = 3.43 + (9.69 - 3.43) * 0.72;
+    addRoomCeilingLights([
+      {
+        name: "Терраса-E",
+        x: V2_XE - terrUE, y: v2Ys + terrV,
+        outdoor: true, floorY: deckY, lightY: hang(terraceSoffit(terrUE)),
+        distance: 4.2, intensity: 14,
+      },
+      {
+        name: "Терраса-W",
+        x: V2_XE - terrUW, y: v2Ys + terrV,
+        outdoor: true, floorY: deckY, lightY: hang(terraceSoffit(terrUW)),
+        distance: 4.2, intensity: 14,
+      },
+      {
+        name: "Крыльцо-E",
+        x: V2_XE - porchUE, y: v2Ys + porchV,
+        outdoor: true, floorY: deckY, lightY: hang(porchSoffit(porchUE)),
+        distance: 3.8, intensity: 12,
+      },
+      {
+        name: "Крыльцо-W",
+        x: V2_XE - porchUW, y: v2Ys + porchV,
+        outdoor: true, floorY: deckY, lightY: hang(porchSoffit(porchUW)),
+        distance: 3.8, intensity: 12,
+      },
+    ]);
+  }
   const siteD = (u, v) => [V2_XE - u, v2Ys + v];
   const furnLow = [];
   const furnHigh = [];
@@ -7931,7 +7975,13 @@ function addDreamHouse(group, site) {
   blindMesh.material.polygonOffsetUnits = -2;
   withFinish("plinth", () => addSlab(quad(uWallE, vWallS, uWallW, vWallN), 0.06, 0.39, 0xb7b2a8, true));
   addSlab(quad(uWallE, vWallS, uWallW, vWallN), 0.45, 0.02, 0xf7f4ee, false);
-  withFinish("base", () => addSlab(quad(uWallE, vWallS, uT, vT), 0.47, 0.035, 0xd7c4a3, false));
+  const markOutdoorDeck = (mesh) => {
+    if (!mesh) return mesh;
+    mesh.userData.outdoorLit = true;
+    mesh.layers.enable(2);
+    return mesh;
+  };
+  withFinish("base", () => markOutdoorDeck(addSlab(quad(uWallE, vWallS, uT, vT), 0.47, 0.035, 0xd7c4a3, false)));
 
   // Несущие доведены до наружной грани пересекаемой стены: угол получается сплошным.
   const extHalf = ext / 2;
@@ -8195,7 +8245,8 @@ function addDreamHouse(group, site) {
     const z0 = 0.02 + i * stepRise;
     const z1 = i === 2 ? P : z0 + stepRise;
     const v1 = vFace - i * tread;
-    box(porchL, vWallN, porchR, v1, z0, z1, treadC);
+    const stepMesh = box(porchL, vWallN, porchR, v1, z0, z1, treadC);
+    if (i === 2) markOutdoorDeck(stepMesh);
   }
   box(cL0, cV0, cL1, cV1, 0, colTop((cL0 + cL1) / 2), 0x6b5344);
   box(cR0, cV0, cR1, cV1, 0, colTop((cR0 + cR1) / 2), 0x6b5344);
@@ -8224,6 +8275,29 @@ function addDreamHouse(group, site) {
     return [name, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), P + 0.08];
   });
   addFloorNotes(rooms);
+  // Ночь: терраса / крыльцо — outdoor Spot (Б / В, addDreamHouse).
+  {
+    const terrU = (uWallE + uT) * 0.5;
+    const terrV = (vWallS + vT) * 0.5;
+    const porchU = (porchL + porchR) * 0.5;
+    const porchV = (vWallN + vFace) * 0.5;
+    const [terrX, terrY] = site(terrU, terrV);
+    const [porchX, porchY] = site(porchU, porchV);
+    addRoomCeilingLights([
+      {
+        name: "Терраса",
+        x: terrX, y: terrY,
+        outdoor: true, floorY: 0.505, lightY: fasciaLo - 0.03,
+        distance: 4.2, intensity: 14,
+      },
+      {
+        name: "Крыльцо",
+        x: porchX, y: porchY,
+        outdoor: true, floorY: P, lightY: zSoffit - 0.03,
+        distance: 3.8, intensity: 12,
+      },
+    ]);
+  }
   addFloorLines(site, FURNITURE_LINES, P + 0.08, 0x2a2622, 0.5, 0.03);
   addFloorLines(site, WALL_LINES, P + 0.09, 0x1a1814, 0.55, 0.02);
 

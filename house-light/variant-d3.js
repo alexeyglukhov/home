@@ -2939,14 +2939,20 @@ export function buildVariantD3(api) {
     return mesh;
   };
   const base = (quad, z0, z1) => planBox(quad, z0, z1, 0x2c3038);
+  const markOutdoorDeck = (mesh) => {
+    if (!mesh) return mesh;
+    mesh.userData.outdoorLit = true;
+    mesh.layers.enable(2);
+    return mesh;
+  };
   withFinish("plinth", () => {
     // Выпуск цоколя за наружную грань стены 5 см. Терраса и крыльцо — отдельные площадки.
     base([[-4.47, 2.41], [5.36, 2.41], [5.36, 18.93], [-4.47, 18.93]], 0.02, PLINTH);
     base([[5.36, 9.00], [13.45, 9.00], [13.45, 18.93], [5.36, 18.93]], 0.02, PLINTH);
     // Одна терраса во внутреннем углу. По бокам ступеней площадка до южной линии дома.
-    base([[5.323, 3.140], [8.495, 3.140], [8.495, 9.05], [5.323, 9.05]], 0.02, PLINTH);
-    base([[5.323, 2.461], [5.490, 2.461], [5.490, 3.140], [5.323, 3.140]], 0.02, PLINTH);
-    base([[7.988, 2.461], [8.495, 2.461], [8.495, 3.140], [7.988, 3.140]], 0.02, PLINTH);
+    markOutdoorDeck(base([[5.323, 3.140], [8.495, 3.140], [8.495, 9.05], [5.323, 9.05]], 0.02, PLINTH));
+    markOutdoorDeck(base([[5.323, 2.461], [5.490, 2.461], [5.490, 3.140], [5.323, 3.140]], 0.02, PLINTH));
+    markOutdoorDeck(base([[7.988, 2.461], [8.495, 2.461], [8.495, 3.140], [7.988, 3.140]], 0.02, PLINTH));
     const treadOutline = (x0, y0, x1, y1, z) => addFloorLines(
       (x, y) => [x, y],
       [x0, y0, x1, y0, x1, y0, x1, y1, x1, y1, x0, y1, x0, y1, x0, y0],
@@ -3027,9 +3033,9 @@ export function buildVariantD3(api) {
     const pY1 = 12.390;
     const pInner = -5.368;
     const pTread = (pInner - face) / 2;
-    base([[face, yS], [back, yS], [back, pY0], [face, pY0]], 0.02, PLINTH);
-    base([[face, pY1], [back, pY1], [back, yN], [face, yN]], 0.02, PLINTH);
-    base([[pInner, pY0], [back, pY0], [back, pY1], [pInner, pY1]], 0.02, PLINTH);
+    markOutdoorDeck(base([[face, yS], [back, yS], [back, pY0], [face, pY0]], 0.02, PLINTH));
+    markOutdoorDeck(base([[face, pY1], [back, pY1], [back, yN], [face, yN]], 0.02, PLINTH));
+    markOutdoorDeck(base([[pInner, pY0], [back, pY0], [back, pY1], [pInner, pY1]], 0.02, PLINTH));
     flight([0, 1].map((i) => {
       const x0 = face + i * pTread;
       const x1 = x0 + pTread;
@@ -3470,6 +3476,43 @@ export function buildVariantD3(api) {
   spout(cXwN, cYn + GW / 2, cXwN - 0.04, cYn, outletZ(cEave, dCanN, tanC), 0.20);
   snow(cXwS, cYs, cXeS, cYs, cEave, cEave, 0, 1, tanC, 0.45);
   snow(cXwN, cYn, cXeN, cYn, cEave, cEave, 0, -1, tanC, 0.45);
+  // Ночь: терраса / крыльцо / навес — outdoor Spot под софитом (как 3.1d / d4).
+  if (typeof api.addRoomCeilingLights === "function") {
+    const terrX = shiftX((5.323 + 8.495) * 0.5);
+    const terrY = (3.140 + 9.05) * 0.5;
+    const porchX = shiftX((-6.009 + -4.20) * 0.5);
+    const porchY = (9.05 + 13.05) * 0.5;
+    const parkSX = shiftX((cXwS + cXeS) * 0.5);
+    const parkSY = cYs + (cYn - cYs) * 0.28;
+    const parkNX = shiftX((cXwN + cXeN) * 0.5);
+    const parkNY = cYs + (cYn - cYs) * 0.72;
+    api.addRoomCeilingLights([
+      {
+        name: "Терраса",
+        x: terrX, y: terrY,
+        outdoor: true, floorY: PLINTH, lightY: zTe - roofDrop - 0.03,
+        distance: 4.2, intensity: 14,
+      },
+      {
+        name: "Крыльцо",
+        x: porchX, y: porchY,
+        outdoor: true, floorY: PLINTH, lightY: zP - roofDrop - 0.03,
+        distance: 3.8, intensity: 12,
+      },
+      {
+        name: "Навес-парковка-S",
+        x: parkSX, y: parkSY,
+        outdoor: true, floorY: 0.065, lightY: canopyZ(parkSY) - cDrop - 0.03,
+        distance: 4.2, intensity: 14,
+      },
+      {
+        name: "Навес-парковка-N",
+        x: parkNX, y: parkNY,
+        outdoor: true, floorY: 0.065, lightY: canopyZ(parkNY) - cDrop - 0.03,
+        distance: 4.2, intensity: 14,
+      },
+    ]);
+  }
   });
 
   const blind = addSlabHole(
@@ -3484,9 +3527,12 @@ export function buildVariantD3(api) {
   }
 
   // Плитка у дома до северного забора, восточный край по западной стене.
-  api.addSlab([
-    [-18, 22.877], [-5.45, 22.877], [-5.45, 9.053], [-15.442, 9.053],
-  ], 0.03, 0.035, 0xe4ddd2, false);
+  {
+    const parkTile = api.addSlab([
+      [-18, 22.877], [-5.45, 22.877], [-5.45, 9.053], [-15.442, 9.053],
+    ], 0.03, 0.035, 0xe4ddd2, false);
+    markOutdoorDeck(parkTile);
+  }
 
   // Забор по контуру, проём ворот и калитки на западной стороне.
   const fenceH = 1.5;

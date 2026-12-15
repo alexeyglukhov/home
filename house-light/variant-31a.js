@@ -440,17 +440,23 @@ export function buildVariant31a(api) {
   // Настил террасы заходит под край пола: одна плоскость, без щели по стыку.
   // Настил террасы заходит под край пола дома — одна сплошная плоскость.
   const terraceN = V31_FLOOR_WEST[1] + 0.08;
-  const terraceDeck = planBox([
+  const markOutdoorDeck = (mesh) => {
+    if (!mesh) return mesh;
+    mesh.userData.outdoorLit = true;
+    mesh.layers.enable(2);
+    return mesh;
+  };
+  const terraceDeck = markOutdoorDeck(planBox([
     [TERRACE[0], TERRACE[1]], [TERRACE[2], TERRACE[1]],
     [TERRACE[2], terraceN], [TERRACE[0], terraceN],
-  ], PLINTH, FLOOR, FLOOR_C, false);
+  ], PLINTH, FLOOR, FLOOR_C, false));
   terraceDeck.material.polygonOffset = true;
   terraceDeck.material.polygonOffsetFactor = -1;
   terraceDeck.material.polygonOffsetUnits = -1;
   // Верхняя площадка крыльца: равный отступ ~6,5 см от зап. и вост. колонн.
-  const porchDeck = planBox([
+  const porchDeck = markOutdoorDeck(planBox([
     [1.005, 17.88], [7.775, 17.88], [7.775, 20.03], [1.005, 20.03],
-  ], FLOOR * 2 / 3, FLOOR, FLOOR_C, false);
+  ], FLOOR * 2 / 3, FLOOR, FLOOR_C, false));
   porchDeck.material.polygonOffset = true;
   porchDeck.material.polygonOffsetFactor = -1;
   porchDeck.material.polygonOffsetUnits = -1;
@@ -665,6 +671,41 @@ export function buildVariant31a(api) {
         planBox([[cx0, cy0], [cx1, cy0], [cx1, cy1], [cx0, cy1]], colZ0, colZ1, WOOD);
       }
     });
+    // Уличные светильники (терраса, крыльцо, навес) — как «помещения» ночью.
+    if (typeof api.addRoomCeilingLights === "function") {
+      const sofZ = (x, y, fallback = Ze) => {
+        const hz = houseZ(x, y);
+        return (hz != null ? hz : fallback) - ROOF_THICK - 0.03;
+      };
+      const parkX = (x0 + x1) * 0.5;
+      const parkY = (y0 + y1) * 0.5;
+      const terrX = (TERRACE[0] + TERRACE[2]) * 0.5;
+      const terrY = (TERRACE[1] + TERRACE[3]) * 0.5;
+      const porchX = (1.005 + 7.775) * 0.5;
+      const porchY = (17.88 + 20.03) * 0.5;
+      const sx = (x) => (HOUSE_DX ? shiftX(x) : x);
+      const sy = (y) => (HOUSE_DY ? shiftY(y) : y);
+      api.addRoomCeilingLights([
+        {
+          name: "Навес-парковка",
+          x: sx(parkX), y: sy(parkY),
+          outdoor: true, floorY: 0.065, lightY: zBot - 0.03,
+          distance: 4.2, intensity: 14,
+        },
+        {
+          name: "Терраса",
+          x: sx(terrX), y: sy(terrY),
+          outdoor: true, floorY: TERRACE_TOP, lightY: sofZ(terrX, terrY),
+          distance: 4.2, intensity: 14,
+        },
+        {
+          name: "Крыльцо",
+          x: sx(porchX), y: sy(porchY),
+          outdoor: true, floorY: TERRACE_TOP, lightY: sofZ(porchX, porchY),
+          distance: 3.8, intensity: 12,
+        },
+      ]);
+    }
   });
 
   // Отмостка 1 м по периметру отапливаемого контура (как Д4/Д6).
@@ -751,10 +792,10 @@ export function buildVariant31a(api) {
     ], TILE_Y0, TILE_H, 0xe4ddd2, false));
     // Парковка под навесом — уровень плитки/дороги.
     const { x0: cx0, x1: cx1, y0: cy0, y1: cy1 } = CARPORT;
-    mark(api.addSlab(
+    markOutdoorDeck(mark(api.addSlab(
       [[cx0, cy1], [cx1, cy1], [cx1, cy0], [cx0, cy0]],
       TILE_Y0, TILE_H, 0xe4ddd2, false
-    ));
+    )));
     // Въезд от ворот/калитки до северной дороги (+0.4 на полотно).
     const roadNear = g.y + 13;
     mark(api.addSlab([

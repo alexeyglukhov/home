@@ -1350,9 +1350,11 @@ export function buildVariant31d(api) {
       const terrY = (TERRACE[1] + TERRACE[3]) * 0.5;
       const pocketX = (2.835 + TERRACE[2]) * 0.5;
       const pocketY = (TERRACE[3] + 9.40) * 0.5;
-      // Крыльцо под козырьком.
+      // Крыльцо: центр под козырьком (настил с 17,8, козырёк с yN≈19,0 — не середина всего настила).
+      // Конёк козырька высокий — вешать не выше floor+3,1 (ночной reach ~4,5).
       const porchX = (0.181 + 7.781) * 0.5;
-      const porchY = (17.814 + 19.778) * 0.5;
+      const porchY = (CARPORT_N_EAVE_Y + 19.778) * 0.5;
+      const hang = (sof, floorY) => Math.min(sof, floorY + 3.1);
       api.addRoomCeilingLights([
         {
           name: "Навес-парковка-W",
@@ -1369,19 +1371,19 @@ export function buildVariant31d(api) {
         {
           name: "Терраса",
           x: terrX, y: terrY,
-          outdoor: true, floorY: TERRACE_TOP, lightY: sofZ(terrX, terrY),
+          outdoor: true, floorY: TERRACE_TOP, lightY: hang(sofZ(terrX, terrY), TERRACE_TOP),
           distance: 4.2, intensity: 14,
         },
         {
           name: "Терраса-карман",
           x: pocketX, y: pocketY,
-          outdoor: true, floorY: TERRACE_TOP, lightY: sofZ(pocketX, pocketY),
+          outdoor: true, floorY: TERRACE_TOP, lightY: hang(sofZ(pocketX, pocketY), TERRACE_TOP),
           distance: 4.2, intensity: 14,
         },
         {
           name: "Крыльцо",
           x: porchX, y: porchY,
-          outdoor: true, floorY: TERRACE_TOP, lightY: sofZ(porchX, porchY),
+          outdoor: true, floorY: TERRACE_TOP, lightY: hang(sofZ(porchX, porchY), TERRACE_TOP),
           distance: 3.8, intensity: 12,
         },
       ]);

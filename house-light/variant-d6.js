@@ -1651,14 +1651,20 @@ export function buildVariantD4(api) {
     return mesh;
   };
   const base = (quad, z0, z1) => planBox(quad, z0, z1, 0x2c3038);
+  const markOutdoorDeck = (mesh) => {
+    if (!mesh) return mesh;
+    mesh.userData.outdoorLit = true;
+    mesh.layers.enable(2);
+    return mesh;
+  };
   withFinish("plinth", () => {
     // Выпуск цоколя за наружную грань стены 5 см. Терраса и крыльцо — отдельные площадки.
     base([[-4.47, 2.41], [5.36, 2.41], [5.36, 18.93], [-4.47, 18.93]], 0.02, PLINTH);
     base([[5.36, 9.00], [13.45, 9.00], [13.45, 18.93], [5.36, 18.93]], 0.02, PLINTH);
     // Одна терраса во внутреннем углу. По бокам ступеней площадка до южной линии дома.
-    base([[5.323, 3.140], [8.495, 3.140], [8.495, 9.05], [5.323, 9.05]], 0.02, PLINTH);
-    base([[5.323, 2.461], [5.490, 2.461], [5.490, 3.140], [5.323, 3.140]], 0.02, PLINTH);
-    base([[7.988, 2.461], [8.495, 2.461], [8.495, 3.140], [7.988, 3.140]], 0.02, PLINTH);
+    markOutdoorDeck(base([[5.323, 3.140], [8.495, 3.140], [8.495, 9.05], [5.323, 9.05]], 0.02, PLINTH));
+    markOutdoorDeck(base([[5.323, 2.461], [5.490, 2.461], [5.490, 3.140], [5.323, 3.140]], 0.02, PLINTH));
+    markOutdoorDeck(base([[7.988, 2.461], [8.495, 2.461], [8.495, 3.140], [7.988, 3.140]], 0.02, PLINTH));
     const treadOutline = (x0, y0, x1, y1, z) => addFloorLines(
       (x, y) => [x, y],
       [x0, y0, x1, y0, x1, y0, x1, y1, x1, y1, x0, y1, x0, y1, x0, y0],
@@ -1740,9 +1746,9 @@ export function buildVariantD4(api) {
       const pY1 = 12.390;
       const pInner = -5.368;
       const pTread = (pInner - face) / 2;
-      base([[face, yS], [back, yS], [back, pY0], [face, pY0]], 0.02, PLINTH);
-      base([[face, pY1], [back, pY1], [back, yN], [face, yN]], 0.02, PLINTH);
-      base([[pInner, pY0], [back, pY0], [back, pY1], [pInner, pY1]], 0.02, PLINTH);
+      markOutdoorDeck(base([[face, yS], [back, yS], [back, pY0], [face, pY0]], 0.02, PLINTH));
+      markOutdoorDeck(base([[face, pY1], [back, pY1], [back, yN], [face, yN]], 0.02, PLINTH));
+      markOutdoorDeck(base([[pInner, pY0], [back, pY0], [back, pY1], [pInner, pY1]], 0.02, PLINTH));
       flight([0, 1].map((i) => {
         const x0 = face + i * pTread;
         const x1 = x0 + pTread;
@@ -2231,6 +2237,45 @@ export function buildVariantD4(api) {
       delete mesh.userData.section;
     }
   }
+  // Ночь: терраса / крыльцо / навес — outdoor Spot под софитом (как Д4 / 3.1d).
+  if (typeof api.addRoomCeilingLights === "function") {
+    const terrX = shiftX((5.323 + 8.495) * 0.5);
+    const terrY = shiftY((3.140 + 9.05) * 0.5);
+    const porchX = shiftX((-6.009 + -4.20) * 0.5);
+    const porchY = shiftY((9.05 + 13.05) * 0.5);
+    const parkX = shiftX((-10.42 + -4.42) * 0.5);
+    const parkY0 = 9.05;
+    const parkY1 = 18.88;
+    const parkSY = shiftY(parkY0 + (parkY1 - parkY0) * 0.28);
+    const parkNY = shiftY(parkY0 + (parkY1 - parkY0) * 0.72);
+    const porchLightY = ARMO_BOT - 0.04;
+    api.addRoomCeilingLights([
+      {
+        name: "Терраса",
+        x: terrX, y: terrY,
+        outdoor: true, floorY: PLINTH, lightY: zTe - roofDrop - 0.03,
+        distance: 4.2, intensity: 14,
+      },
+      {
+        name: "Крыльцо",
+        x: porchX, y: porchY,
+        outdoor: true, floorY: PLINTH, lightY: porchLightY,
+        distance: 3.8, intensity: 12,
+      },
+      {
+        name: "Навес-парковка-S",
+        x: parkX, y: parkSY,
+        outdoor: true, floorY: 0.065, lightY: porchLightY,
+        distance: 4.2, intensity: 14,
+      },
+      {
+        name: "Навес-парковка-N",
+        x: parkX, y: parkNY,
+        outdoor: true, floorY: 0.065, lightY: porchLightY,
+        distance: 4.2, intensity: 14,
+      },
+    ]);
+  }
   });
 
   // Отмостка вокруг дома и навеса; без старого выреза крыльца.
@@ -2299,6 +2344,7 @@ export function buildVariantD4(api) {
     parking.material.polygonOffset = true;
     parking.material.polygonOffsetFactor = -1;
     parking.material.polygonOffsetUnits = -1;
+    markOutdoorDeck(parking);
   }
   const gatePad = api.addSlab([
     at(5, -5.5), at(10, -5.5), at(10, 0), at(5, 0),
