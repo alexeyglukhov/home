@@ -2,16 +2,18 @@
  * Морская черепаха под диском земли.
  * Модель: Hawksbill Sea Turtle (DigitalLife3D Model 50A), CC BY-NC 4.0 —
  * клип «Swim Cycle». Столб — дочерний к панцирю: растёт из макушки вверх в диск.
+ *
+ * Лампы всегда в сцене (intensity 1e-4 сверху) — иначе при провале под диск
+ * скачет NUM_*_LIGHTS и Three.js на секунды перелинковывает шейдеры.
  */
 import * as THREE from "three";
 
 const noRaycast = () => {};
 const SWIM_SPEED = 0.28;
 const YAW_SPEED = 0.012;
-/** Зазор панцирь→диск (доля радиуса диска). */
 const PILLAR_GAP_R = 0.06;
-/** Толщина диска (трава 0.02 − низ льда −0.85), чтобы столб прошёл насквозь. */
 const DISK_THICK = 0.87;
+const LIGHT_IDLE = 1e-4;
 
 function iceLookInPlace(mat) {
   mat.transparent = false;
@@ -43,7 +45,18 @@ function iceLookInPlace(mat) {
   return mat;
 }
 
-export function mountSpaceTurtle({ scene, loader, url, diskPoint, diskRadius }) {
+/**
+ * @param {{
+ *   scene: THREE.Scene,
+ *   loader: { load: Function },
+ *   url: string,
+ *   diskPoint: () => THREE.Vector3,
+ *   diskRadius: () => number,
+ *   renderer?: THREE.WebGLRenderer | null,
+ * }} opts
+ */
+export function mountSpaceTurtle({ scene, loader, url, diskPoint, diskRadius, renderer = null }) {
+  // Модель — только под диском.
   const underRoot = new THREE.Group();
   underRoot.name = "space-turtle-underworld";
   underRoot.visible = false;
@@ -53,26 +66,32 @@ export function mountSpaceTurtle({ scene, loader, url, diskPoint, diskRadius }) 
   root.name = "space-turtle";
   underRoot.add(root);
 
-  const glow = new THREE.PointLight(0xf7fbff, 0, 0, 1.5);
+  // Лампы — всегда в графе (visible), иначе провал = перелинковка шейдеров.
+  const lightsRoot = new THREE.Group();
+  lightsRoot.name = "space-turtle-lights";
+  lightsRoot.visible = true;
+  scene.add(lightsRoot);
+
+  const glow = new THREE.PointLight(0xf7fbff, LIGHT_IDLE, 80, 1.5);
   glow.name = "space-turtle-glow";
   glow.castShadow = false;
-  underRoot.add(glow);
+  lightsRoot.add(glow);
 
-  const hemi = new THREE.HemisphereLight(0xf3f8ff, 0x243044, 0);
-  underRoot.add(hemi);
+  const hemi = new THREE.HemisphereLight(0xf3f8ff, 0x243044, LIGHT_IDLE);
+  lightsRoot.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xffffff, 0);
+  const keyLight = new THREE.DirectionalLight(0xffffff, LIGHT_IDLE);
   keyLight.castShadow = false;
-  underRoot.add(keyLight);
-  underRoot.add(keyLight.target);
-  const fillSide = new THREE.DirectionalLight(0xd5e8ff, 0);
+  lightsRoot.add(keyLight);
+  lightsRoot.add(keyLight.target);
+  const fillSide = new THREE.DirectionalLight(0xd5e8ff, LIGHT_IDLE);
   fillSide.castShadow = false;
-  underRoot.add(fillSide);
-  underRoot.add(fillSide.target);
-  const faceLight = new THREE.DirectionalLight(0xffffff, 0);
+  lightsRoot.add(fillSide);
+  lightsRoot.add(fillSide.target);
+  const faceLight = new THREE.DirectionalLight(0xffffff, LIGHT_IDLE);
   faceLight.castShadow = false;
-  underRoot.add(faceLight);
-  underRoot.add(faceLight.target);
+  lightsRoot.add(faceLight);
+  lightsRoot.add(faceLight.target);
 
   /** @type {THREE.Object3D | null} */
   let modelRoot = null;
@@ -86,133 +105,171 @@ export function mountSpaceTurtle({ scene, loader, url, diskPoint, diskRadius }) 
   let age = 0;
   let nativeSpan = 1;
   let nativeHeight = 0.2;
-  /** Макушка панциря в локали root при scale=1. */
   let nativeShellTop = 0.2;
   let wantVisible = false;
-  const _v = new THREE.Vector3();
+  let loadStarted = false;
+  /** @type {Promise<void> | null} */
+  let loadPromise = null;
+  let shadersWarmed = false;
   const _mid = new THREE.Vector3();
   const _size = new THREE.Vector3();
   const _head = new THREE.Vector3();
   const _box = new THREE.Box3();
 
-  // ~3.5 МБ — не конкурировать с первым кадром дома через медленный туннель.
-  const startTurtleLoad = () => loader.load(
-    url,
-    (gltf) => {
-      const model = gltf.scene;
-      modelRoot = model;
-      /** @type {THREE.Material | null} */
-      let shellMat = null;
-      model.traverse((obj) => {
-        if (obj.isSkinnedMesh) skinnedMeshes.push(obj);
-        if (!obj.isMesh) return;
-        const src = Array.isArray(obj.material) ? obj.material : [obj.material];
-        const next = src.map((m) => iceLookInPlace(m.clone()));
-        obj.material = next.length === 1 ? next[0] : next;
-        if (!shellMat && /mesh_0/i.test(obj.name)) {
-          shellMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-        }
-        obj.castShadow = false;
-        obj.receiveShadow = true;
-        obj.frustumCulled = false;
-        obj.raycast = noRaycast;
-      });
-      if (!shellMat && skinnedMeshes[0]) {
-        const m = skinnedMeshes[0].material;
-        shellMat = Array.isArray(m) ? m[0] : m;
-      }
+  function setLightsIdle() {
+    keyLight.intensity = LIGHT_IDLE;
+    fillSide.intensity = LIGHT_IDLE;
+    faceLight.intensity = LIGHT_IDLE;
+    glow.intensity = LIGHT_IDLE;
+    hemi.intensity = LIGHT_IDLE;
+  }
 
-      root.add(model);
-      model.position.set(0, 0, 0);
-      model.scale.setScalar(1);
-      root.scale.setScalar(1);
-      root.position.set(0, 0, 0);
-      root.rotation.set(0, 0, 0);
+  function warmShaders() {
+    if (shadersWarmed || !ready || !renderer) return;
+    shadersWarmed = true;
+    const wasVis = underRoot.visible;
+    underRoot.visible = true;
+    try {
+      const cam = new THREE.PerspectiveCamera(50, 1, 0.5, 800);
+      const disk = diskPoint();
+      cam.position.set(disk.x, disk.y - 40, disk.z + 5);
+      cam.lookAt(disk.x, disk.y - 60, disk.z);
+      // Сцена + черепаха + её лампы — программы готовы до провала.
+      renderer.compile(scene, cam);
+    } catch {
+      /* ignore */
+    }
+    underRoot.visible = wasVis;
+  }
 
-      // Столб — ребёнок root: растёт из макушки панциря вместе с черепахой.
-      const pillarMat = new THREE.MeshStandardMaterial({
-        color: shellMat?.color ? shellMat.color.clone() : new THREE.Color(0xb9c2cc),
-        map: shellMat?.map || null,
-        roughness: shellMat?.roughness ?? 0.45,
-        metalness: shellMat?.metalness ?? 0.04,
-        emissive: new THREE.Color(0xdde6f0),
-        emissiveIntensity: 0.12,
-        envMapIntensity: 0.9,
-        fog: false,
-        side: THREE.DoubleSide,
-      });
-      iceLookInPlace(pillarMat);
-      pillarMat.skinning = false;
-      pillarMat.side = THREE.DoubleSide;
-      pillarMat.emissiveIntensity = Math.max(pillarMat.emissiveIntensity, 0.1);
-      // Чуть шире на концах — врастание в панцирь и в диск.
-      const pillarGeom = new THREE.CylinderGeometry(1.12, 1.12, 1, 28, 1);
-      pillarGeom.translate(0, 0.5, 0);
-      pillar = new THREE.Mesh(pillarGeom, pillarMat);
-      pillar.name = "space-turtle-shell-pillar";
-      pillar.castShadow = false;
-      pillar.receiveShadow = true;
-      pillar.frustumCulled = false;
-      pillar.raycast = noRaycast;
-      root.add(pillar);
+  function startTurtleLoad() {
+    if (loadStarted) return loadPromise;
+    loadStarted = true;
+    loadPromise = new Promise((resolve) => {
+      loader.load(
+        url,
+        (gltf) => {
+          const model = gltf.scene;
+          modelRoot = model;
+          /** @type {THREE.Material | null} */
+          let shellMat = null;
+          model.traverse((obj) => {
+            if (obj.isSkinnedMesh) skinnedMeshes.push(obj);
+            if (!obj.isMesh) return;
+            const src = Array.isArray(obj.material) ? obj.material : [obj.material];
+            const next = src.map((m) => iceLookInPlace(m.clone()));
+            obj.material = next.length === 1 ? next[0] : next;
+            if (!shellMat && /mesh_0/i.test(obj.name)) {
+              shellMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+            }
+            obj.castShadow = false;
+            obj.receiveShadow = true;
+            obj.frustumCulled = false;
+            obj.raycast = noRaycast;
+          });
+          if (!shellMat && skinnedMeshes[0]) {
+            const m = skinnedMeshes[0].material;
+            shellMat = Array.isArray(m) ? m[0] : m;
+          }
 
-      mixer = new THREE.AnimationMixer(model);
-      const clips = gltf.animations || [];
-      const swim =
-        clips.find((c) => /swim/i.test(c.name)) ||
-        clips.find((c) => /glide/i.test(c.name)) ||
-        clips[0];
-      if (swim) {
-        const action = mixer.clipAction(swim);
-        action.reset().setLoop(THREE.LoopRepeat, Infinity).play();
-        action.timeScale = SWIM_SPEED;
-        mixer.update(0);
-      } else {
-        console.warn("у черепахи нет клипа swim");
-      }
+          root.add(model);
+          model.position.set(0, 0, 0);
+          model.scale.setScalar(1);
+          root.scale.setScalar(1);
+          root.position.set(0, 0, 0);
+          root.rotation.set(0, 0, 0);
 
-      root.updateMatrixWorld(true);
-      for (const mesh of skinnedMeshes) {
-        if (mesh.skeleton) mesh.skeleton.update();
-        mesh.updateMatrixWorld(true);
-      }
+          const pillarMat = new THREE.MeshStandardMaterial({
+            color: shellMat?.color ? shellMat.color.clone() : new THREE.Color(0xb9c2cc),
+            map: shellMat?.map || null,
+            roughness: shellMat?.roughness ?? 0.45,
+            metalness: shellMat?.metalness ?? 0.04,
+            emissive: new THREE.Color(0xdde6f0),
+            emissiveIntensity: 0.12,
+            envMapIntensity: 0.9,
+            fog: false,
+            side: THREE.DoubleSide,
+          });
+          iceLookInPlace(pillarMat);
+          pillarMat.skinning = false;
+          pillarMat.side = THREE.DoubleSide;
+          pillarMat.emissiveIntensity = Math.max(pillarMat.emissiveIntensity, 0.1);
+          const pillarGeom = new THREE.CylinderGeometry(1.12, 1.12, 1, 28, 1);
+          pillarGeom.translate(0, 0.5, 0);
+          pillar = new THREE.Mesh(pillarGeom, pillarMat);
+          pillar.name = "space-turtle-shell-pillar";
+          pillar.castShadow = false;
+          pillar.receiveShadow = true;
+          pillar.frustumCulled = false;
+          pillar.raycast = noRaycast;
+          root.add(pillar);
 
-      _box.setFromObject(model);
-      _box.getCenter(_mid);
-      model.position.set(-_mid.x, 0, -_mid.z);
-      model.updateMatrixWorld(true);
+          mixer = new THREE.AnimationMixer(model);
+          const clips = gltf.animations || [];
+          const swim =
+            clips.find((c) => /swim/i.test(c.name)) ||
+            clips.find((c) => /glide/i.test(c.name)) ||
+            clips[0];
+          if (swim) {
+            const action = mixer.clipAction(swim);
+            action.reset().setLoop(THREE.LoopRepeat, Infinity).play();
+            action.timeScale = SWIM_SPEED;
+            mixer.update(0);
+          } else {
+            console.warn("у черепахи нет клипа swim");
+          }
 
-      _box.setFromObject(model);
-      nativeSpan = Math.max(_box.max.x - _box.min.x, _box.max.z - _box.min.z, 0.05);
-      nativeHeight = Math.max(0.05, _box.max.y - _box.min.y);
-      nativeShellTop = _box.max.y;
+          root.updateMatrixWorld(true);
+          for (const mesh of skinnedMeshes) {
+            if (mesh.skeleton) mesh.skeleton.update();
+            mesh.updateMatrixWorld(true);
+          }
 
-      ready = true;
-      underRoot.visible = wantVisible;
-    },
-    undefined,
-    (err) => console.warn("черепаха не загрузилась", err),
-  );
-  if (typeof requestIdleCallback === "function") {
-    requestIdleCallback(startTurtleLoad, { timeout: 5000 });
-  } else {
-    setTimeout(startTurtleLoad, 1500);
+          _box.setFromObject(model);
+          _box.getCenter(_mid);
+          model.position.set(-_mid.x, 0, -_mid.z);
+          model.updateMatrixWorld(true);
+
+          _box.setFromObject(model);
+          nativeSpan = Math.max(_box.max.x - _box.min.x, _box.max.z - _box.min.z, 0.05);
+          nativeHeight = Math.max(0.05, _box.max.y - _box.min.y);
+          nativeShellTop = _box.max.y;
+
+          ready = true;
+          underRoot.visible = wantVisible;
+          // Прогрев на следующем кадре — не блокировать разбор GLB.
+          requestAnimationFrame(() => {
+            warmShaders();
+            resolve();
+          });
+        },
+        undefined,
+        (err) => {
+          console.warn("черепаха не загрузилась", err);
+          resolve();
+        },
+      );
+    });
+    return loadPromise;
+  }
+
+  function ensureLoaded() {
+    return startTurtleLoad() || Promise.resolve();
   }
 
   function setVisible(v) {
     wantVisible = !!v;
+    if (wantVisible) ensureLoaded();
     underRoot.visible = wantVisible && ready;
-    if (!underRoot.visible) {
-      keyLight.intensity = 0;
-      fillSide.intensity = 0;
-      faceLight.intensity = 0;
-      glow.intensity = 0;
-      hemi.intensity = 0;
-    }
+    if (!wantVisible) setLightsIdle();
   }
 
   function tick(dt) {
-    if (!wantVisible || !ready || !modelRoot || !pillar) return;
+    if (!wantVisible) {
+      setLightsIdle();
+      return;
+    }
+    if (!ready || !modelRoot || !pillar) return;
     underRoot.visible = true;
     const step = Math.min(0.05, Math.max(0, dt || 0));
     age += step;
@@ -223,16 +280,13 @@ export function mountSpaceTurtle({ scene, loader, url, diskPoint, diskRadius }) 
     const s = R / nativeSpan;
     const h = nativeHeight * s;
     const gap = Math.max(R * PILLAR_GAP_R, 3);
-    // Глубоко в панцирь и сквозь диск наружу (на сторону травы).
     const embedShell = Math.max(h * 0.32, gap * 0.55);
     const embedDisk = Math.max(DISK_THICK + 0.25, gap * 0.5);
 
     root.scale.setScalar(s);
     root.rotation.y = age * YAW_SPEED;
-    // Макушка панциря на disk.y - gap.
     root.position.set(disk.x, disk.y - gap - nativeShellTop * s, disk.z);
 
-    // Столб: изнутри панциря → зазор → сквозь диск.
     const worldLen = gap + embedShell + embedDisk;
     const localLen = worldLen / s;
     const localR = Math.max(0.008, (R * 0.009) / s);
@@ -284,5 +338,16 @@ export function mountSpaceTurtle({ scene, loader, url, diskPoint, diskRadius }) 
     hemi.intensity = 0.95;
   }
 
-  return { tick, setVisible, root: underRoot };
+  // Лампы в графе с первого кадра (idle intensity) — стабильный NUM_*_LIGHTS.
+  setLightsIdle();
+
+  return {
+    tick,
+    setVisible,
+    ensureLoaded,
+    root: underRoot,
+    get ready() {
+      return ready;
+    },
+  };
 }

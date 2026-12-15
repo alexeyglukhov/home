@@ -4598,6 +4598,9 @@ export const D3_WINDOWS = [
   { x: 12.79, y: 14.01, dx: -1, dy: 0, h: 1.78, wide: 0.57 },
 ];
 
+/** Сколько оконных Spot кидают тень. 18 карт → тени пропадают; 10 при fill=0 ночью. */
+const DAYLIGHT_SHADOW_SPOTS = 10;
+
 export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null) {
   const moveX = shift ? shift.x : HOUSE_DX;
   const moveY = shift ? shift.y : 0;
@@ -4630,35 +4633,83 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null)
     spot.position.set(e, spotY, n);
     // Луч вниз в комнату с верхней части окна/входа.
     spot.target.position.set(te, Math.max(0.12, sill * 0.15), tn);
-    // Тень мебели днём: солнце под крышу не доходит, потолочные ночью без тени.
+    // Только слой 1 (комнатный): на слое 0 DoubleSide-фасад ловит луч с изнанки.
+    spot.layers.set(1);
     // castShadow только здесь, при создании. Позже не переключать — иначе
     // NUM_SPOT_LIGHT_SHADOWS меняется и все шейдеры пересобираются.
+    // Сначала false: ниже включим только DAYLIGHT_SHADOW_SPOTS по farthest-point.
+    spot.castShadow = false;
+    spot.userData.base = 4.0 + win.wide * 2.0;
+    spot.userData.windowHome = { x: e, y: spotY, z: n };
+    group.add(spot, spot.target);
+    spots.push(spot);
+  }
+  // Жадный farthest-point: тени по всему дому, не первые N окон подряд.
+  const shadowIdx = [];
+  if (spots.length) {
+    shadowIdx.push(0);
+    while (shadowIdx.length < DAYLIGHT_SHADOW_SPOTS && shadowIdx.length < spots.length) {
+      let best = -1;
+      let bestD = -1;
+      for (let i = 0; i < spots.length; i++) {
+        if (shadowIdx.includes(i)) continue;
+        let minD = Infinity;
+        for (const j of shadowIdx) {
+          const dx = spots[i].position.x - spots[j].position.x;
+          const dz = spots[i].position.z - spots[j].position.z;
+          const d2 = dx * dx + dz * dz;
+          if (d2 < minD) minD = d2;
+        }
+        if (minD > bestD) {
+          bestD = minD;
+          best = i;
+        }
+      }
+      if (best < 0) break;
+      shadowIdx.push(best);
+    }
+  }
+  for (const i of shadowIdx) {
+    const spot = spots[i];
     spot.castShadow = true;
-    spot.shadow.mapSize.set(512, 512);
-    spot.shadow.bias = -0.0008;
-    spot.shadow.normalBias = 0.04;
-    spot.shadow.radius = 2;
+    spot.shadow.mapSize.set(1024, 1024);
+    spot.shadow.bias = -0.00025;
+    spot.shadow.normalBias = 0.02;
+    spot.shadow.radius = 1.25;
     spot.shadow.camera.near = 0.25;
     spot.shadow.camera.far = 9;
     spot.shadow.camera.updateProjectionMatrix();
-    spot.userData.base = 4.0 + win.wide * 2.0;
-    group.add(spot, spot.target);
-    spots.push(spot);
   }
   return {
     object: group,
     dim() {
-      for (const spot of spots) spot.intensity = 1e-4;
+      for (const spot of spots) {
+        spot.intensity = 0;
+        spot.visible = false;
+        if (spot.userData._dayDistance == null) spot.userData._dayDistance = spot.distance;
+        spot.distance = 0;
+        spot.layers.set(31);
+      }
     },
     setElevation(el) {
-      // Днём заметно; ночью (el ≲ −4° / lampK≈1) полностью гасим окна и входы.
+      // Днём заметно; ночью окна полностью гасим (потолок — отдельно в app.js).
       const night = Math.max(0, Math.min(1, (4 - el) / 8));
-      if (night >= 0.92) {
-        for (const spot of spots) spot.intensity = 1e-4;
+      // Тот же порог, что nightOn в app (lampK>0.08): иначе спот снова жжёт откос.
+      if (night >= 0.08 || el < 3.5) {
+        for (const spot of spots) {
+          spot.intensity = 0;
+          spot.visible = false;
+          if (spot.userData._dayDistance == null) spot.userData._dayDistance = spot.distance;
+          spot.distance = 0;
+          spot.layers.set(31);
+        }
         return;
       }
       const day = el > 4 ? Math.max(0.55, Math.min(1, el / 22)) : el > 0 ? 0.28 : 0.04;
       for (const spot of spots) {
+        spot.visible = true;
+        if (spot.userData._dayDistance != null) spot.distance = spot.userData._dayDistance;
+        spot.layers.set(1);
         const next = spot.userData.base * day * (1 - night);
         spot.intensity = Math.max(1e-4, next);
       }

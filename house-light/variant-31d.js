@@ -286,11 +286,19 @@ export function buildVariant31d(api) {
   const glass = (x0, y0, x1, y1, z0, z1) => {
     const mesh = planBox([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], z0, z1, GLASS, false);
     delete mesh.userData.finish;
-    mesh.material.transparent = true;
-    mesh.material.opacity = 0.16;
-    mesh.material.depthWrite = false;
+    mesh.material = new THREE.MeshBasicMaterial({
+      color: GLASS,
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
     mesh.castShadow = false;
+    mesh.receiveShadow = false;
     mesh.userData.roof = true;
+    mesh.userData._glassBasic = true;
+    mesh.userData.exteriorNoRoomLit = true;
+    mesh.layers.set(0);
     return mesh;
   };
   const frameBar = (x0, y0, x1, y1, z0, z1, color) => {
@@ -584,14 +592,21 @@ export function buildVariant31d(api) {
   ], PLINTH, FLOOR, FLOOR_C, false));
   // Терраса L: юг + карман — один уровень с полом дома, без шва/ступеньки между ними.
   const terraceN = V31_FLOOR_WEST[1] + 0.08; // нахлёст под южную стену гостиной
-  markHouseFloor(planBox([
+  const markOutdoorDeck = (mesh) => {
+    if (!mesh) return mesh;
+    // Слой 2: только прожекторы навеса (не комнатный свет / не заливка фасада).
+    mesh.userData.outdoorLit = true;
+    mesh.layers.enable(2);
+    return mesh;
+  };
+  markHouseFloor(markOutdoorDeck(planBox([
     [TERRACE[0], TERRACE[1]], [TERRACE[2], TERRACE[1]],
     [TERRACE[2], terraceN], [TERRACE[0], terraceN],
-  ], PLINTH, FLOOR, FLOOR_C, false));
-  markHouseFloor(planBox([
+  ], PLINTH, FLOOR, FLOOR_C, false)));
+  markHouseFloor(markOutdoorDeck(planBox([
     [hallX, TERRACE[3]], [TERRACE[2], TERRACE[3]],
     [TERRACE[2], pocketN], [hallX, pocketN],
-  ], PLINTH, FLOOR, FLOOR_C, false));
+  ], PLINTH, FLOOR, FLOOR_C, false)));
   const porchDeck = planBox([
     [0.181, 17.814], [7.781, 17.814], [7.781, 19.778], [0.181, 19.778],
   ], PLINTH, FLOOR, FLOOR_C, false);
@@ -639,36 +654,107 @@ export function buildVariant31d(api) {
 
   addVar31FurnitureFloor(api, FLOOR);
 
-  // Потолочные: геометрический центр помещения (max отступ от стен).
-  if (typeof api.addCeilingLightsFromWalls === "function") {
-    api.addCeilingLightsFromWalls(
-      WALLS,
-      [V31_FLOOR_WEST, V31_FLOOR_EAST],
-      {
+  // Потолочные: 1 в центре комнаты; гостиная — 2; +1 на стыке коридоров.
+  // У наружных (восток / 2-й свет) — softExterior: чуть внутрь и слабее, без лишних ламп.
+  if (typeof api.addRoomCeilingLights === "function") {
+    const lightY = CEIL_BOT - 0.1;
+    const mid = (b) => ({
+      x: (b[0] + b[2]) * 0.5,
+      y: (b[1] + b[3]) * 0.5,
+    });
+    /**
+     * softExterior: слабее + уже конус.
+     * insetM — минимум метров от указанной наружной грани (east/west/south/north).
+     */
+    const room = (name, box, opts = {}) => {
+      const c = mid(box);
+      let x = c.x;
+      let y = c.y;
+      if (opts.softExterior) {
+        const inset = opts.insetM ?? 2.4;
+        const from = opts.insetFrom || "east";
+        if (from === "east" || from === "e") x = Math.min(x, box[2] - inset);
+        if (from === "west" || from === "w") x = Math.max(x, box[0] + inset);
+        if (from === "south" || from === "s") y = Math.max(y, box[1] + inset);
+        if (from === "north" || from === "n") y = Math.min(y, box[3] - inset);
+        // Несколько граней: insetEast + insetWest / …
+        if (opts.insetEast != null) x = Math.min(x, box[2] - opts.insetEast);
+        if (opts.insetWest != null) x = Math.max(x, box[0] + opts.insetWest);
+        if (opts.insetSouth != null) y = Math.max(y, box[1] + opts.insetSouth);
+        if (opts.insetNorth != null) y = Math.min(y, box[3] - opts.insetNorth);
+      }
+      if (opts.x != null) x = opts.x;
+      if (opts.y != null) y = opts.y;
+      return {
+        name,
+        x,
+        y,
         floorY: FLOOR,
-        ceilY: CEIL_BOT,
-        intensity: 15,
-        targetArea: 12,
-        mergeDist: 1.5,
-        // y/p — окна, d — входные. Межкомнатные i дневной свет не дают.
-        daylight: OPENINGS.filter((op) => op[4] === "y" || op[4] === "p" || op[4] === "d"),
-        // Межкомнатные + дверной проём гардеробная↔мастер-спальня (разрыв стен 11.7–12.7).
-        partitionOpenings: [
-          ...OPENINGS.filter((op) => op[4] === "i"),
-          [11.65, 13.47, 12.75, 13.61, "i"],
-        ],
-        // Днём потолок только здесь (без окон). Постирочная / с/у с окном — не включать.
-        alwaysCeilingRooms: [
-          { name: "Гардеробная", box: [10.195, 11.274, 14.221, 13.46] },
-          { name: "Гардероб-1", box: [12.272, 6.492, 14.221, 8.066] },
-          { name: "Гардероб-2", box: [10.195, 6.477, 12.152, 8.066] },
-          { name: "Гардероб-3", box: [5.514, 13.866, 8.181, 15.365] },
-          { name: "Кладовая", box: [-0.766, 13.866, 1.436, 15.734] },
-          { name: "Хоз.блок", box: [2.835, 9.755, 5.316, 11.25] },
-          { name: "С/у", box: [1.556, 13.866, 3.149, 15.437] },
-        ],
-      },
-    );
+        lightY: opts.lightY ?? lightY,
+        distance: opts.distance ?? 3.0,
+        intensity: opts.intensity ?? 12,
+        alwaysCeiling: !!opts.alwaysCeiling,
+        softExterior: !!opts.softExterior,
+        brightNight: !!opts.brightNight,
+      };
+    };
+    // Гостиная: две в центре зоны (не у кухни), ярко; без softExterior — иначе ночь гасит зал.
+    const livBox = [-5.212, LIV_SOUTH_Y, 2.435, 13.466];
+    const livMidX = (livBox[0] + livBox[2]) * 0.5;
+    const livMidY = (livBox[1] + livBox[3]) * 0.5;
+    const livLightY = FLOOR + 2.15;
+    // Стык Коридор-1 (N–S) и Коридор-2 (E–W).
+    const corrJunction = { x: 8.35, y: 12.75 };
+    api.addRoomCeilingLights([
+      room("Кухня", [-5.212, 13.866, -0.766, 17.814]),
+      room("Гостиная-W", livBox, {
+        x: (livBox[0] + livMidX) * 0.5, y: livMidY,
+        lightY: livLightY, distance: 3.4, intensity: 20, brightNight: true,
+      }),
+      room("Гостиная-E", livBox, {
+        x: (livMidX + livBox[2]) * 0.5, y: livMidY,
+        lightY: livLightY, distance: 3.4, intensity: 20, brightNight: true,
+      }),
+      // Коридоры: днём окна, потолок только к ночи (без alwaysCeiling).
+      room("Коридор-2", [2.835, 12.084, 8.181, 13.466], { distance: 2.8 }),
+      room("Коридор-1", [8.581, 5.112, 10.075, 13.48], { distance: 2.9 }),
+      // ~2 м до кабинета (южный конец Коридор-1).
+      room("Коридор-1-кабинет", [8.581, 5.112, 10.075, 13.48], {
+        x: 9.33, y: 5.85, distance: 2.7, intensity: 12,
+      }),
+      room("Коридор-стык", [7.8, 12.2, 8.8, 13.3], {
+        x: corrJunction.x, y: corrJunction.y, distance: 2.6, intensity: 11,
+      }),
+      room("Хоз.блок", [2.835, 9.755, 5.316, 11.25], { alwaysCeiling: true }),
+      room("Ванная", [5.436, 9.755, 8.181, 11.964]),
+      room("Кладовая", [-0.766, 13.866, 1.436, 15.734], { alwaysCeiling: true }),
+      room("С/у", [1.556, 13.866, 3.149, 15.437], { alwaysCeiling: true }),
+      room("Топочная", [-0.766, 15.854, 3.149, 17.814], { alwaysCeiling: true }),
+      room("Тамбур", [3.269, 15.485, 5.379, 17.814]),
+      room("Гардероб-3", [5.514, 13.866, 8.181, 15.365], { alwaysCeiling: true }),
+      room("Постирочная", [5.514, 15.485, 8.181, 17.814], { alwaysCeiling: true }),
+      room("Кабинет", [10.195, 0.796, 14.221, 3.263], {
+        softExterior: true, insetM: 2.8, distance: 2.3, intensity: 9,
+      }),
+      room("Спальня-1", [10.195, 3.383, 14.221, 6.357], {
+        softExterior: true, insetM: 2.6, distance: 2.4, intensity: 9,
+      }),
+      room("Гардероб-1", [12.272, 6.492, 14.221, 8.066], {
+        softExterior: true, insetM: 1.9, alwaysCeiling: true, distance: 2.15, intensity: 9,
+      }),
+      room("Гардероб-2", [10.195, 6.477, 12.152, 8.066], { alwaysCeiling: true }),
+      room("Спальня-2", [10.195, 8.186, 14.221, 11.154], {
+        softExterior: true, insetM: 2.8, distance: 2.3, intensity: 9,
+      }),
+      // Восточнее перегородки (~12,22), далеко от фасада — иначе моет откос окна.
+      room("Гардеробная", [10.195, 11.274, 14.221, 13.46], {
+        softExterior: true, insetM: 2.9, alwaysCeiling: true, distance: 2.2, intensity: 10,
+      }),
+      room("Мастер-спальня", [10.195, 13.6, 14.221, 17.814], {
+        softExterior: true, insetM: 3.1, distance: 2.3, intensity: 10,
+      }),
+      room("С/у мастер", [8.581, 14.861, 10.585, 17.814]),
+    ]);
   }
 
   const world = (x, y, z) => {
@@ -1017,7 +1103,9 @@ export function buildVariant31d(api) {
         delete mesh.userData.section;
         mesh.userData.roof = true;
         mesh.userData.interiorWall = true; // стенки второго света — внутри дома
-        // Дальше кровли по depth — не пробивают скат снаружи.
+        // Не принимать комнатный Spot — иначе фронтон «горит» с улицы.
+        mesh.userData.exteriorNoRoomLit = true;
+        mesh.layers.set(0);
         mesh.material.polygonOffsetFactor = 2;
         mesh.material.polygonOffsetUnits = 2;
         return mesh;
@@ -1069,6 +1157,9 @@ export function buildVariant31d(api) {
       mesh.material.side = THREE.DoubleSide;
       mesh.userData.ceiling = true;
       mesh.userData.roof = true;
+      // Зашивка второго света видна с улицы через фронтон — без комнатного Spot.
+      mesh.userData.exteriorNoRoomLit = true;
+      mesh.layers.set(0);
       api.sectionHeight(prev);
     }
 
@@ -1193,15 +1284,24 @@ export function buildVariant31d(api) {
     if (glassTrisAll.length) {
       const glassMesh = addMesh(geometryFromTriangles(glassTrisAll), GLASS, false);
       delete glassMesh.userData.finish;
-      glassMesh.material.transparent = true;
-      glassMesh.material.opacity = 0.16;
-      glassMesh.material.depthWrite = false;
+      // Без Standard: иначе ночной потолочный Spot «зажигает» стекло как оконный свет.
+      glassMesh.material = new THREE.MeshBasicMaterial({
+        color: GLASS,
+        transparent: true,
+        opacity: 0.12,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
       glassMesh.material.polygonOffset = true;
       glassMesh.material.polygonOffsetFactor = -1;
       glassMesh.material.polygonOffsetUnits = -1;
       glassMesh.castShadow = false;
+      glassMesh.receiveShadow = false;
       glassMesh.renderOrder = 2;
       glassMesh.userData.roof = true;
+      glassMesh.userData._glassBasic = true;
+      glassMesh.userData.exteriorNoRoomLit = true;
+      glassMesh.layers.set(0);
     }
   }
 
@@ -1273,6 +1373,41 @@ export function buildVariant31d(api) {
         planBox([[cx0, cy0], [cx1, cy0], [cx1, cy1], [cx0, cy1]], colZ0, colZ1, WOOD);
       }
     });
+    // Два уличных прожектора: середина навеса парковки + середина углублённой террасы.
+    // Крепятся к низу софита (не в воздухе). Остальной свет — только внутри дома.
+    if (typeof api.addRoomCeilingLights === "function") {
+      const { x0, y0, y1, xArm } = CARPORT;
+      const parkX = (x0 + xArm) * 0.5;
+      const parkY = (y0 + y1) * 0.5;
+      const parkZ = zBot - 0.03;
+      // Углублённый карниз гостиной (EAVE_TERR): середина полосы свеса.
+      const terrX = (xLivW + xLivE) * 0.5;
+      const terrY = (ySLiv + yWallSLiv) * 0.5;
+      const terrSof = houseZ(terrX, terrY);
+      const terrZ = (terrSof != null ? terrSof : Ze) - ROOF_THICK - 0.03;
+      api.addRoomCeilingLights([
+        {
+          name: "Навес-парковка",
+          x: parkX,
+          y: parkY,
+          outdoor: true,
+          floorY: 0.065,
+          lightY: parkZ,
+          distance: 4.0,
+          intensity: 5.5,
+        },
+        {
+          name: "Навес-терраса",
+          x: terrX,
+          y: terrY,
+          outdoor: true,
+          floorY: TERRACE_TOP,
+          lightY: terrZ,
+          distance: 3.6,
+          intensity: 4.5,
+        },
+      ]);
+    }
   });
 
   // Отмостка 1 м по периметру отапливаемого контура (как Д4/Д6).
@@ -1338,6 +1473,10 @@ export function buildVariant31d(api) {
         mesh.material.polygonOffsetFactor = -3;
         mesh.material.polygonOffsetUnits = -3;
         mesh.renderOrder = 2;
+        mesh.userData.outdoorLit = true;
+        mesh.userData.exteriorNoRoomLit = true;
+        mesh.layers.disable(1);
+        mesh.layers.enable(2);
       }
       return mesh;
     };

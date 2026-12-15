@@ -407,6 +407,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return
             self.send_json(HTTPStatus.UNAUTHORIZED, {"author": False, "error": "bad_password"})
             return
+        # Агентский дамп света (без auth) — только локальная отладка.
+        if path == "/api/debug-dump":
+            data = self.read_json()
+            if not isinstance(data, dict):
+                self.send_json(HTTPStatus.BAD_REQUEST, {"error": "bad_json"})
+                return
+            out = ROOT / "data" / "debug-light-dump.json"
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.send_json(HTTPStatus.OK, {"ok": True, "path": str(out)})
+            return
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_DELETE(self):
