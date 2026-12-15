@@ -98,8 +98,9 @@ description: >-
 
 - У каждой группы ламп должен быть `userData.variantId` (`variantIdForLightBucket`: обход **родителей** bucket до корня варианта). `buildVariantD` — вложенный `houseGroup`: без обхода id=`null` → лампы всегда visible.
 - A / A2: на `houseGroup` ставить `variantIdHint` (`v2` / `d2`).
-- `syncRoomLightGroupsVisible`: чужой вариант — `visible=false` и `intensity=1e-4`. **Не** обнулять `distance` и **не** слать на слой 31: иначе при возврате на свой вариант часть ламп «умирает».
-- `lampBelongsToView` + при sync снова `setRoomLightLayer` и `roomLampDistance` для своих ламп.
+- `syncRoomLightGroupsVisible`: чужой вариант — `group.visible=false`, у ламп `intensity=0` / `visible=false` / слой 31. Three.js считает Spot по **visible+layers**, не по intensity: «выключенный» 1e-4 всё равно раздувает `NUM_SPOT_LIGHTS` (Android / SwiftShader → useProgram invalid).
+- Свои лампы возвращает `contributeRoomLamp` / `setRoomLightLayer` + `roomLampDistance` в `syncInteriorLights` (не оставлять на 31 после смены варианта).
+- **IS_LITE** (Android / coarse / SwiftShader·llvmpipe): без shadow map и PMREM; бюджет Spot ≈ `LITE_MAX_DAY_SPOTS` (6) + `LITE_MAX_ROOM_SPOTS` (8); B/C/Д2 на старте не собираются (`bootWants` / `ensureLiteDeferredVariant`). ПК с встроенной GPU (Intel UHD и т.п.) — обычный путь, не lite.
 - Ночной «встречный свет у окна» при погашенных оконных Spot — почти всегда **чужой потолочный** другого варианта, не луна и не плафон этой комнаты. Диагностика: `/api/debug-dump` → `data/debug-light-dump.json`.
 
 ### Прочее

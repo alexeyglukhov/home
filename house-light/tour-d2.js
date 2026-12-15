@@ -4601,9 +4601,10 @@ export const D3_WINDOWS = [
 /** Сколько оконных Spot кидают тень. 18 карт → тени пропадают; 12 = дом + улица ночью. */
 const DAYLIGHT_SHADOW_SPOTS = 12;
 
-export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null) {
+export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null, opts = null) {
   const moveX = shift ? shift.x : HOUSE_DX;
   const moveY = shift ? shift.y : 0;
+  const lite = !!(opts && opts.lite);
   const group = new THREE.Group();
   group.name = "tour-daylight";
   // Только один набор visible: иначе все варианты × Spot+shadow →
@@ -4645,8 +4646,9 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null)
     spots.push(spot);
   }
   // Жадный farthest-point: тени по всему дому, не первые N окон подряд.
+  // На IS_LITE shadow map выключен — карты не создаём (память GPU на телефоне).
   const shadowIdx = [];
-  if (spots.length) {
+  if (!lite && spots.length) {
     shadowIdx.push(0);
     while (shadowIdx.length < DAYLIGHT_SHADOW_SPOTS && shadowIdx.length < spots.length) {
       let best = -1;

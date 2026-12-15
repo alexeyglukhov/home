@@ -72,7 +72,9 @@ export function mountFurnitureCatalog(hooks = {}) {
     });
     previewPixels = new Uint8Array(PREVIEW_W * PREVIEW_H * 4);
     stage = new THREE.Scene();
-    ensureMirrorEnvMap(renderer);
+    if (!(typeof window !== "undefined" && window.__houseIsLite)) {
+      ensureMirrorEnvMap(renderer);
+    }
     stage.add(new THREE.HemisphereLight(0xfff6ea, 0x9aa3aa, 1.15));
     const key = new THREE.DirectionalLight(0xfffaf2, 1.7);
     key.position.set(2.4, 3.6, 2.1);
@@ -330,15 +332,17 @@ export function mountFurnitureCatalog(hooks = {}) {
     return items.filter((item) => itemInGroup(item, groupId)).length;
   }
 
-  function build(data) {
-    catalog = data;
-    itemsRef = data.items || [];
-    if (typeof onReady === "function") onReady(itemsRef);
+  /** Телефон: 136 canvas 400×280 на старте → OOM / WebGL context lost. */
+  const IS_LITE_UI = !!(hooks.lite || (typeof window !== "undefined" && window.__houseIsLite)
+    || (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches)
+    || /Android|Mobi|iPhone|iPad/i.test(navigator.userAgent || ""));
+  const PREVIEW_CANVAS_W = IS_LITE_UI ? 200 : PREVIEW_W;
+  const PREVIEW_CANVAS_H = IS_LITE_UI ? 140 : PREVIEW_H;
+  let cardsBuilt = false;
+  let pendingCatalogData = null;
+
+  function buildFilters(data) {
     filters.replaceChildren();
-    cards.length = 0;
-    readyCount = 0;
-    warmIndex = 0;
-    queue.length = 0;
     const all = document.createElement("button");
     all.type = "button";
     all.textContent = "Все";
@@ -354,6 +358,15 @@ export function mountFurnitureCatalog(hooks = {}) {
       button.title = `${count}`;
       filters.append(button);
     }
+  }
+
+  function buildCards(data) {
+    if (cardsBuilt) return;
+    cardsBuilt = true;
+    cards.length = 0;
+    readyCount = 0;
+    warmIndex = 0;
+    queue.length = 0;
     grid.replaceChildren();
     // Сортировка: группа как в catalog.groups, внутри — по id (H01…H21).
     const groupOrder = new Map(data.groups.map((g, i) => [g.id, i]));
@@ -371,8 +384,8 @@ export function mountFurnitureCatalog(hooks = {}) {
       card.dataset.id = item.id;
       card.dataset.name = item.name;
       const canvas = document.createElement("canvas");
-      canvas.width = 400;
-      canvas.height = 280;
+      canvas.width = PREVIEW_CANVAS_W;
+      canvas.height = PREVIEW_CANVAS_H;
       const ctx = canvas.getContext("2d");
       const caption = document.createElement("span");
       caption.className = "catalog-id";
@@ -424,6 +437,16 @@ export function mountFurnitureCatalog(hooks = {}) {
     }
     syncBlockWalkEditable();
     activeGroup = "all";
+  }
+
+  function build(data) {
+    catalog = data;
+    itemsRef = data.items || [];
+    pendingCatalogData = data;
+    if (typeof onReady === "function") onReady(itemsRef);
+    buildFilters(data);
+    // На телефоне карточки+canvas — только при первом открытии каталога.
+    if (!IS_LITE_UI) buildCards(data);
     // Превью не греем на старте страницы — иначе тихий parse дублирует
     // warmEntireCatalog и фризит UI без scene-busy. Прогрев при открытии (M).
   }
@@ -723,6 +746,7 @@ export function mountFurnitureCatalog(hooks = {}) {
     openButton.hidden = open;
     document.body.classList.toggle("catalog-open", open);
     if (open) {
+      if (pendingCatalogData && !cardsBuilt) buildCards(pendingCatalogData);
       if (!ensureRenderer()) {
         if (status) status.textContent = "Превью 3D недоступно (нет WebGL). Список позиций работает.";
       } else if (!running) {

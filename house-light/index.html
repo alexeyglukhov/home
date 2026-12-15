@@ -9,6 +9,15 @@
 <style>
   html, body { margin: 0; height: 100%; background: #d5e2ef; font-family: "DejaVu Sans", "Liberation Sans", sans-serif; }
   canvas { display: block; }
+  /* Основной WebGL — на весь экран под UI.
+   * translateZ(0): на части Android Chrome без layer-promotion холст «пустой», виден только фон body. */
+  body > canvas {
+    position: fixed; inset: 0; z-index: 1;
+    width: 100% !important; height: 100% !important;
+    touch-action: none;
+    transform: translateZ(0);
+    -webkit-transform: translateZ(0);
+  }
   #panel {
     position: absolute; top: 12px; left: 12px; width: 300px;
     background: #fffef9; border: 1px solid #cfc8b8; border-radius: 6px;
@@ -906,7 +915,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=1925");
+if (!window.__houseOpenStyles) import("./app.js?v=1931");
 </script>
 </body>
 </html>

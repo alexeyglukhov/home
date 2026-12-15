@@ -14,3 +14,7 @@ home5-git-*.zip
 toposiomka/backup/
 toposiomka/*_из_DWG.dxf
 toposiomka/ситуационная_схема_из_DWG.png
+
+# Local Android emulator SDK
+.android-sdk/
+

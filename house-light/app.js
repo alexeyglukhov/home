@@ -20,9 +20,9 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=44";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=201";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=135";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=174";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=175";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=71";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=72";
 import { createTourFurniturePlace } from "./furniture-tour-place.js?v=271";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
@@ -99,8 +99,13 @@ const IS_COARSE =
   || /Mobi|iPhone|iPad/i.test(UA)
   || (typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches)
   || (navigator.maxTouchPoints || 0) > 1;
-/** Слабый/мобильный GPU: без теней и без лишних вариантов — иначе useProgram invalid. */
-const IS_LITE = IS_COARSE;
+/** Слабый/мобильный GPU: без теней и без лишних вариантов — иначе useProgram invalid.
+ *  Дополняется после createRenderer по UNMASKED_RENDERER (SwiftShader/llvmpipe). */
+let IS_LITE = IS_COARSE;
+/** Бюджет Spot на телефоне/софте: иначе NUM_SPOT_LIGHTS → MAX_VERTEX_UNIFORM_VECTORS. */
+const LITE_MAX_DAY_SPOTS = 6;
+const LITE_MAX_ROOM_SPOTS = 8;
+const LAMP_ON_EPS = 0.12;
 /** ?variants=… из index.html — до сборки сцены, чтобы не строить чужие дома. */
 const EARLY_ALLOWED = Array.isArray(window.__houseAllowedVariants) && window.__houseAllowedVariants.length
   ? window.__houseAllowedVariants.slice()
@@ -108,6 +113,12 @@ const EARLY_ALLOWED = Array.isArray(window.__houseAllowedVariants) && window.__h
 function earlyWants(...ids) {
   if (!EARLY_ALLOWED) return true;
   return ids.some((id) => EARLY_ALLOWED.includes(id));
+}
+/** На IS_LITE без ?variants= — только A/A2 на старте; B/C/Д2 — лениво. */
+function bootWants(...ids) {
+  if (!earlyWants(...ids)) return false;
+  if (!IS_LITE || EARLY_ALLOWED) return true;
+  return ids.some((id) => id === "v2" || id === "d2");
 }
 
 function showGlBlocked(detail) {
@@ -135,7 +146,8 @@ function createRenderer() {
       alpha: false,
       depth: true,
       stencil: false,
-      preserveDrawingBuffer: false,
+      // На телефоне/эмуляторе без preserveDrawingBuffer screencap часто «пустой» фон.
+      preserveDrawingBuffer: IS_COARSE,
       powerPreference: IS_COARSE ? "low-power" : "high-performance",
       failIfMajorPerformanceCaveat: false,
     });
@@ -150,7 +162,20 @@ const renderer = createRenderer();
 if (!renderer) {
   throw new Error("WEBGL_BLOCKED");
 }
-// Телефон/Android: DPR=1, без теней и clipping — иначе шейдеры не линкуются (useProgram invalid).
+// ПК без GPU / VM: софтверный GL тоже валит шейдеры при десятках Spot.
+{
+  try {
+    const gl = renderer.getContext();
+    const dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
+    const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "") : "";
+    if (/SwiftShader|llvmpipe|softpipe|Microsoft Basic|Apple Software/i.test(gpu)) {
+      IS_LITE = true;
+    }
+    window.__houseGlRenderer = gpu || "(unknown)";
+  } catch { /* ignore */ }
+}
+window.__houseIsLite = IS_LITE;
+// Телефон/Android/софт: DPR=1, без теней и clipping — иначе шейдеры не линкуются (useProgram invalid).
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_LITE ? 1 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.localClippingEnabled = !IS_LITE;
@@ -163,6 +188,7 @@ renderer.shadowMap.type = IS_LITE ? THREE.BasicShadowMap : THREE.PCFSoftShadowMa
 // Пока программа не готова, кадр пропускает WebGLProgram.canUse.
 renderer.debug.checkShaderErrors = false;
 renderer.setClearColor(0xd5e2ef);
+renderer.domElement.style.cssText = "position:fixed;inset:0;z-index:1;touch-action:none;transform:translateZ(0);-webkit-transform:translateZ(0)";
 document.body.appendChild(renderer.domElement);
 let frameHandle = 0;
 let glAlive = true;
@@ -3185,6 +3211,51 @@ function setRoomLightLayer(light, interior) {
   }
 }
 
+/**
+ * Three.js считает Spot в NUM_SPOT_LIGHTS по visible+layers, не по intensity.
+ * Выключенная лампа (1e-4) всё равно раздувает шейдер → Android useProgram invalid.
+ */
+function contributeRoomLamp(lamp, intensity, interior) {
+  if (!lamp) return false;
+  const on = intensity > LAMP_ON_EPS;
+  if (!on) {
+    lamp.intensity = 0;
+    lamp.visible = false;
+    lamp.layers.set(31);
+    return false;
+  }
+  lamp.visible = true;
+  setRoomLightLayer(lamp, interior);
+  lamp.intensity = intensity;
+  return true;
+}
+
+/** Телефон: оставить не больше N оконных Spot (остальные — park). */
+function applyLiteDaylightCap() {
+  if (!IS_LITE) return;
+  const spots = activeDaylightSpotLights().filter((s) => s.visible && !s.userData._parkedNight);
+  if (spots.length <= LITE_MAX_DAY_SPOTS) return;
+  spots.sort((a, b) => (b.userData?.base || 0) - (a.userData?.base || 0));
+  for (const s of spots.slice(LITE_MAX_DAY_SPOTS)) parkWindowDaylightSpot(s);
+}
+
+/** Телефон: оставить не больше N потолочных Spot (outdoor/alwaysCeiling в приоритете). */
+function applyLiteRoomSpotCap() {
+  if (!IS_LITE) return;
+  const on = roomCeilingLights.filter(
+    (l) => lampBelongsToView(l) && l.visible && (l.intensity || 0) > LAMP_ON_EPS,
+  );
+  if (on.length <= LITE_MAX_ROOM_SPOTS) return;
+  on.sort((a, b) => {
+    const sa = (a.userData?.outdoor ? 2000 : 0) + (a.userData?.alwaysCeiling ? 200 : 0) + (a.intensity || 0);
+    const sb = (b.userData?.outdoor ? 2000 : 0) + (b.userData?.alwaysCeiling ? 200 : 0) + (b.intensity || 0);
+    return sb - sa;
+  });
+  for (const lamp of on.slice(LITE_MAX_ROOM_SPOTS)) {
+    contributeRoomLamp(lamp, 0, !lamp.userData?.outdoor);
+  }
+}
+
 function captureDaylightSpotHomes(spots) {
   if (_nightHijackHomes) return;
   _nightHijackHomes = new Map();
@@ -3516,15 +3587,14 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
       if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
     }
     unparkWindowDaylightSpots();
+    applyLiteDaylightCap();
     syncOutdoorGroundNight(false);
     for (const lamp of roomCeilingLights) {
       if (!lampBelongsToView(lamp)) {
-        lamp.intensity = 1e-4;
+        contributeRoomLamp(lamp, 0, true);
         continue;
       }
-      setRoomLightLayer(lamp, !lamp.userData?.outdoor);
       const target = lamp.userData.targetIntensity ?? ceilingLampIntensity(lamp, lampK);
-      lamp.intensity = target;
       lamp.distance = roomLampDistance(lamp);
       lamp.decay = lamp.userData?.outdoor ? 1.1 : ROOM_LIGHT_DECAY;
       if (lamp.isSpotLight) {
@@ -3546,16 +3616,19 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
           lamp.target.updateMatrixWorld();
         }
       }
+      contributeRoomLamp(lamp, target, !lamp.userData?.outdoor);
       syncFixtureGlow(lamp);
     }
+    applyLiteRoomSpotCap();
     syncWallInteriorGlow(0);
     if (renderer?.shadowMap && !tourActive) renderer.shadowMap.autoUpdate = false;
     return;
   }
 
   // Ночь: обычные оконные Spot — в парковку; castShadow — на потолки (тени мебели).
-  killAllWindowDaylightSpots(true);
-  assignNightShadowSpots(true);
+  // IS_LITE: теней нет — гасим все оконные, иначе +12 Spot в шейдере.
+  killAllWindowDaylightSpots(!IS_LITE);
+  if (!IS_LITE) assignNightShadowSpots(true);
   if (!_lightDumpSent) {
     _lightDumpSent = true;
     queueMicrotask(() => dumpLightsToServer(`night-sync:${viewVariant}`));
@@ -3600,10 +3673,9 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
 
   for (const lamp of roomCeilingLights) {
     if (!lampBelongsToView(lamp)) {
-      lamp.intensity = 1e-4;
+      contributeRoomLamp(lamp, 0, true);
       continue;
     }
-    setRoomLightLayer(lamp, !lamp.userData?.outdoor);
     lamp.distance = roomLampDistance(lamp);
     lamp.decay = lamp.userData?.outdoor
       ? 1.1
@@ -3627,13 +3699,14 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
       }
     }
     const t = lamp.userData.targetIntensity ?? ceilingLampIntensity(lamp, lampK);
+    const interior = !lamp.userData?.outdoor;
     // Под shadow-спотом — лёгкий fill (не 0): тень есть, но не угольно-чёрная.
     if (shadowPaired.has(lamp.uuid)) {
       const soft = Math.min(
         lamp.userData?.outdoor ? NIGHT_OUTDOOR_MAX * 0.35 : NIGHT_POINT_MAX * 0.35,
         Math.max(1e-4, t * NIGHT_SHADOW_FILL_K),
       );
-      lamp.intensity = soft;
+      contributeRoomLamp(lamp, soft, interior);
       syncFixtureGlow(lamp);
       continue;
     }
@@ -3648,9 +3721,10 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
         lamp.target.position.set(lamp.position.x, fy + 0.02, lamp.position.z);
         lamp.target.updateMatrixWorld();
       }
-      lamp.intensity = Math.min(
-        NIGHT_OUTDOOR_MAX * 0.55,
-        Math.max(1e-4, t * NIGHT_OUTDOOR_BOOST * 0.5),
+      contributeRoomLamp(
+        lamp,
+        Math.min(NIGHT_OUTDOOR_MAX * 0.55, Math.max(1e-4, t * NIGHT_OUTDOOR_BOOST * 0.5)),
+        false,
       );
       syncFixtureGlow(lamp);
       continue;
@@ -3664,9 +3738,10 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
     const cap = lamp.userData?.brightNight
       ? NIGHT_POINT_MAX * 1.15
       : (lamp.userData?.softExterior ? NIGHT_POINT_MAX * 0.45 : NIGHT_POINT_MAX);
-    lamp.intensity = Math.min(cap, Math.max(1e-4, fill));
+    contributeRoomLamp(lamp, Math.min(cap, Math.max(1e-4, fill)), true);
     syncFixtureGlow(lamp);
   }
+  applyLiteRoomSpotCap();
   syncWallInteriorGlow(lampK);
 
   if (renderer?.shadowMap) {
@@ -3935,11 +4010,15 @@ function syncRoomLightGroupsVisible() {
     const id = g.userData.variantId;
     const on = id == null || id === "" || id === viewVariant;
     g.visible = on;
-    // Чужие: только intensity. distance/layers не трогаем — иначе при возврате
-    // на свой вариант часть ламп остаётся «мёртвой» до редкого полного sync.
+    // Чужие: visible=false + слой 31 — иначе даже 1e-4 попадает в NUM_SPOT_LIGHTS
+    // при ошибке visible на группе (Android / слабый GL).
     if (!on) {
       for (const c of g.children) {
-        if (c?.isLight) c.intensity = 1e-4;
+        if (c?.isLight) {
+          c.intensity = 0;
+          c.visible = false;
+          c.layers.set(31);
+        }
       }
     }
   }
@@ -4017,25 +4096,26 @@ function syncInteriorLights(force = false) {
   syncRoomLightGroupsVisible();
   for (const lamp of roomCeilingLights) {
     if (!lampBelongsToView(lamp)) {
-      lamp.intensity = 1e-4;
+      contributeRoomLamp(lamp, 0, true);
       continue;
     }
-    setRoomLightLayer(lamp, !lamp.userData?.outdoor);
     lamp.distance = roomLampDistance(lamp);
     lamp.userData.targetIntensity = ceilingLampIntensity(lamp, lampK);
-    lamp.intensity = lamp.userData.targetIntensity;
+    contributeRoomLamp(lamp, lamp.userData.targetIntensity, !lamp.userData?.outdoor);
   }
   if (_activeDaylightLit) {
     if (nightOn) {
       // Не давать setElevation зажечь окна ночью (shadow-споты оживит night-shadow).
       _activeDaylightLit.dim();
-      killAllWindowDaylightSpots(true);
+      killAllWindowDaylightSpots(!IS_LITE);
     } else {
       unparkWindowDaylightSpots();
       _activeDaylightLit.setElevation(el);
+      applyLiteDaylightCap();
     }
   }
   syncInteriorNightShadow(lampK);
+  applyLiteRoomSpotCap();
 
   if (tourHeadLight) {
     tourHeadLight.intensity = 1e-4;
@@ -4100,12 +4180,12 @@ function scheduleInteriorLights(force = false) {
     enqueueInteriorLightJob(() => {
       for (const lamp of slice) {
         if (!lampBelongsToView(lamp)) {
-          lamp.userData.targetIntensity = 1e-4;
-          lamp.intensity = 1e-4;
+          lamp.userData.targetIntensity = 0;
+          contributeRoomLamp(lamp, 0, true);
           continue;
         }
         lamp.userData.targetIntensity = ceilingLampIntensity(lamp, lampK);
-        lamp.intensity = lamp.userData.targetIntensity;
+        contributeRoomLamp(lamp, lamp.userData.targetIntensity, !lamp.userData?.outdoor);
       }
     });
   }
@@ -4113,16 +4193,18 @@ function scheduleInteriorLights(force = false) {
     if (_activeDaylightLit) {
       if (lampK > 0.08) {
         _activeDaylightLit.dim();
-        killAllWindowDaylightSpots(true);
+        killAllWindowDaylightSpots(!IS_LITE);
       } else {
         unparkWindowDaylightSpots();
         _activeDaylightLit.setElevation(el);
+        applyLiteDaylightCap();
       }
     }
     if (tourHeadLight) {
       tourHeadLight.intensity = 1e-4;
     }
     syncInteriorNightShadow(lampK);
+    applyLiteRoomSpotCap();
     tourLightingArmed = true;
   });
 }
@@ -8582,13 +8664,20 @@ function addVariantC() {
   rememberTour("vc", site(12.74, 19.6), site(12.74, 17.4));
 }
 
-if (earlyWants("v2", "d2")) {
+if (bootWants("v2", "d2")) {
   addVariant2();
   rememberTour("v2", v2p(6.23, 17.7), v2p(6.23, 15.5));
   rememberTour("d2", v2p(6.23, 17.7), v2p(6.23, 15.5));
 }
-if (earlyWants("vb")) addVariantB();
-if (earlyWants("vc")) addVariantC();
+const liteDeferredBuilt = Object.create(null);
+if (bootWants("vb")) {
+  addVariantB();
+  liteDeferredBuilt.vb = true;
+}
+if (bootWants("vc")) {
+  addVariantC();
+  liteDeferredBuilt.vc = true;
+}
 
 function addVariantD2Scene() {
   bucket = variantD2Group;
@@ -8615,7 +8704,10 @@ function addVariantD2Scene() {
     },
   });
 }
-if (earlyWants("vd1")) addVariantD2Scene();
+if (bootWants("vd1")) {
+  addVariantD2Scene();
+  liteDeferredBuilt.vd1 = true;
+}
 
 function addVariantD3Scene() {
   bucket = variantD3Group;
@@ -8913,9 +9005,11 @@ function revealInteriorExtras() {
 
 const heavyBuilt = Object.create(null);
 const HEAVY_VARIANT_IDS = new Set(["vd3", "vd4", "vd6", "v31", "v31a", "v31b", "v31c", "v31d"]);
+const LITE_DEFER_IDS = new Set(["vb", "vc", "vd1"]);
 const VARIANT_BUSY_LABEL = {
   vd3: "Д3", vd4: "Д4", vd6: "Д6",
   v31: "3.1", v31a: "3.1a", v31b: "3.1b", v31c: "3.1c", v31d: "3.1d",
+  vb: "B", vc: "C", vd1: "Д2",
 };
 
 /** Отдать кадры браузеру — иначе showSceneBusy не успевает нарисоваться до sync-сборки. */
@@ -8929,6 +9023,36 @@ function yieldFrames(n = 2) {
     };
     requestAnimationFrame(tick);
   });
+}
+
+/** На телефоне B/C/Д2 не собираем на старте — иначе OOM / context lost. */
+async function ensureLiteDeferredVariant(id) {
+  if (!IS_LITE || !id || !LITE_DEFER_IDS.has(id) || liteDeferredBuilt[id]) return false;
+  if (!earlyWants(id)) return false;
+  const label = VARIANT_BUSY_LABEL[id] || id;
+  try {
+    liteDeferredBuilt[id] = true;
+    updateSceneBusy(`Геометрия ${label}…`, 0.28);
+    await yieldFrames(1);
+    if (id === "vb") addVariantB();
+    else if (id === "vc") addVariantC();
+    else if (id === "vd1") addVariantD2Scene();
+    else {
+      delete liteDeferredBuilt[id];
+      return false;
+    }
+    tourHitTargetsLive = null;
+    walkCacheByVariant.clear();
+    syncRoomCeilingLights();
+    if (typeof applyFacadeStyle === "function" && facadeSelect) {
+      refreshInteriorSurfaces();
+    }
+    return true;
+  } catch (err) {
+    delete liteDeferredBuilt[id];
+    console.warn("lite defer build", id, err);
+    throw err;
+  }
 }
 
 /** Сборка тяжёлого варианта. Busy снаружи (setVariant) — без вложенного depth. */
@@ -9947,7 +10071,9 @@ async function setVariant(id) {
     next = allowedVariants[0];
   }
   if (tourActive) stopTour(false);
-  const needsBuild = HEAVY_VARIANT_IDS.has(next) && !heavyBuilt[next];
+  const needsHeavy = HEAVY_VARIANT_IDS.has(next) && !heavyBuilt[next];
+  const needsLiteDefer = IS_LITE && LITE_DEFER_IDS.has(next) && !liteDeferredBuilt[next];
+  const needsBuild = needsHeavy || needsLiteDefer;
   const switching = next !== viewVariant;
   const showBusy = switching || needsBuild || !_bootVariantSettled;
   // Blocking только на сборку/шейдеры и короткий «Тени…».
@@ -9962,6 +10088,7 @@ async function setVariant(id) {
     await yieldFrames(2);
   }
   try {
+    await ensureLiteDeferredVariant(next);
     await ensureHeavyVariant(next);
     viewVariant = next;
     const topo = viewVariant === "topo3";
@@ -10047,8 +10174,15 @@ async function setVariant(id) {
     syncPrintSheets(viewVariant);
     syncTourButton();
     if (tourFurniturePlace) {
-      if (showBusy) updateSceneBusy("Мебель…", 0.55);
-      await tourFurniturePlace.onVariantChange();
+      if (IS_LITE) {
+        // Телефон: мебель после первого кадра дома — иначе OOM / context lost на старте.
+        queueMicrotask(() => {
+          tourFurniturePlace.onVariantChange?.().catch?.(() => {});
+        });
+      } else {
+        if (showBusy) updateSceneBusy("Мебель…", 0.55);
+        await tourFurniturePlace.onVariantChange();
+      }
     }
     // Тени: не держать blocking, пока render печёт shadow map (секунды на 100+ caster).
     // Сначала снять оверлей, потом needsUpdate — bake в обычном кадре без «повисло».
@@ -10166,33 +10300,73 @@ function activeTour() {
   if (viewVariant === "v31d") return v31dTour;
   return viewVariant === "vd3" ? d3Tour : d2Tour;
 }
-const tourDaylight = createTourDaylight(planToWorld);
-const tourDaylightD3 = createTourDaylight(planToWorld, D3_WINDOWS);
-const tourDaylightD4 = createTourDaylight(planToWorld, D4_WINDOWS, D4_BASE);
-const tourDaylightD6 = createTourDaylight(planToWorld, D6_WINDOWS, D6_BASE);
-const tourDaylightV31 = createTourDaylight(planToWorld, V31_WINDOWS, V31_BASE);
-const tourDaylightV31a = createTourDaylight(planToWorld, V31A_WINDOWS, V31A_BASE);
-const tourDaylightV31b = createTourDaylight(planToWorld, V31B_WINDOWS, V31B_BASE);
-const tourDaylightV31c = createTourDaylight(planToWorld, V31C_WINDOWS, V31C_BASE);
-const tourDaylightV31d = createTourDaylight(planToWorld, V31D_WINDOWS, V31D_BASE);
-scene.add(tourDaylight.object, tourDaylightD3.object, tourDaylightD4.object, tourDaylightD6.object, tourDaylightV31.object, tourDaylightV31a.object, tourDaylightV31b.object, tourDaylightV31c.object, tourDaylightV31d.object);
-const allTourDaylights = [
-  tourDaylight, tourDaylightD3, tourDaylightD4, tourDaylightD6,
-  tourDaylightV31, tourDaylightV31a, tourDaylightV31b, tourDaylightV31c, tourDaylightV31d,
-];
-for (const d of allTourDaylights) {
+const _daylightLiteOpts = IS_LITE ? { lite: true } : null;
+/** На IS_LITE — один набор оконных Spot; остальные лениво (иначе ~200 Spot / OOM на телефоне). */
+const _daylightByKey = Object.create(null);
+const allTourDaylights = [];
+function makeDaylight(key, windows, shift = null) {
+  if (_daylightByKey[key]) return _daylightByKey[key];
+  const d = createTourDaylight(planToWorld, windows, shift, _daylightLiteOpts);
   d.object.visible = false;
   d.dim();
+  scene.add(d.object);
+  _daylightByKey[key] = d;
+  allTourDaylights.push(d);
+  return d;
+}
+const tourDaylight = makeDaylight("v2");
+let tourDaylightD3 = null;
+let tourDaylightD4 = null;
+let tourDaylightD6 = null;
+let tourDaylightV31 = null;
+let tourDaylightV31a = null;
+let tourDaylightV31b = null;
+let tourDaylightV31c = null;
+let tourDaylightV31d = null;
+if (!IS_LITE) {
+  tourDaylightD3 = makeDaylight("vd3", D3_WINDOWS);
+  tourDaylightD4 = makeDaylight("vd4", D4_WINDOWS, D4_BASE);
+  tourDaylightD6 = makeDaylight("vd6", D6_WINDOWS, D6_BASE);
+  tourDaylightV31 = makeDaylight("v31", V31_WINDOWS, V31_BASE);
+  tourDaylightV31a = makeDaylight("v31a", V31A_WINDOWS, V31A_BASE);
+  tourDaylightV31b = makeDaylight("v31b", V31B_WINDOWS, V31B_BASE);
+  tourDaylightV31c = makeDaylight("v31c", V31C_WINDOWS, V31C_BASE);
+  tourDaylightV31d = makeDaylight("v31d", V31D_WINDOWS, V31D_BASE);
 }
 function activeDaylight() {
-  if (viewVariant === "vd4") return tourDaylightD4;
-  if (viewVariant === "vd6") return tourDaylightD6;
-  if (viewVariant === "v31") return tourDaylightV31;
-  if (viewVariant === "v31a") return tourDaylightV31a;
-  if (viewVariant === "v31b") return tourDaylightV31b;
-  if (viewVariant === "v31c") return tourDaylightV31c;
-  if (viewVariant === "v31d") return tourDaylightV31d;
-  return viewVariant === "vd3" ? tourDaylightD3 : tourDaylight;
+  if (viewVariant === "vd4") {
+    tourDaylightD4 = makeDaylight("vd4", D4_WINDOWS, D4_BASE);
+    return tourDaylightD4;
+  }
+  if (viewVariant === "vd6") {
+    tourDaylightD6 = makeDaylight("vd6", D6_WINDOWS, D6_BASE);
+    return tourDaylightD6;
+  }
+  if (viewVariant === "v31") {
+    tourDaylightV31 = makeDaylight("v31", V31_WINDOWS, V31_BASE);
+    return tourDaylightV31;
+  }
+  if (viewVariant === "v31a") {
+    tourDaylightV31a = makeDaylight("v31a", V31A_WINDOWS, V31A_BASE);
+    return tourDaylightV31a;
+  }
+  if (viewVariant === "v31b") {
+    tourDaylightV31b = makeDaylight("v31b", V31B_WINDOWS, V31B_BASE);
+    return tourDaylightV31b;
+  }
+  if (viewVariant === "v31c") {
+    tourDaylightV31c = makeDaylight("v31c", V31C_WINDOWS, V31C_BASE);
+    return tourDaylightV31c;
+  }
+  if (viewVariant === "v31d") {
+    tourDaylightV31d = makeDaylight("v31d", V31D_WINDOWS, V31D_BASE);
+    return tourDaylightV31d;
+  }
+  if (viewVariant === "vd3") {
+    tourDaylightD3 = makeDaylight("vd3", D3_WINDOWS);
+    return tourDaylightD3;
+  }
+  return tourDaylight;
 }
 /** Активный набор оконных SpotLight в сцене; яркость — по высоте солнца. */
 function syncTourDaylightPresence() {
@@ -11308,13 +11482,14 @@ function frame() {
   if (spaceTurtleApi) spaceTurtleApi.tick(dt);
   try {
     renderer.render(scene, camera);
+    // На Android/SwiftShader getError() часто «липкий» ложный — не гасить сцену оверлеем.
+    // Реальная смерть контекста — webglcontextlost.
     if (IS_LITE && glOkFrames < 3) {
       const gl = renderer.getContext();
-      const ge = gl && gl.getError();
-      if (ge) {
-        glAlive = false;
-        showGlBlocked(`WebGL getError=${ge} (шейдеры не собрались — облегчённый режим)`);
-        return;
+      if (gl) {
+        let ge = gl.getError();
+        let n = 0;
+        while (ge && n < 8) { ge = gl.getError(); n += 1; }
       }
     }
     showPerfDiag(now);
@@ -11337,6 +11512,7 @@ window.__house = {
   camera,
   controls,
   scene,
+  renderer,
   THREE,
   planToWorld,
   worldToPlan,
@@ -11349,6 +11525,7 @@ window.__house = {
   tourFurnObstacleCount: () => activeTour()?.countObstacles?.("furn-wall") ?? -1,
 };
 furnitureCatalogApi = mountFurnitureCatalog({
+  lite: IS_LITE,
   // Один WebGL-контекст на всю страницу — второй у каталога ломал телефон (context blocked).
   sharedRenderer: renderer,
   // Превью берут модели из общего воркерного кэша расстановки, а не разбирают GLB сами.
