@@ -19,7 +19,7 @@
     -webkit-transform: translateZ(0);
   }
   #panel {
-    position: absolute; top: 12px; left: 12px; width: 300px;
+    position: absolute; top: 12px; left: 12px; width: 300px; z-index: 20;
     background: #fffef9; border: 1px solid #cfc8b8; border-radius: 6px;
     padding: 12px 14px 10px; color: #222; box-sizing: border-box;
   }
@@ -216,7 +216,7 @@
   #auth-status { min-height: 1.2em; margin: 8px 0 0; font-size: 13px; color: #a33b32; }
   html:not([data-author="1"]) .author-only { display: none !important; }
   #prints {
-    position: absolute; top: 64px; right: 14px; z-index: 4;
+    position: absolute; top: 64px; right: 14px; z-index: 20;
     display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 16px;
     max-width: min(500px, calc(100vw - 320px));
   }
@@ -915,7 +915,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=1931");
+if (!window.__houseOpenStyles) import("./app.js?v=1932");
 </script>
 </body>
 </html>
