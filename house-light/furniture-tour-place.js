@@ -313,8 +313,9 @@ function withTimeout(promise, ms, label) {
   });
 }
 
+/** Вкладка скрыта или окно без фокуса — rAF стопорится/1 Гц, прогрев «замирает». */
 function pageHidden() {
-  return typeof document !== "undefined" && document.hidden;
+  return typeof document !== "undefined" && (document.hidden || !document.hasFocus());
 }
 
 /** Кадр у неактивного окна не приходит. MessageChannel не режется таймером фона. */

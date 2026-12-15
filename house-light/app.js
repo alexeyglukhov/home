@@ -23,7 +23,7 @@ import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_B
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=175";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=72";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=271";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=272";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel } from "./car-prepare.js?v=7";
 import { mountSpaceTurtle } from "./space-turtle.js?v=36";
@@ -1028,6 +1028,10 @@ const TOUR_CLOCK_UI_PERIOD = 0.1;
 let tourSunAge = 0;
 /** Солнце в туре: реже applySun (было 0.08 → ~12 Гц + shadow rebuild = просадки на ходу). */
 const TOUR_SUN_PERIOD = 0.55;
+/** До этого момента (performance.now) не двигаем часы/солнце/тени — вход без «прыжка». */
+let tourLightFreezeUntil = 0;
+/** Стартовые минуты тура — держим, пока freeze; иначе ×60 сразу сдвигает солнце. */
+let tourClockMinFrozen = null;
 let _lastDaylightEl = NaN;
 /** Фоновые задачи старта экскурсии (без фриза главного потока). */
 const tourBootJobs = [];
@@ -1080,10 +1084,10 @@ function syncNightSky(el, sunDir, moonState = null, skyEpoch = null, sunAzDeg = 
   if (tw > 0.02) clear = lerpHex(clear, twClear, tw * 0.65);
   renderer.setClearColor(clear);
 
-  // В туре без потолочных/оконных ламп — чуть сильнее заливка + фонарь камеры.
+  // Осмотр и экскурсия — одна и та же заливка (иначе при входе в тур «прыгает» картинка).
   // Ночью ambient почти гасим: иначе участок и фасады «горят» без причины.
-  const dayFill = tourActive ? 0.48 : FILL_LIGHT;
-  const daySky = tourActive ? 0.22 : SKY_LIGHT;
+  const dayFill = FILL_LIGHT;
+  const daySky = SKY_LIGHT;
   // Ночь: слабый ambient — чуть серее тени, без «горящего» фасада.
   fillLight.intensity = dayFill * (1 - night) + 0.028 * night;
   skyLight.intensity = daySky * (1 - night) + 0.02 * night;
@@ -1532,8 +1536,10 @@ function syncDiskWorldLayers() {
   // Слишком поздний (ниже дна) — дом виден снизу до появления льда.
   const enterY = GROUND_BOTTOM_Y + 0.18; // ≈ −0.67
   const exitY = GROUND_DISK_Y + 0.28;
-  if (diskWorldSide === "above" && y < enterY) diskWorldSide = "below";
-  else if (diskWorldSide === "below" && y > exitY) diskWorldSide = "above";
+  // В туре не уходим «под диск»: влёт с орбиты (ENTRY_VMAX) на кадр пробивает
+  // enterY → дом hidden + clear чёрный («всё темнеет»), потом выныр и applySun.
+  if (diskWorldSide === "above" && y < enterY && !tourActive) diskWorldSide = "below";
+  else if (diskWorldSide === "below" && (y > exitY || tourActive)) diskWorldSide = "above";
 
   const below = diskWorldSide === "below";
   for (const root of aboveWorldRoots()) {
@@ -1572,7 +1578,9 @@ function syncDiskWorldLayers() {
     renderer.setClearColor(UNDER_DISK_CLEAR);
   } else if (syncDiskWorldLayers._wasBelow) {
     // Вернуть небо/солнце после выхода из-под диска.
-    applySun(geo);
+    // В туре не зовём applySun — ложный below на влёте давал «темнеет → опять ок».
+    if (!tourActive) applySun(geo);
+    else renderer.setClearColor(typeof sunElevation === "number" && sunElevation > 0.4 ? DAY_CLEAR : NIGHT_CLEAR);
   }
   syncDiskWorldLayers._wasBelow = below;
 }
@@ -3745,9 +3753,9 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
   syncWallInteriorGlow(lampK);
 
   if (renderer?.shadowMap) {
-    // Не каждый кадр: иначе при орбите «дрожат лучи» от soft shadow.
-    // Тур — autoUpdate; осмотр — один раз при смене ночи/ламп.
-    renderer.shadowMap.autoUpdate = !!tourActive;
+    // Никогда autoUpdate в туре: каждый кадр × (солнце + spot-тени) = фриз и «пропало солнце».
+    // Один bake при смене ночных ламп — как в осмотре.
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
   }
 }
@@ -9012,14 +9020,43 @@ const VARIANT_BUSY_LABEL = {
   vb: "B", vc: "C", vd1: "Д2",
 };
 
-/** Отдать кадры браузеру — иначе showSceneBusy не успевает нарисоваться до sync-сборки. */
-function yieldFrames(n = 2) {
+/** Окно/вкладка не в фокусе: rAF стопорится или 1 Гц — прогрев «замирает». */
+function pageInactive() {
+  return typeof document !== "undefined" && (document.hidden || !document.hasFocus());
+}
+
+/** Macrotask без rAF — работает в фоне (как MessageChannel в furniture-tour-place). */
+function yieldMacrotask() {
   return new Promise((resolve) => {
-    let left = Math.max(1, n | 0);
+    const ch = new MessageChannel();
+    ch.port1.onmessage = () => {
+      ch.port1.close();
+      resolve();
+    };
+    ch.port2.postMessage(0);
+  });
+}
+
+/** Отдать кадры браузеру — иначе showSceneBusy не успевает нарисоваться до sync-сборки.
+ *  В неактивном окне — macrotask, иначе прогрузка встаёт вместе с rAF. */
+function yieldFrames(n = 2) {
+  const left0 = Math.max(1, n | 0);
+  if (pageInactive()) {
+    let chain = Promise.resolve();
+    for (let i = 0; i < left0; i++) chain = chain.then(() => yieldMacrotask());
+    return chain;
+  }
+  return new Promise((resolve) => {
+    let left = left0;
     const tick = () => {
       left -= 1;
       if (left <= 0) resolve();
-      else requestAnimationFrame(tick);
+      else if (pageInactive()) {
+        // Ушли в фон mid-yield — добить без rAF.
+        let chain = Promise.resolve();
+        for (let i = 0; i < left; i++) chain = chain.then(() => yieldMacrotask());
+        chain.then(resolve);
+      } else requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
   });
@@ -10812,29 +10849,24 @@ function startTour(poseOverride = null, opts = {}) {
   activeTour().setSpeed(tourSpeed);
   lookPtr = null;
   tourClockMin = poseOverride && Number.isFinite(poseOverride.clockMin) ? poseOverride.clockMin : minutesFromTimeInput();
-  // Тени — без смены type (relink). В туре: DPR≤1, карта солнца 1024, реже needsUpdate.
+  if (!Number.isFinite(tourClockMin)) tourClockMin = minutesFromTimeInput();
+  tourClockMinFrozen = tourClockMin;
+  // Картинку освещения/теней не трогаем: те же shadow maps, тот же DPR/солнце/заливка.
   renderer.shadowMap.autoUpdate = false;
-  applyTourShadowQuality(true);
-  {
-    let idx = _perfPrIdx;
-    while (idx > 0 && PERF_PR_STEPS[idx] > TOUR_PR_CAP + 1e-6) idx -= 1;
-    _perfPrIdx = idx;
-    renderer.setPixelRatio(PERF_PR_STEPS[idx]);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  }
-  tourShadowAge = -0.8;
-  _tourShadowCamInit = false;
+  _tourShadowCam.copy(camera.position);
+  _tourShadowCamInit = true;
+  tourShadowAge = 0;
   tourSliderAge = 0;
   tourClockUiAge = 0;
-  tourSunAge = TOUR_SUN_PERIOD; // первый applySun — через кадр-два, не синхронно
+  tourSunAge = -10;
   _lastSunInfoKey = "";
-  _lastDaylightEl = NaN;
+  if (typeof diskWorldSide !== "undefined" && diskWorldSide === "below") {
+    diskWorldSide = "above";
+  }
 
-  // Двери и follow-light — до первого кадра тура (не «миганием» из boot-очереди).
-  hideDoorLeaves();
+  // Двери — после первого кадра (не вместе со сменой near/FOV).
+  enqueueTourBoot(() => hideDoorLeaves());
   placeTourFollowCeilingLight();
-  // Свет уже armed с setVariant; только intensity, без visible.
-  syncInteriorLights(false);
 
   // Коллайдеры: кэш foot/furn сразу; car — только живые видимые (не из кэша).
   let walkObstacles = [];
@@ -10863,7 +10895,6 @@ function startTour(poseOverride = null, opts = {}) {
   if (tourLookEngaged) tryRequestTourPointerLock();
   else showTourHudNote("WASD / стрелки — ход и полный режим", 4200);
   syncTourButton();
-  refreshInteriorSurfaces();
 
   // Тяжёлое после того, как движение уже идёт.
   enqueueTourBoot(() => { if (tourFurniturePlace) tourFurniturePlace.onTourStart(); });
@@ -10879,6 +10910,12 @@ function startTour(poseOverride = null, opts = {}) {
       setTimeout(() => getTourWalkObstacles(keepHouse, { persist: true }), 50);
     }
   });
+  // Freeze ПОСЛЕ sync start()/nav — иначе 1–2 с rebuild съедают окно и ×60/тени
+  // успевают прыгнуть в первые кадры. Не applySun / не ×60 / не needsUpdate.
+  tourLightFreezeUntil = performance.now() + 4000;
+  _tourShadowCam.copy(camera.position);
+  _tourShadowCamInit = true;
+  tourShadowAge = 0;
 }
 
 /** Обновить коллайдеры экскурсии после догрузки/перестановки мебели. */
@@ -10915,6 +10952,8 @@ function stopTour(restore) {
     controls.update();
   }
   // оставить время экскурсии на слайдере (в его диапазоне)
+  tourLightFreezeUntil = 0;
+  tourClockMinFrozen = null;
   if (tourClockMin != null) {
     const clamped = Math.min(1440, Math.max(0, Math.round(tourClockMin / 10) * 10));
     timeInput.value = String(clamped);
@@ -10922,18 +10961,7 @@ function stopTour(restore) {
   tourClockMin = null;
   // Не включать autoUpdate: иначе каждый кадр осмотра снова печёт все тени.
   renderer.shadowMap.autoUpdate = false;
-  applyTourShadowQuality(false);
-  // Вернуть adaptive DPR после тура.
-  {
-    let idx = _perfPrIdx;
-    while (idx < PERF_PR_STEPS.length - 1 && PERF_PR_STEPS[idx + 1] <= PERF_PR_CAP + 1e-6) {
-      // не форсируем вверх сразу — tuneRenderResolution поднимет при запасе FPS
-      break;
-    }
-    renderer.setPixelRatio(PERF_PR_STEPS[_perfPrIdx]);
-    renderer.setSize(window.innerWidth, window.innerHeight);
-  }
-  // needsUpdate теней — в фоне (синхронный rebuild = фриз на стопе)
+  // Карты теней не сбрасываем при выходе — иначе снова мигание света.
   tourHitTargetsLive = null;
   activeTour().clearMove();
   tourPointerLocked = false;
@@ -11293,35 +11321,13 @@ let _perfPrIdx = PERF_PR_STEPS.reduce((acc, v, i) => (v <= PERF_PR_CAP + 1e-6 ? 
 let _perfEmaMs = 16;
 let _perfPrevNow = 0;
 let _perfLastTune = 0;
-/** В экскурсии pixelRatio не выше 1 — иначе адаптив поднимает до 1.25–1.5 и ест FPS. */
-const TOUR_PR_CAP = 1;
-let _orbitSunShadowSize = null;
 
-function applyTourShadowQuality(on) {
-  if (!sun?.shadow || IS_LITE) return;
-  if (on) {
-    if (_orbitSunShadowSize == null) {
-      _orbitSunShadowSize = sun.shadow.mapSize.x || 2048;
-    }
-    const next = 1024;
-    if (sun.shadow.mapSize.x !== next) {
-      sun.shadow.mapSize.set(next, next);
-      if (sun.shadow.map) {
-        sun.shadow.map.dispose();
-        sun.shadow.map = null;
-      }
-    }
-  } else if (_orbitSunShadowSize != null) {
-    const next = _orbitSunShadowSize;
-    if (sun.shadow.mapSize.x !== next) {
-      sun.shadow.mapSize.set(next, next);
-      if (sun.shadow.map) {
-        sun.shadow.map.dispose();
-        sun.shadow.map = null;
-      }
-    }
-    _orbitSunShadowSize = null;
-  }
+/**
+ * Раньше в туре резали карту солнца 2048→1024 (dispose map): тени на секунду
+ * пропадали, потом появлялись слабее. Размер больше не меняем — только редкий bake.
+ */
+function applyTourShadowQuality(_on) {
+  /* no-op: mapSize/dispose ломали дневные тени при входе в экскурсию */
 }
 
 function tuneRenderResolution(now) {
@@ -11330,19 +11336,22 @@ function tuneRenderResolution(now) {
     if (ms > 0 && ms < 250) _perfEmaMs = _perfEmaMs * 0.94 + ms * 0.06;
   }
   _perfPrevNow = now;
+  // В туре DPR не трогаем вообще: setPixelRatio чистит canvas и на слабом GPU
+  // выглядит как «пропало солнце»; hitch старта тура ещё и ронял ступень по EMA.
+  if (tourActive) return;
   if (now - _perfLastTune < 2500) return;
   _perfLastTune = now;
-  const cap = tourActive ? Math.min(PERF_PR_CAP, TOUR_PR_CAP) : PERF_PR_CAP;
+  const cap = PERF_PR_CAP;
   let idx = _perfPrIdx;
-  // Не выше cap (в туре — 1.0).
   while (idx > 0 && PERF_PR_STEPS[idx] > cap + 1e-6) idx -= 1;
   if (_perfEmaMs > 26 && idx > 0) idx -= 1;
-  else if (!tourActive && _perfEmaMs < 11.5 && idx < PERF_PR_STEPS.length - 1
+  else if (_perfEmaMs < 11.5 && idx < PERF_PR_STEPS.length - 1
     && PERF_PR_STEPS[idx + 1] <= cap + 1e-6) idx += 1;
   if (idx === _perfPrIdx && Math.abs(renderer.getPixelRatio() - PERF_PR_STEPS[idx]) < 1e-6) return;
   _perfPrIdx = idx;
   renderer.setPixelRatio(PERF_PR_STEPS[idx]);
   renderer.setSize(window.innerWidth, window.innerHeight);
+  if (!IS_LITE && renderer.shadowMap?.enabled) renderer.shadowMap.needsUpdate = true;
 }
 
 // Диагностика производительности (F2): FPS, время кадра, вызовы отрисовки,
@@ -11395,17 +11404,50 @@ function frame() {
       if (tourFurniturePlace) tourFurniturePlace.tick(dt);
       placeTourFollowCeilingLight();
       pumpTourBootJobs(3.2);
+      const lightFrozen = performance.now() < tourLightFreezeUntil;
       // ×60: 1 мин реального ≈ 1 час суток (полный цикл ~24 мин)
       if (tourClockMin == null) tourClockMin = minutesFromTimeInput();
-      tourClockMin = (tourClockMin + dt * (TOUR_TIME_SCALE / 60)) % 1440;
-      tourSunAge += dt;
-      if (tourSunAge >= TOUR_SUN_PERIOD) {
-        tourSunAge = 0;
-        applySun(geo);
-        // Оконные SpotLight не включаем (фриз NUM_SPOT_LIGHTS) — follow-light на потолке.
+      if (lightFrozen) {
+        // Держим то же время/солнце/тени, что были в осмотре.
+        if (tourClockMinFrozen != null) tourClockMin = tourClockMinFrozen;
+        // Жёстко: чужой код (boot/resize) не должен печь тени во freeze.
+        if (renderer.shadowMap) renderer.shadowMap.needsUpdate = false;
+      } else {
+        // Только что вышли из freeze: не печь тени из‑за дельты влёта.
+        if (tourClockMinFrozen != null) {
+          tourClockMinFrozen = null;
+          _tourShadowCam.copy(camera.position);
+          _tourShadowCamInit = true;
+          tourShadowAge = 0;
+          if (renderer.shadowMap) renderer.shadowMap.needsUpdate = false;
+        }
+        tourClockMin = (tourClockMin + dt * (TOUR_TIME_SCALE / 60)) % 1440;
+        tourSunAge += dt;
+        if (tourSunAge >= TOUR_SUN_PERIOD) {
+          tourSunAge = 0;
+          applySun(geo);
+        }
+        tourShadowAge += dt;
+        {
+          const camMoved = !_tourShadowCamInit
+            || camera.position.distanceToSquared(_tourShadowCam) > 0.0225; // ~15 см
+          const due = camMoved
+            ? tourShadowAge >= TOUR_SHADOW_PERIOD
+            : tourShadowAge >= TOUR_SHADOW_IDLE_PERIOD;
+          if (due) {
+            tourShadowAge = 0;
+            if (!tourBootJobs.length) {
+              renderer.shadowMap.needsUpdate = true;
+              _tourShadowCam.copy(camera.position);
+              _tourShadowCamInit = true;
+            } else {
+              tourShadowAge = TOUR_SHADOW_PERIOD - 0.05;
+            }
+          }
+        }
       }
       tourClockUiAge += dt;
-      if (tourClockUiAge >= TOUR_CLOCK_UI_PERIOD) {
+      if (!lightFrozen && tourClockUiAge >= TOUR_CLOCK_UI_PERIOD) {
         tourClockUiAge = 0;
         const dayMin = ((tourClockMin % 1440) + 1440) % 1440;
         const clockH = Math.floor(dayMin / 60) % 24;
@@ -11413,28 +11455,9 @@ function frame() {
         clock.textContent = `${String(clockH).padStart(2, "0")}:${String(clockM).padStart(2, "0")}`;
       }
       tourSliderAge += dt;
-      if (tourSliderAge >= TOUR_SLIDER_PERIOD) {
+      if (!lightFrozen && tourSliderAge >= TOUR_SLIDER_PERIOD) {
         tourSliderAge = 0;
         timeInput.value = String(Math.round(tourClockMin));
-      }
-      tourShadowAge += dt;
-      {
-        const camMoved = !_tourShadowCamInit
-          || camera.position.distanceToSquared(_tourShadowCam) > 0.0225; // ~15 см
-        const due = camMoved
-          ? tourShadowAge >= TOUR_SHADOW_PERIOD
-          : tourShadowAge >= TOUR_SHADOW_IDLE_PERIOD;
-        if (due) {
-          tourShadowAge = 0;
-          // Один shadow rebuild за кадр — не вместе с applySun/boot.
-          if (!tourBootJobs.length) {
-            renderer.shadowMap.needsUpdate = true;
-            _tourShadowCam.copy(camera.position);
-            _tourShadowCamInit = true;
-          } else {
-            tourShadowAge = TOUR_SHADOW_PERIOD - 0.05;
-          }
-        }
       }
     }
   } else {
@@ -11756,6 +11779,9 @@ window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  // setSize чистит drawing buffer; тени — отдельные RT, но на части GPU
+  // после resize карта «пустая» до bake.
+  if (!IS_LITE && renderer.shadowMap?.enabled) renderer.shadowMap.needsUpdate = true;
 });
 
 /** ?makethumbs=1 — рендер миниатюр всех стилей на 3.1c с юга → style-thumbs/*.jpg */
