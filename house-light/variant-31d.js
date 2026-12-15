@@ -1340,11 +1340,9 @@ export function buildVariant31d(api) {
         const hz = houseZ(x, y);
         return (hz != null ? hz : fallback) - ROOF_THICK - 0.03;
       };
-      // L-навес: западный рукав + северная полоса.
-      const parkWestX = (x0 + xArm) * 0.5;
-      const parkWestY = (y0 + y1) * 0.5;
-      const parkNorthX = (xArm + x1) * 0.5;
-      const parkNorthY = (yArm + y1) * 0.5;
+      // Навес: один светильник в центре западного рукава (парковка), не пара W+N.
+      const parkX = (x0 + xArm) * 0.5;
+      const parkY = (y0 + y1) * 0.5;
       // Южный настил + карман у гостиной/коридора (стол S05 ~5.6, 7.9).
       const terrX = (TERRACE[0] + TERRACE[2]) * 0.5;
       const terrY = (TERRACE[1] + TERRACE[3]) * 0.5;
@@ -1357,16 +1355,10 @@ export function buildVariant31d(api) {
       const hang = (sof, floorY) => Math.min(sof, floorY + 3.1);
       api.addRoomCeilingLights([
         {
-          name: "Навес-парковка-W",
-          x: parkWestX, y: parkWestY,
+          name: "Навес-парковка",
+          x: parkX, y: parkY,
           outdoor: true, floorY: 0.065, lightY: parkZ,
-          distance: 4.2, intensity: 14,
-        },
-        {
-          name: "Навес-парковка-N",
-          x: parkNorthX, y: parkNorthY,
-          outdoor: true, floorY: 0.065, lightY: parkZ,
-          distance: 4.0, intensity: 12,
+          distance: 4.8, intensity: 16,
         },
         {
           name: "Терраса",

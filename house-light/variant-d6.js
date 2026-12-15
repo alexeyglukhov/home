@@ -2246,8 +2246,7 @@ export function buildVariantD4(api) {
     const parkX = shiftX((-10.42 + -4.42) * 0.5);
     const parkY0 = 9.05;
     const parkY1 = 18.88;
-    const parkSY = shiftY(parkY0 + (parkY1 - parkY0) * 0.28);
-    const parkNY = shiftY(parkY0 + (parkY1 - parkY0) * 0.72);
+    const parkY = shiftY(parkY0 + (parkY1 - parkY0) * 0.5);
     const porchLightY = ARMO_BOT - 0.04;
     api.addRoomCeilingLights([
       {
@@ -2263,16 +2262,10 @@ export function buildVariantD4(api) {
         distance: 3.8, intensity: 12,
       },
       {
-        name: "Навес-парковка-S",
-        x: parkX, y: parkSY,
+        name: "Навес-парковка",
+        x: parkX, y: parkY,
         outdoor: true, floorY: 0.065, lightY: porchLightY,
-        distance: 4.2, intensity: 14,
-      },
-      {
-        name: "Навес-парковка-N",
-        x: parkX, y: parkNY,
-        outdoor: true, floorY: 0.065, lightY: porchLightY,
-        distance: 4.2, intensity: 14,
+        distance: 4.8, intensity: 16,
       },
     ]);
   }

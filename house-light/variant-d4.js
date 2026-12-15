@@ -2165,10 +2165,8 @@ export function buildVariantD4(api) {
     const terrY = shiftY((3.140 + 9.05) * 0.5);
     const porchX = shiftX((-6.009 + -4.20) * 0.5);
     const porchY = shiftY((9.05 + 13.05) * 0.5);
-    const parkSX = shiftX((cXwS + cXeS) * 0.5);
-    const parkSY = shiftY(cYs + (cYn - cYs) * 0.28);
-    const parkNX = shiftX((cXwN + cXeN) * 0.5);
-    const parkNY = shiftY(cYs + (cYn - cYs) * 0.72);
+    const parkX = shiftX(((cXwS + cXeS) * 0.5 + (cXwN + cXeN) * 0.5) * 0.5);
+    const parkY = shiftY(cYs + (cYn - cYs) * 0.5);
     api.addRoomCeilingLights([
       {
         name: "Терраса",
@@ -2183,16 +2181,10 @@ export function buildVariantD4(api) {
         distance: 3.8, intensity: 12,
       },
       {
-        name: "Навес-парковка-S",
-        x: parkSX, y: parkSY,
-        outdoor: true, floorY: 0.065, lightY: canopyZ(parkSY - HOUSE_DY) - cDrop - 0.03,
-        distance: 4.2, intensity: 14,
-      },
-      {
-        name: "Навес-парковка-N",
-        x: parkNX, y: parkNY,
-        outdoor: true, floorY: 0.065, lightY: canopyZ(parkNY - HOUSE_DY) - cDrop - 0.03,
-        distance: 4.2, intensity: 14,
+        name: "Навес-парковка",
+        x: parkX, y: parkY,
+        outdoor: true, floorY: 0.065, lightY: canopyZ(parkY - HOUSE_DY) - cDrop - 0.03,
+        distance: 4.8, intensity: 16,
       },
     ]);
   }

@@ -4598,8 +4598,8 @@ export const D3_WINDOWS = [
   { x: 12.79, y: 14.01, dx: -1, dy: 0, h: 1.78, wide: 0.57 },
 ];
 
-/** Сколько оконных Spot кидают тень. 18 карт → тени пропадают; 10 при fill=0 ночью. */
-const DAYLIGHT_SHADOW_SPOTS = 10;
+/** Сколько оконных Spot кидают тень. 18 карт → тени пропадают; 12 = дом + улица ночью. */
+const DAYLIGHT_SHADOW_SPOTS = 12;
 
 export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null) {
   const moveX = shift ? shift.x : HOUSE_DX;

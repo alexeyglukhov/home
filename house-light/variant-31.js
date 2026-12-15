@@ -604,15 +604,14 @@ export function buildVariant31(api) {
       { woodSoffit: true }
     );
     // Уличные светильники (терраса, крыльцо, навес) — как «помещения» ночью.
-    // Навес: не в конёк (sof~4,6 м → ночной reach 4,5 не достаёт), а S/N от конька.
+    // Навес: один по центру (не пара S/N); lightY с потолком hang при высоком коньке.
     if (typeof api.addRoomCeilingLights === "function") {
       const sofZ = (x, y, fallback = Ze) => {
         const hz = houseZ(x, y);
         return (hz != null ? hz : fallback) - ROOF_THICK - 0.03;
       };
       const parkX = (x2W + xPlateW) * 0.5;
-      const parkSY = y2S + (y2N - y2S) * 0.28;
-      const parkNY = y2S + (y2N - y2S) * 0.72;
+      const parkY = (y2S + y2N) * 0.5;
       const parkHang = (x, y) => Math.min(
         zCan(x, y) - ROOF_THICK - 0.03,
         0.065 + 3.1,
@@ -625,16 +624,10 @@ export function buildVariant31(api) {
       const sy = (y) => (HOUSE_DY ? shiftY(y) : y);
       api.addRoomCeilingLights([
         {
-          name: "Навес-парковка-S",
-          x: sx(parkX), y: sy(parkSY),
-          outdoor: true, floorY: 0.065, lightY: parkHang(parkX, parkSY),
-          distance: 4.2, intensity: 14,
-        },
-        {
-          name: "Навес-парковка-N",
-          x: sx(parkX), y: sy(parkNY),
-          outdoor: true, floorY: 0.065, lightY: parkHang(parkX, parkNY),
-          distance: 4.2, intensity: 14,
+          name: "Навес-парковка",
+          x: sx(parkX), y: sy(parkY),
+          outdoor: true, floorY: 0.065, lightY: parkHang(parkX, parkY),
+          distance: 4.8, intensity: 16,
         },
         {
           name: "Терраса",

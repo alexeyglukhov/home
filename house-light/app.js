@@ -11,16 +11,16 @@ import { FURNITURE_D } from "./furniture-d.js?v=7";
 import { WALL_LINES } from "./wall-sketch.js?v=2";
 import { buildFacadeOverlays, paintFacadeFaces, wallFace } from "./facade-overlay.js?v=105";
 import { FACADE_CHOICES, applyFacadeStyle, syncInteriorSurfaces } from "./facade-styles.js?v=95";
-import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=96";
-import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=18";
-import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=32";
-import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=42";
-import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=59";
+import { buildVariantD2, d2WalkBoxes, d2FenceSegments } from "./variant-d2.js?v=97";
+import { buildVariantD3, d3WalkBoxes, d3FenceSegments } from "./variant-d3.js?v=19";
+import { buildVariantD4, d4WalkBoxes, d4FenceSegments, D4_WINDOWS, D4_BASE } from "./variant-d4.js?v=33";
+import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSegments as d6FenceSegments, D4_WINDOWS as D6_WINDOWS, D4_BASE as D6_BASE } from "./variant-d6.js?v=43";
+import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=60";
 import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=30";
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=44";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=199";
-import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=133";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=173";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=201";
+import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=135";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=174";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=71";
 import { createTourFurniturePlace } from "./furniture-tour-place.js?v=271";
@@ -1058,9 +1058,9 @@ function syncNightSky(el, sunDir, moonState = null, skyEpoch = null, sunAzDeg = 
   // Ночью ambient почти гасим: иначе участок и фасады «горят» без причины.
   const dayFill = tourActive ? 0.48 : FILL_LIGHT;
   const daySky = tourActive ? 0.22 : SKY_LIGHT;
-  // Ночь: ambient почти 0 — иначе фасады/терраса «горят» (PointLight и так без теней).
-  fillLight.intensity = dayFill * (1 - night) + 0.01 * night;
-  skyLight.intensity = daySky * (1 - night) + 0.008 * night;
+  // Ночь: слабый ambient — чуть серее тени, без «горящего» фасада.
+  fillLight.intensity = dayFill * (1 - night) + 0.028 * night;
+  skyLight.intensity = daySky * (1 - night) + 0.02 * night;
   let skyCol = lerpHex(0xd5e2ef, 0x1a2438, night);
   // Сумерки: лёгкое тепло, без красной заливки интерьеров.
   if (tw > 0.02) skyCol = lerpHex(skyCol, morning ? 0xffe8c4 : 0xffd2a8, tw * 0.35);
@@ -1077,7 +1077,7 @@ function syncNightSky(el, sunDir, moonState = null, skyEpoch = null, sunAzDeg = 
     const up = mEl > 0.3;
     const elev = Math.max(0, Math.sin((mEl * Math.PI) / 180));
     const lit = frac * elev;
-    moon.intensity = up ? lit * (0.08 + 0.18 * night) : 0;
+    moon.intensity = up ? lit * (0.1 + 0.22 * night) : 0;
     if (up) {
       const azR = (mAz * Math.PI) / 180;
       const elR = (Math.max(0.5, mEl) * Math.PI) / 180;
@@ -2870,11 +2870,12 @@ const ROOM_LIGHT_INTEN_SCALE = 10;
  * слои: комнаты → ROOM_LIT_LAYER, навесы → OUTDOOR_LIT_LAYER (не фасад).
  * Плафоны-меши только у уличных; внутри — невидимые источники (иначе «сквозь стены»).
  */
-const ROOM_LIGHT_DIST = 3.2;
-const ROOM_LIGHT_DECAY = 2.0;
-/** Угол конуса потолочного спота (рад). Шире + penumbra — без жёсткого круга. */
-const ROOM_SPOT_ANGLE = 0.98;
-const ROOM_SPOT_PENUMBRA = 0.72;
+const ROOM_LIGHT_DIST = 4.0;
+/** < 2: плавнее гаснет к краю (2 = жёсткий 1/r²). */
+const ROOM_LIGHT_DECAY = 1.15;
+/** Угол конуса потолочного спота (рад). Шире + penumbra — мягкая заливка комнаты. */
+const ROOM_SPOT_ANGLE = 1.22;
+const ROOM_SPOT_PENUMBRA = 0.92;
 /** Комнатный свет только здесь. Фасад/кровля/газон/отмостка — слой 0. */
 const ROOM_LIT_LAYER = 1;
 /** Навес парковки / террасы: свет только на плитку/настил, не на стены дома. */
@@ -2904,15 +2905,18 @@ let _activeDaylightLit = null;
  */
 /**
  * Заливка потолочными Spot (стены не в ROOM_LIT_LAYER — фасад не горит).
- * Без заливки тёмны все комнаты кроме ~10 shadow-спотов.
+ * Fill без castShadow смягчает чёрные тени; держать ниже shadow-спотов.
  */
-const NIGHT_FILL_K = 0.92;
-const NIGHT_SPOT_K = 0.7;
-const NIGHT_POINT_MAX = 36;
-const NIGHT_SPOT_MAX = 32;
+const NIGHT_FILL_K = 0.58;
+/** Shadow-спот чуть слабее, fill чуть сильнее — тени серее, не угольные. */
+const NIGHT_SPOT_K = 0.92;
+const NIGHT_POINT_MAX = 30;
+const NIGHT_SPOT_MAX = 34;
+/** Под shadow-спотом оставляем долю fill, иначе тень «чёрная дыра». */
+const NIGHT_SHADOW_FILL_K = 0.22;
 /** Навес / терраса / крыльцо: ночью заметно, без выжигания плитки. */
-const NIGHT_OUTDOOR_BOOST = 1.35;
-const NIGHT_OUTDOOR_MAX = 28;
+const NIGHT_OUTDOOR_BOOST = 1.25;
+const NIGHT_OUTDOOR_MAX = 26;
 const NIGHT_SHADOW_TILT = 0.06;
 let _nightShadowLampK = 0;
 let _nightShadowAssignedKey = "";
@@ -3083,9 +3087,11 @@ function applyRoomLitReceivers(root) {
 function syncWallInteriorGlow(_nightK) {}
 
 const GLASS_DAY_COLOR = 0xb7d4e4;
-const GLASS_NIGHT_COLOR = 0x06070a;
+/** Ночь: тёплый полутон — с улицы виден lit интерьер; не чёрный щит. */
+const GLASS_NIGHT_COLOR = 0x2c2418;
+const GLASS_NIGHT_OPACITY = 0.22;
 
-/** Ночь: стекло не «светящийся экран» (MeshBasic + небо через проём). */
+/** Ночь: стекло полупрозрачное — свет комнаты читается с улицы через проём. */
 function syncGlassNight(nightOn) {
   scene.traverse((o) => {
     if (!o.isMesh) return;
@@ -3101,8 +3107,8 @@ function syncGlassNight(nightOn) {
         if (!o.userData._glassDayColor) o.userData._glassDayColor = m.color.getHex();
         m.color.setHex(nightOn ? GLASS_NIGHT_COLOR : (o.userData._glassDayColor || GLASS_DAY_COLOR));
       }
-      // Ночь: почти чёрное стекло, небо через проём не читается как лампа.
-      m.opacity = nightOn ? 0.82 : (o.userData._glassDayOpacity || 0.12);
+      // Раньше opacity 0.82 + почти чёрный цвет — с улицы «свет выключили».
+      m.opacity = nightOn ? GLASS_NIGHT_OPACITY : (o.userData._glassDayOpacity || 0.12);
     }
   });
 }
@@ -3233,27 +3239,56 @@ function lampBelongsToView(lamp) {
   return id === viewVariant;
 }
 
+function lampGroupVisible(lamp) {
+  let p = lamp;
+  while (p) {
+    if (p.visible === false) return false;
+    p = p.parent;
+  }
+  return true;
+}
+
+/** Комнатные потолочные — кандидаты night-shadow (не softExterior у фасада). */
 function visibleRoomCeilingLamps() {
   return roomCeilingLights.filter((lamp) => {
-    if (lamp.userData?.outdoor) return false; // двор/навес — не для night-shadow hijack
-    // У фасада / 2-го света: потолочный Spot и так слабый; яркий night-shadow
-    // на той же точке «пробивает» стену — это не плафон, а чужой оконный Spot.
+    if (lamp.userData?.outdoor) return false;
     if (lamp.userData?.softExterior) return false;
     if (!lampBelongsToView(lamp)) return false;
-    let p = lamp;
-    while (p) {
-      if (p.visible === false) return false;
-      p = p.parent;
-    }
-    return true;
+    return lampGroupVisible(lamp);
   });
 }
 
-/** Жадный farthest-point: стабильные точки по дому, не у камеры. */
+/** Уличные (терраса / навес / крыльцо) — тоже нужны shadow-споты (стол, машины). */
+function visibleOutdoorCeilingLamps() {
+  return roomCeilingLights.filter((lamp) => {
+    if (!lamp.userData?.outdoor) return false;
+    if (!lampBelongsToView(lamp)) return false;
+    return lampGroupVisible(lamp);
+  });
+}
+
+/**
+ * Приоритет shadow-спота.
+ * Улица: терраса/навес (столы, машины). Дом: зал/кухня/спальни — не только гостиная.
+ */
+function lampShadowPriority(lamp) {
+  const n = String(lamp?.name || "");
+  if (lamp?.userData?.outdoor) {
+    if (/Терраса|Навес/i.test(n)) return 5;
+    if (/Крыльцо/i.test(n)) return 3;
+    return 2;
+  }
+  if (lamp?.userData?.brightNight) return 4;
+  if (/Гостиная|Кухня|Зал/i.test(n)) return 4;
+  if (/Спальня|Мастер|Кабинет/i.test(n)) return 3;
+  if (/Коридор|Холл|Прихож|Тамбур/i.test(n)) return 2;
+  return 1;
+}
+
+/** Жадный farthest-point: стабильные точки по дому, с уклоном к комнатам со столами. */
 function pickSpreadCeilingLamps(lamps, count) {
   if (!lamps.length || count <= 0) return [];
   const pool = lamps.slice().sort((a, b) => a.uuid.localeCompare(b.uuid));
-  // Старт — лампа ближе к центру набора (лучше покрывает гостиную/ядро).
   let cx = 0;
   let cz = 0;
   for (const l of pool) {
@@ -3262,21 +3297,22 @@ function pickSpreadCeilingLamps(lamps, count) {
   }
   cx /= pool.length;
   cz /= pool.length;
+  // Seed: гостиная/кухня ближе к центру, иначе просто центр.
   let seed = pool[0];
-  let seedD = Infinity;
+  let seedScore = -Infinity;
   for (const l of pool) {
     const dx = l.position.x - cx;
     const dz = l.position.z - cz;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < seedD) {
-      seedD = d2;
+    const score = lampShadowPriority(l) * 1e6 - (dx * dx + dz * dz);
+    if (score > seedScore) {
+      seedScore = score;
       seed = l;
     }
   }
   const picked = [seed];
   while (picked.length < count && picked.length < pool.length) {
     let best = null;
-    let bestD = -1;
+    let bestScore = -1;
     for (const cand of pool) {
       if (picked.includes(cand)) continue;
       let minD = Infinity;
@@ -3286,8 +3322,10 @@ function pickSpreadCeilingLamps(lamps, count) {
         const d2 = dx * dx + dz * dz;
         if (d2 < minD) minD = d2;
       }
-      if (minD > bestD) {
-        bestD = minD;
+      // +priority: чуть тянем shadow-споты к залам/кухням со столами.
+      const score = Math.sqrt(minD) + lampShadowPriority(cand) * 2.5;
+      if (score > bestScore) {
+        bestScore = score;
         best = cand;
       }
     }
@@ -3310,28 +3348,37 @@ function daylightSpotStillAtWindow(spot) {
   return dx * dx + dy * dy + dz * dz < 0.5;
 }
 
-/** Ночь: погасить и убрать из комнаты все оконные Spot (все варианты). */
-function killAllWindowDaylightSpots(_exceptUuids = null) {
+/** Убрать оконный Spot из проёма (не светит и не «пылит» у окна). */
+function parkWindowDaylightSpot(c) {
+  if (!c?.isSpotLight) return;
+  c.userData.nightSrcUuid = "";
+  c.userData._parkedNight = true;
+  c.intensity = 0;
+  c.visible = false;
+  // distance=0 → Three.js полностью отсекает вклад спота.
+  if (c.userData._dayDistance == null) c.userData._dayDistance = c.distance;
+  c.distance = 0;
+  c.position.set(0, -80, 0);
+  if (c.target) {
+    c.target.position.set(0, -81, 0);
+    c.target.updateMatrixWorld();
+  }
+  // Слой 31 — никто не принимает (ни интерьер, ни фасад).
+  c.layers.set(31);
+}
+
+/**
+ * Ночь: погасить оконные Spot в проёмах.
+ * keepShadowCasters — не трогать Spot с castShadow (их уводят на потолок для теней мебели).
+ */
+function killAllWindowDaylightSpots(keepShadowCasters = false) {
   const groups = typeof allTourDaylights !== "undefined" && allTourDaylights
     ? allTourDaylights
     : (_activeDaylightLit ? [_activeDaylightLit] : []);
   const killOne = (c) => {
     if (!c?.isSpotLight) return;
-    c.userData.nightSrcUuid = "";
-    c.userData._parkedNight = true;
-    c.intensity = 0;
-    c.visible = false;
-    // distance=0 → Three.js полностью отсекает вклад спота.
-    if (c.userData._dayDistance == null) c.userData._dayDistance = c.distance;
-    c.distance = 0;
-    // Убрать из проёма: иначе даже крошечный intensity «пылит» у окна.
-    c.position.set(0, -80, 0);
-    if (c.target) {
-      c.target.position.set(0, -81, 0);
-      c.target.updateMatrixWorld();
-    }
-    // Слой 31 — никто не принимает (ни интерьер, ни фасад).
-    c.layers.set(31);
+    if (keepShadowCasters && c.castShadow) return;
+    parkWindowDaylightSpot(c);
   };
   for (const d of groups) {
     const root = d?.object;
@@ -3380,38 +3427,50 @@ function assignNightShadowSpots(force = false) {
   const allSpots = activeDaylightSpotLights();
   if (!allSpots.length) return;
   captureDaylightSpotHomes(allSpots);
-  // Только Spot с castShadow (≤6): иначе десятки карт → тени мебели пропадают.
+  // Только Spot с castShadow (≤ DAYLIGHT_SHADOW_SPOTS): иначе десятки карт → тени пропадают.
   const spots = allSpots.filter((s) => s.castShadow);
-  const lamps = visibleRoomCeilingLamps();
-  const key = `${spots.map((s) => s.uuid).join(",")}|${lamps.map((l) => l.uuid).join("|")}`;
+  const indoor = visibleRoomCeilingLamps();
+  const outdoor = visibleOutdoorCeilingLamps();
+  const key = [
+    spots.map((s) => s.uuid).join(","),
+    indoor.map((l) => l.uuid).join("|"),
+    outdoor.map((l) => l.uuid).join("|"),
+  ].join(";");
   // Не кэшировать, если споты «застряли» в окнах — иначе ночью снова жгут фасад.
   const stuckAtWindow = spots.some((s) => daylightSpotStillAtWindow(s));
   if (!force && !stuckAtWindow && key && key === _nightShadowAssignedKey && _nightHijackActive) return;
   _nightShadowAssignedKey = key;
 
-  // Все оконные: сначала домой и выключить. Яркость ночью только у уехавших на потолок.
-  for (const spot of allSpots) {
-    const h = _nightHijackHomes?.get(spot.uuid);
-    if (h) {
-      spot.position.set(h.px, h.py, h.pz);
-      spot.target.position.set(h.tx, h.ty, h.tz);
-      spot.target.updateMatrixWorld();
-    }
+  for (const spot of spots) {
     spot.userData.nightSrcUuid = "";
     spot.intensity = 1e-4;
-    setRoomLightLayer(spot, true);
   }
 
-  const chosen = pickSpreadCeilingLamps(lamps, spots.length);
+  // Бюджет shadow-карт: часть улице (терраса/навес), остальное комнатам по всему дому.
+  const outdoorSlots = outdoor.length
+    ? Math.min(outdoor.length, Math.max(2, Math.round(spots.length * 0.35)))
+    : 0;
+  const indoorSlots = Math.max(0, spots.length - outdoorSlots);
+  const chosen = [
+    ...pickSpreadCeilingLamps(indoor, indoorSlots),
+    ...pickSpreadCeilingLamps(outdoor, outdoorSlots),
+  ];
   for (let i = 0; i < spots.length; i++) {
     const spot = spots[i];
     const src = chosen[i] || null;
-    if (!src) continue;
+    if (!src) {
+      parkWindowDaylightSpot(spot);
+      continue;
+    }
+    const isOutdoor = !!src.userData?.outdoor;
     spot.userData.nightSrcUuid = src.uuid;
-    // Та же точка, что у потолочной лампы — мягкая тень сверху, без «прожектора» из окна.
+    spot.userData._parkedNight = false;
+    spot.userData._nightOutdoor = isOutdoor;
+    spot.visible = true;
+    // Та же точка, что у плафона — мягкая тень сверху (дом или навес).
     spot.position.copy(src.position);
-    setRoomLightLayer(spot, true);
-    const floorY = src.userData.floorY ?? 0.57;
+    setRoomLightLayer(spot, !isOutdoor);
+    const floorY = src.userData.floorY ?? (isOutdoor ? 0.065 : 0.57);
     const reach = roomLampDistance(src);
     spot.target.position.set(
       src.position.x + NIGHT_SHADOW_TILT,
@@ -3419,13 +3478,19 @@ function assignNightShadowSpots(force = false) {
       src.position.z - NIGHT_SHADOW_TILT * 0.7,
     );
     spot.target.updateMatrixWorld();
-    spot.distance = reach;
-    spot.angle = 0.58;
-    spot.penumbra = 0.42;
-    spot.decay = 1.6;
-    spot.shadow.camera.near = 0.25;
-    spot.shadow.camera.far = reach;
-    spot.shadow.camera.updateProjectionMatrix();
+    spot.distance = Math.max(reach + 0.35, isOutdoor ? 4.0 : 3.6);
+    spot.angle = isOutdoor ? 1.05 : 0.98;
+    spot.penumbra = isOutdoor ? 0.9 : 0.86;
+    spot.decay = 1.05;
+    if (spot.shadow) {
+      // Мягче край тени (PCFSoft + больший radius).
+      spot.shadow.radius = isOutdoor ? 2.4 : 2.1;
+      if (spot.shadow.camera) {
+        spot.shadow.camera.near = 0.25;
+        spot.shadow.camera.far = Math.max(reach + 0.9, isOutdoor ? 5.5 : 5.0);
+        spot.shadow.camera.updateProjectionMatrix();
+      }
+    }
   }
   _nightHijackActive = true;
   if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
@@ -3453,17 +3518,17 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
       const target = lamp.userData.targetIntensity ?? ceilingLampIntensity(lamp, lampK);
       lamp.intensity = target;
       lamp.distance = roomLampDistance(lamp);
-      lamp.decay = ROOM_LIGHT_DECAY;
+      lamp.decay = lamp.userData?.outdoor ? 1.1 : ROOM_LIGHT_DECAY;
       if (lamp.isSpotLight) {
         const fy = lamp.userData?.floorY ?? 0.57;
         if (lamp.userData?.outdoor) {
           const toFloor = Math.max(1.5, lamp.position.y - fy);
-          lamp.distance = Math.min(toFloor + 0.5, 4.5);
-          lamp.angle = 0.72;
-          lamp.penumbra = 0.88;
+          lamp.distance = Math.min(toFloor + 1.1, 5.2);
+          lamp.angle = 1.05;
+          lamp.penumbra = 0.95;
         } else if (lamp.userData?.softExterior) {
-          lamp.angle = 0.48;
-          lamp.penumbra = 0.45;
+          lamp.angle = 0.72;
+          lamp.penumbra = 0.82;
         } else {
           lamp.angle = ROOM_SPOT_ANGLE;
           lamp.penumbra = ROOM_SPOT_PENUMBRA;
@@ -3480,21 +3545,9 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
     return;
   }
 
-  // Ночь: оконные Spot выкл + под землю. Не restore в проём.
-  _nightHijackActive = false;
-  killAllWindowDaylightSpots();
-  for (const spot of spots) {
-    spot.intensity = 0;
-    spot.visible = false;
-    spot.distance = 0;
-    spot.layers.set(31);
-    spot.userData.nightSrcUuid = "";
-    spot.position.set(0, -80, 0);
-    if (spot.target) {
-      spot.target.position.set(0, -81, 0);
-      spot.target.updateMatrixWorld();
-    }
-  }
+  // Ночь: обычные оконные Spot — в парковку; castShadow — на потолки (тени мебели).
+  killAllWindowDaylightSpots(true);
+  assignNightShadowSpots(true);
   if (!_lightDumpSent) {
     _lightDumpSent = true;
     queueMicrotask(() => dumpLightsToServer(`night-sync:${viewVariant}`));
@@ -3516,6 +3569,27 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
   sealExteriorFromRoomLights();
   syncOutdoorGroundNight(true);
 
+  // Fill без castShadow «пробивает» стол/машину. Под shadow-спотом fill = 0
+  // (и в доме, и на террасе/навесе). Плафон lit по targetIntensity.
+  const shadowPaired = new Set();
+  for (const spot of spots) {
+    if (!spot.castShadow) continue;
+    const srcUuid = spot.userData?.nightSrcUuid;
+    if (!srcUuid) continue;
+    shadowPaired.add(srcUuid);
+    const src = roomCeilingLights.find((l) => l.uuid === srcUuid);
+    const t = src
+      ? (src.userData.targetIntensity ?? ceilingLampIntensity(src, lampK))
+      : refI;
+    const outdoorBoost = src?.userData?.outdoor ? NIGHT_OUTDOOR_BOOST : 1;
+    spot.intensity = Math.min(
+      src?.userData?.outdoor ? NIGHT_OUTDOOR_MAX : NIGHT_SPOT_MAX,
+      Math.max(1.2, t * NIGHT_SPOT_K * outdoorBoost),
+    );
+    spot.visible = true;
+    setRoomLightLayer(spot, !src?.userData?.outdoor);
+  }
+
   for (const lamp of roomCeilingLights) {
     if (!lampBelongsToView(lamp)) {
       lamp.intensity = 1e-4;
@@ -3524,15 +3598,15 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
     setRoomLightLayer(lamp, !lamp.userData?.outdoor);
     lamp.distance = roomLampDistance(lamp);
     lamp.decay = lamp.userData?.outdoor
-      ? Math.max(ROOM_LIGHT_DECAY, 1.7)
-      : (lamp.userData?.brightNight ? 1.6 : ROOM_LIGHT_DECAY);
+      ? 1.1
+      : (lamp.userData?.brightNight ? 1.1 : ROOM_LIGHT_DECAY);
     if (lamp.isSpotLight) {
       if (lamp.userData?.outdoor) {
         lamp.angle = 1.05;
-        lamp.penumbra = 0.6;
+        lamp.penumbra = 0.95;
       } else if (lamp.userData?.softExterior) {
-        lamp.angle = 0.48;
-        lamp.penumbra = 0.45;
+        lamp.angle = 0.72;
+        lamp.penumbra = 0.82;
       } else {
         lamp.angle = ROOM_SPOT_ANGLE;
         lamp.penumbra = ROOM_SPOT_PENUMBRA;
@@ -3545,30 +3619,43 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
       }
     }
     const t = lamp.userData.targetIntensity ?? ceilingLampIntensity(lamp, lampK);
-    if (lamp.userData?.outdoor) {
-      // Узкий конус до пола навеса — не мыть фасад дома.
-      const fy = lamp.userData?.floorY ?? 0.065;
-      const toFloor = Math.max(1.5, (lamp.position?.y ?? 3) - fy);
-      lamp.distance = Math.min(toFloor + 0.5, 4.5);
-      if (lamp.isSpotLight) {
-        lamp.angle = 0.72;
-        lamp.penumbra = 0.88;
-        lamp.target.position.set(lamp.position.x, fy + 0.02, lamp.position.z);
-        lamp.target.updateMatrixWorld();
-      }
-      lamp.intensity = Math.min(NIGHT_OUTDOOR_MAX, Math.max(1e-4, t * NIGHT_OUTDOOR_BOOST));
+    // Под shadow-спотом — лёгкий fill (не 0): тень есть, но не угольно-чёрная.
+    if (shadowPaired.has(lamp.uuid)) {
+      const soft = Math.min(
+        lamp.userData?.outdoor ? NIGHT_OUTDOOR_MAX * 0.35 : NIGHT_POINT_MAX * 0.35,
+        Math.max(1e-4, t * NIGHT_SHADOW_FILL_K),
+      );
+      lamp.intensity = soft;
       syncFixtureGlow(lamp);
       continue;
     }
-    // alwaysCeiling / brightNight — своя яркость; остальные — ровная заливка.
+    if (lamp.userData?.outdoor) {
+      // Улица без своей shadow-карты — слабее, чтобы не замыть соседний shadow-спот.
+      const fy = lamp.userData?.floorY ?? 0.065;
+      const toFloor = Math.max(1.5, (lamp.position?.y ?? 3) - fy);
+      lamp.distance = Math.min(toFloor + 1.4, 5.6);
+      if (lamp.isSpotLight) {
+        lamp.angle = 1.1;
+        lamp.penumbra = 0.95;
+        lamp.target.position.set(lamp.position.x, fy + 0.02, lamp.position.z);
+        lamp.target.updateMatrixWorld();
+      }
+      lamp.intensity = Math.min(
+        NIGHT_OUTDOOR_MAX * 0.55,
+        Math.max(1e-4, t * NIGHT_OUTDOOR_BOOST * 0.5),
+      );
+      syncFixtureGlow(lamp);
+      continue;
+    }
+    // alwaysCeiling / brightNight — своя яркость; остальные — мягкая заливка.
     let fill = (lamp.userData?.alwaysCeiling || lamp.userData?.brightNight)
-      ? t
+      ? t * 0.65
       : (t > 0.2 ? refI * NIGHT_FILL_K : t);
     // У наружной стены — не разгонять fill до «оконного» блика на откосе.
     if (lamp.userData?.softExterior) fill *= 0.62;
     const cap = lamp.userData?.brightNight
-      ? NIGHT_POINT_MAX * 1.6
-      : (lamp.userData?.softExterior ? NIGHT_POINT_MAX * 0.55 : NIGHT_POINT_MAX);
+      ? NIGHT_POINT_MAX * 1.15
+      : (lamp.userData?.softExterior ? NIGHT_POINT_MAX * 0.45 : NIGHT_POINT_MAX);
     lamp.intensity = Math.min(cap, Math.max(1e-4, fill));
     syncFixtureGlow(lamp);
   }
@@ -3610,16 +3697,17 @@ function variantIdForLightBucket(b) {
   return null;
 }
 
-/** Reach ≈ до пола+мебели. Фасад снаружи не светится — слой ROOM_LIT_LAYER. */
+/** Reach ≈ до пола+хвост затухания. Фасад снаружи не светится — слой ROOM_LIT_LAYER. */
 function roomLampDistance(lamp) {
   if (lamp?.userData?.outdoor) {
-    const d = Number.isFinite(lamp.userData.lightDistance) ? lamp.userData.lightDistance : 3.8;
-    return Math.min(4.2, Math.max(3.4, d));
+    const d = Number.isFinite(lamp.userData.lightDistance) ? lamp.userData.lightDistance : 4.4;
+    return Math.min(5.4, Math.max(4.0, d));
   }
   const floorY = lamp?.userData?.floorY ?? 0.57;
   const toFloor = Math.max(1.2, (lamp?.position?.y ?? 3.2) - floorY);
-  const need = toFloor + 0.25;
-  return Math.min(ROOM_LIGHT_DIST, Math.max(need, 3.0));
+  // Хвост за полом — плавное гашение дальше, без резкого обрыва.
+  const need = toFloor + 1.35;
+  return Math.min(5.2, Math.max(need, 3.6));
 }
 
 /** Видимый потолочный светильник. Не MeshBasic — иначе «висит в небе» поверх сцены. */
@@ -3723,22 +3811,22 @@ function addOneRoomCeilingLamp(group, name, cx, cy, floorY, lightY, dist, intens
   // У наружных стен — слабее и короче, иначе откос окна «как оконный свет».
   if (softExterior && !outdoor) baseI *= 0.55;
   if (brightNight && !outdoor) baseI *= 1.35;
-  const maxReach = outdoor ? 4.2 : (brightNight ? 4.0 : (softExterior ? 2.55 : ROOM_LIGHT_DIST));
+  const maxReach = outdoor ? 5.0 : (brightNight ? 4.6 : (softExterior ? 3.2 : ROOM_LIGHT_DIST));
   const reach = THREE.MathUtils.clamp(
-    Number.isFinite(dist) ? dist : (outdoor ? 3.8 : ROOM_LIGHT_DIST),
-    outdoor ? 3.2 : (softExterior ? 2.1 : 2.8),
+    Number.isFinite(dist) ? dist : (outdoor ? 4.2 : ROOM_LIGHT_DIST),
+    outdoor ? 3.6 : (softExterior ? 2.6 : 3.2),
     maxReach,
   );
-  // Spot вниз. softExterior — узкий конус, цель внутрь от фасада.
-  const angle = outdoor ? 0.72 : (softExterior ? 0.48 : ROOM_SPOT_ANGLE);
-  const penumbra = outdoor ? 0.88 : (softExterior ? 0.45 : ROOM_SPOT_PENUMBRA);
+  // Spot вниз. softExterior — чуть уже, цель внутрь от фасада.
+  const angle = outdoor ? 1.05 : (softExterior ? 0.72 : ROOM_SPOT_ANGLE);
+  const penumbra = outdoor ? 0.95 : (softExterior ? 0.82 : ROOM_SPOT_PENUMBRA);
   const lamp = new THREE.SpotLight(
     0xfff1de,
     1e-4,
     reach,
     angle,
     penumbra,
-    outdoor ? 2.0 : (brightNight ? 1.6 : ROOM_LIGHT_DECAY),
+    outdoor ? 1.1 : (brightNight ? 1.1 : ROOM_LIGHT_DECAY),
   );
   lamp.position.set(e, lightY, n);
   lamp.castShadow = false;
@@ -3866,7 +3954,9 @@ function placeTourFollowCeilingLight() {
  */
 function armDaylightForVariant() {
   if (typeof allTourDaylights === "undefined" || !allTourDaylights) return;
-  const keep = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6"
+  // A/A2 тоже: иначе внутри нет оконных Spot → нет теней мебели днём и ночью.
+  const keep = viewVariant === "v2" || viewVariant === "d2"
+    || viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6"
     || viewVariant === "v31" || viewVariant === "v31a" || viewVariant === "v31b"
     || viewVariant === "v31c" || viewVariant === "v31d";
   const active = keep ? activeDaylight() : null;
@@ -3905,8 +3995,8 @@ function syncInteriorLights(force = false) {
   if (tourActive) placeTourFollowCeilingLight();
   const lampK = Math.max(0, Math.min(1, (4 - el) / 8));
   const nightOn = lampK > 0.08;
-  // Ночь: окна гасим даже при мелком шаге времени (иначе спот «залипает» в проёме).
-  if (nightOn) killAllWindowDaylightSpots();
+  // Ночь: обычные окна гасим; castShadow оставляем — syncInteriorNightShadow уведёт на потолок.
+  if (nightOn) killAllWindowDaylightSpots(true);
   // Не гонять все лампы каждый кадр на закате — только при заметном сдвиге высоты.
   if (!force && Number.isFinite(_interiorLightEl) && Math.abs(el - _interiorLightEl) < 0.4) {
     if (nightOn) syncInteriorNightShadow(lampK);
@@ -3929,9 +4019,9 @@ function syncInteriorLights(force = false) {
   }
   if (_activeDaylightLit) {
     if (nightOn) {
-      // Не давать setElevation зажечь окна ночью.
+      // Не давать setElevation зажечь окна ночью (shadow-споты оживит night-shadow).
       _activeDaylightLit.dim();
-      killAllWindowDaylightSpots();
+      killAllWindowDaylightSpots(true);
     } else {
       unparkWindowDaylightSpots();
       _activeDaylightLit.setElevation(el);
@@ -4015,7 +4105,7 @@ function scheduleInteriorLights(force = false) {
     if (_activeDaylightLit) {
       if (lampK > 0.08) {
         _activeDaylightLit.dim();
-        killAllWindowDaylightSpots();
+        killAllWindowDaylightSpots(true);
       } else {
         unparkWindowDaylightSpots();
         _activeDaylightLit.setElevation(el);
@@ -5421,6 +5511,16 @@ function addParkedModel({ url, length, centerE, centerN, heading = "west", planY
       const center = box.getCenter(new THREE.Vector3());
       fit.position.set(-center.x, ground - box.min.y, -center.z);
       prepareCarModel(model, url);
+      // Уличный Spot (слой 2) + тени ночью: иначе машина не принимает свет навеса.
+      holder.userData.outdoorLit = true;
+      fit.traverse((o) => {
+        if (!o.isMesh) return;
+        o.userData.outdoorLit = true;
+        o.layers.enable(0);
+        o.layers.enable(OUTDOOR_LIT_LAYER);
+        o.castShadow = true;
+        o.receiveShadow = true;
+      });
       holder.add(fit);
       holder.userData.carFoot = carFootprint(holder);
       if (holder.userData.carFoot) {
@@ -11168,10 +11268,18 @@ function frame() {
   for (const lamp of roomCeilingLights) {
     if (lamp.userData?.fixture) syncFixtureGlow(lamp);
   }
-  // Ночной watchdog: любой оконный Spot с intensity>0 снова гасим.
+  // Ночной watchdog: оконный Spot в проёме снова гасим.
+  // Не трогать castShadow на потолке (nightSrcUuid) — иначе пропадают тени мебели.
   {
     const el = typeof sunElevation === "number" ? sunElevation : 20;
-    if ((4 - el) / 8 > 0.08) killAllWindowDaylightSpots();
+    if ((4 - el) / 8 > 0.08) {
+      for (const spot of activeDaylightSpotLights()) {
+        if (spot.castShadow && spot.userData?.nightSrcUuid) continue;
+        if (spot.userData?.windowHome && (spot.intensity > 1e-3 || daylightSpotStillAtWindow(spot))) {
+          parkWindowDaylightSpot(spot);
+        }
+      }
+    }
   }
   // Не выходить за небесный купол (осмотр и экскурсия).
   {
