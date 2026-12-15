@@ -51,10 +51,16 @@ const G = 9.8;
 const JUMP_H = 0.70;
 const JUMP_V0 = Math.sqrt(2 * G * JUMP_H); // вверх: fallV < 0
 /** Вход в экскурсию с высоты: разгон по лучу взгляда, затем падение. */
-const ENTRY_ACCEL = 14;
+const ENTRY_ACCEL = 8;
 const ENTRY_V0 = 3;
-const ENTRY_VMAX = 32;
+const ENTRY_VMAX = 18;
+/** Потолок наследуемой скорости при срыве в падение (не сырой entrySpeed). */
+const ENTRY_FALL_INHERIT_MAX = 8;
 const ENTRY_HIGH = 0.85; // выше пола+глаз — режим влёта
+/** Разгон/тормоз wish: меньше = плавнее (было 8). */
+const MOVE_ACCEL_RATE = 4.5;
+/** Подъём глаза к ступени/полу: меньше = мягче (было 24). */
+const EYE_RISE_RATE = 12;
 /** Воображаемая стена по краю кровли: падение за ~1 м до стен дома. */
 const ROOF_EDGE_PAD = 1.0;
 
@@ -270,7 +276,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
   function beginEntryFall(inheritDown = 0) {
     entryFlight = false;
     entrySpeed = 0;
-    fallV = Math.max(0, inheritDown);
+    fallV = Math.max(0, Math.min(ENTRY_FALL_INHERIT_MAX, inheritDown));
   }
 
   function measure(poly) {
@@ -4490,7 +4496,10 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         if (ny <= floorNext) {
           e = ne;
           n = nn;
-          eye = floorNext;
+          // Мягкая посадка: не хлопать eye в пол за один кадр.
+          const landK = 1 - Math.exp(-EYE_RISE_RATE * stepDt);
+          eye += (floorNext - eye) * Math.max(0.35, landK);
+          if (eye <= floorNext + 0.02) eye = floorNext;
           beginEntryFall(0);
           place();
           return true;
@@ -4504,10 +4513,10 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       }
 
       const [tx, ty] = wish();
-      const k = 1 - Math.exp(-8 * stepDt);
+      const k = 1 - Math.exp(-MOVE_ACCEL_RATE * stepDt);
       vx += (tx - vx) * k;
       vy += (ty - vy) * k;
-      if (Math.hypot(vx, vy) < 0.01 && Math.hypot(tx, ty) === 0) { vx = 0; vy = 0; }
+      if (Math.hypot(vx, vy) < 0.025 && Math.hypot(tx, ty) === 0) { vx = 0; vy = 0; }
       let floor = groundFn(e, n) + EYE;
       let above = eye - floor;
       if (jumpQueued) {
@@ -4537,7 +4546,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         fallV = 0;
         airborne = false;
         syncColliders();
-        const rise = 1 - Math.exp(-24 * stepDt);
+        const rise = 1 - Math.exp(-EYE_RISE_RATE * stepDt);
         eye += (floor - eye) * rise;
       } else {
         eye = floor;
