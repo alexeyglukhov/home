@@ -1474,7 +1474,8 @@ function aboveWorldRoots() {
     variant2Group, variantBGroup, variantCGroup,
     variantD2Group, variantD3Group, variantD4Group, variantD6Group,
     variant31Group, variant31aGroup, variant31bGroup, variant31cGroup, variant31dGroup,
-    topochnayaGroup,
+    topochnayaGroup, greenhouseGroup,
+    tourFurnitureBucket, // иначе под диском дом скрыт, а мебель «летает» на чёрном
     ground, groundEdge,
   ];
 }
@@ -1500,9 +1501,13 @@ function setAboveRootVisible(root, visible) {
 
 function syncDiskWorldLayers() {
   const y = camera.position.y;
-  // Гистерезис: не мигать на границе толщины диска.
-  if (diskWorldSide === "above" && y < GROUND_BOTTOM_Y - 0.2) diskWorldSide = "below";
-  else if (diskWorldSide === "below" && y > GROUND_DISK_Y + 0.15) diskWorldSide = "above";
+  // Вход: внутри толщины, ближе ко дну (−0.85), не сразу под травой (0.02).
+  // Слишком ранний вход (y≈0) прятал дом при низком орбите → мебель на чёрном.
+  // Слишком поздний (ниже дна) — дом виден снизу до появления льда.
+  const enterY = GROUND_BOTTOM_Y + 0.18; // ≈ −0.67
+  const exitY = GROUND_DISK_Y + 0.28;
+  if (diskWorldSide === "above" && y < enterY) diskWorldSide = "below";
+  else if (diskWorldSide === "below" && y > exitY) diskWorldSide = "above";
 
   const below = diskWorldSide === "below";
   for (const root of aboveWorldRoots()) {
@@ -1529,7 +1534,10 @@ function syncDiskWorldLayers() {
   // Низ диска виден снизу; сверху достаточно травы/кайма.
   groundBottom.visible = below;
   groundRim.visible = true;
-  if (spaceTurtleApi) spaceTurtleApi.setVisible(below);
+  if (spaceTurtleApi) {
+    if (below) spaceTurtleApi.ensureLoaded?.().catch?.(() => {});
+    spaceTurtleApi.setVisible(below);
+  }
 
   const ghost = scene.getObjectByName("tour-furniture-ghost");
   if (ghost && below) ghost.visible = false;
