@@ -18,7 +18,7 @@ import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSe
 import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=57";
 import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=29";
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=43";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=196";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=198";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=132";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=173";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
@@ -2863,8 +2863,8 @@ function addFloorNotes(rooms) {
 // Парковка/навес — только явные outdoor-лампы (иначе авто-полюса нет, а фасад светится).
 const ROOM_LIGHT_SKIP = /терраса|крыльцо|парков|навес|двор|отмостк|улиц|газон|заезд|^гараж$|^хозблок$/i;
 /** Яркость каталога × dim × scale. Three r15x+ — candela: без scale комната почти тёмная. */
-const ROOM_LIGHT_DIM = 0.55;
-const ROOM_LIGHT_INTEN_SCALE = 8;
+const ROOM_LIGHT_DIM = 0.72;
+const ROOM_LIGHT_INTEN_SCALE = 10;
 /**
  * Потолочные — SpotLight вниз. Окклюзии без shadow map нет;
  * слои: комнаты → ROOM_LIT_LAYER, навесы → OUTDOOR_LIT_LAYER (не фасад).
@@ -2906,13 +2906,13 @@ let _activeDaylightLit = null;
  * Заливка потолочными Spot (стены не в ROOM_LIT_LAYER — фасад не горит).
  * Без заливки тёмны все комнаты кроме ~10 shadow-спотов.
  */
-const NIGHT_FILL_K = 0.55;
+const NIGHT_FILL_K = 0.92;
 const NIGHT_SPOT_K = 0.7;
-const NIGHT_POINT_MAX = 20;
+const NIGHT_POINT_MAX = 36;
 const NIGHT_SPOT_MAX = 32;
-/** Навес/парковка: лёгкий буст; сильный даёт белые круги на плитке. */
-const NIGHT_OUTDOOR_BOOST = 1.15;
-const NIGHT_OUTDOOR_MAX = 14;
+/** Навес / терраса / крыльцо: ночью заметно, без выжигания плитки. */
+const NIGHT_OUTDOOR_BOOST = 1.35;
+const NIGHT_OUTDOOR_MAX = 28;
 const NIGHT_SHADOW_TILT = 0.06;
 let _nightShadowLampK = 0;
 let _nightShadowAssignedKey = "";
@@ -3071,7 +3071,11 @@ function applyRoomLitReceivers(root) {
     }
     o.layers.enable(0);
     o.layers.enable(ROOM_LIT_LAYER);
-    if (o.userData?.outdoorLit) o.layers.enable(OUTDOOR_LIT_LAYER);
+    // Настил террасы/навеса — outdoorLit. Мебель в bucket тоже: иначе стол на
+    // террасе не принимает уличный Spot (только слой 1, а outdoor на слое 2).
+    if (o.userData?.outdoorLit || root?.name === "tour-furniture-bucket") {
+      o.layers.enable(OUTDOOR_LIT_LAYER);
+    }
   });
 }
 
@@ -3454,7 +3458,7 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
         const fy = lamp.userData?.floorY ?? 0.57;
         if (lamp.userData?.outdoor) {
           const toFloor = Math.max(1.5, lamp.position.y - fy);
-          lamp.distance = Math.min(toFloor + 0.35, 3.6);
+          lamp.distance = Math.min(toFloor + 0.5, 4.5);
           lamp.angle = 0.72;
           lamp.penumbra = 0.88;
         } else if (lamp.userData?.softExterior) {
@@ -3545,7 +3549,7 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
       // Узкий конус до пола навеса — не мыть фасад дома.
       const fy = lamp.userData?.floorY ?? 0.065;
       const toFloor = Math.max(1.5, (lamp.position?.y ?? 3) - fy);
-      lamp.distance = Math.min(toFloor + 0.35, 3.6);
+      lamp.distance = Math.min(toFloor + 0.5, 4.5);
       if (lamp.isSpotLight) {
         lamp.angle = 0.72;
         lamp.penumbra = 0.88;

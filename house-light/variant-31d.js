@@ -610,7 +610,7 @@ export function buildVariant31d(api) {
   const porchDeck = planBox([
     [0.181, 17.814], [7.781, 17.814], [7.781, 19.778], [0.181, 19.778],
   ], PLINTH, FLOOR, FLOOR_C, false);
-  markHouseFloor(porchDeck);
+  markHouseFloor(markOutdoorDeck(porchDeck));
 
   // Перекрытие: белая плита как у 3.1 (CEIL_BOT…CEIL_TOP) — низ не ниже балки.
   // Вырез второго света до изгиба конька гостиной (yValW). Скрывается с крышей.
@@ -1331,38 +1331,58 @@ export function buildVariant31d(api) {
         planBox([[cx0, cy0], [cx1, cy0], [cx1, cy1], [cx0, cy1]], colZ0, colZ1, WOOD);
       }
     });
-    // Два уличных прожектора: середина навеса парковки + середина углублённой террасы.
-    // Крепятся к низу софита (не в воздухе). Остальной свет — только внутри дома.
+    // Уличные светильники (терраса, крыльцо, навес парковки) — как «помещения» ночью.
+    // Крепятся к низу софита; слой OUTDOOR_LIT_LAYER (плитка/настил, не фасад).
     if (typeof api.addRoomCeilingLights === "function") {
-      const { x0, y0, y1, xArm } = CARPORT;
-      const parkX = (x0 + xArm) * 0.5;
-      const parkY = (y0 + y1) * 0.5;
+      const { x0, y0, y1, x1, xArm, yArm } = CARPORT;
       const parkZ = zBot - 0.03;
-      // Углублённый карниз гостиной (EAVE_TERR): середина полосы свеса.
-      const terrX = (xLivW + xLivE) * 0.5;
-      const terrY = (ySLiv + yWallSLiv) * 0.5;
-      const terrSof = houseZ(terrX, terrY);
-      const terrZ = (terrSof != null ? terrSof : Ze) - ROOF_THICK - 0.03;
+      const sofZ = (x, y, fallback = Ze) => {
+        const hz = houseZ(x, y);
+        return (hz != null ? hz : fallback) - ROOF_THICK - 0.03;
+      };
+      // L-навес: западный рукав + северная полоса.
+      const parkWestX = (x0 + xArm) * 0.5;
+      const parkWestY = (y0 + y1) * 0.5;
+      const parkNorthX = (xArm + x1) * 0.5;
+      const parkNorthY = (yArm + y1) * 0.5;
+      // Южный настил + карман у гостиной/коридора (стол S05 ~5.6, 7.9).
+      const terrX = (TERRACE[0] + TERRACE[2]) * 0.5;
+      const terrY = (TERRACE[1] + TERRACE[3]) * 0.5;
+      const pocketX = (2.835 + TERRACE[2]) * 0.5;
+      const pocketY = (TERRACE[3] + 9.40) * 0.5;
+      // Крыльцо под козырьком.
+      const porchX = (0.181 + 7.781) * 0.5;
+      const porchY = (17.814 + 19.778) * 0.5;
       api.addRoomCeilingLights([
         {
-          name: "Навес-парковка",
-          x: parkX,
-          y: parkY,
-          outdoor: true,
-          floorY: 0.065,
-          lightY: parkZ,
-          distance: 4.0,
-          intensity: 5.5,
+          name: "Навес-парковка-W",
+          x: parkWestX, y: parkWestY,
+          outdoor: true, floorY: 0.065, lightY: parkZ,
+          distance: 4.2, intensity: 14,
         },
         {
-          name: "Навес-терраса",
-          x: terrX,
-          y: terrY,
-          outdoor: true,
-          floorY: TERRACE_TOP,
-          lightY: terrZ,
-          distance: 3.6,
-          intensity: 4.5,
+          name: "Навес-парковка-N",
+          x: parkNorthX, y: parkNorthY,
+          outdoor: true, floorY: 0.065, lightY: parkZ,
+          distance: 4.0, intensity: 12,
+        },
+        {
+          name: "Терраса",
+          x: terrX, y: terrY,
+          outdoor: true, floorY: TERRACE_TOP, lightY: sofZ(terrX, terrY),
+          distance: 4.2, intensity: 14,
+        },
+        {
+          name: "Терраса-карман",
+          x: pocketX, y: pocketY,
+          outdoor: true, floorY: TERRACE_TOP, lightY: sofZ(pocketX, pocketY),
+          distance: 4.2, intensity: 14,
+        },
+        {
+          name: "Крыльцо",
+          x: porchX, y: porchY,
+          outdoor: true, floorY: TERRACE_TOP, lightY: sofZ(porchX, porchY),
+          distance: 3.8, intensity: 12,
         },
       ]);
     }
