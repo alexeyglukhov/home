@@ -18,7 +18,7 @@ import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSe
 import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=57";
 import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=29";
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=43";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=195";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=196";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=132";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=173";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
@@ -3579,20 +3579,30 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
 }
 
 function variantIdForLightBucket(b) {
-  if (b === variantD2Group) return "vd1";
-  if (b === variantD3Group) return "vd3";
-  if (b === variantD4Group) return "vd4";
-  if (b === variantD6Group) return "vd6";
-  if (b === variant31Group) return "v31";
-  if (b === variant31aGroup) return "v31a";
-  if (b === variant31bGroup) return "v31b";
-  if (b === variant31cGroup) return "v31c";
-  if (b === variant31dGroup) return "v31d";
-  if (b === variantBGroup) return "vb";
-  if (b === variantCGroup) return "vc";
-  if (b === variant2Group) return "v2";
-  if (b === topochnayaGroup) return "topo3";
-  // shared/northDrive и т.п. — без привязки (не трогаем viewVariant: он ниже по файлу).
+  // bucket часто = вложенная группа дома (buildVariantD: houseGroup ⊂ variant2Group),
+  // а не корень варианта. Без обхода родителей id=null → лампы чужого плана
+  // всегда visible и светят «из окон» соседнего варианта (Прихожая V2 у окна 3.1d).
+  let cur = b;
+  while (cur) {
+    // Явная метка (A vs A2 в одном variant2Group).
+    const hint = cur.userData?.variantIdHint;
+    if (hint) return hint;
+    if (cur === variantD2Group) return "vd1";
+    if (cur === variantD3Group) return "vd3";
+    if (cur === variantD4Group) return "vd4";
+    if (cur === variantD6Group) return "vd6";
+    if (cur === variant31Group) return "v31";
+    if (cur === variant31aGroup) return "v31a";
+    if (cur === variant31bGroup) return "v31b";
+    if (cur === variant31cGroup) return "v31c";
+    if (cur === variant31dGroup) return "v31d";
+    if (cur === variantBGroup) return "vb";
+    if (cur === variantCGroup) return "vc";
+    if (cur === variant2Group) return "v2";
+    if (cur === topochnayaGroup) return "topo3";
+    cur = cur.parent;
+  }
+  // shared/northDrive и т.п. — без привязки (всегда в сцене).
   return null;
 }
 
@@ -3823,7 +3833,15 @@ function addRoomCeilingLights(rooms, opts = {}) {
 function syncRoomLightGroupsVisible() {
   for (const g of roomLightGroups) {
     const id = g.userData.variantId;
-    g.visible = id == null || id === "" || id === viewVariant;
+    const on = id == null || id === "" || id === viewVariant;
+    g.visible = on;
+    // Чужие: только intensity. distance/layers не трогаем — иначе при возврате
+    // на свой вариант часть ламп остаётся «мёртвой» до редкого полного sync.
+    if (!on) {
+      for (const c of g.children) {
+        if (c?.isLight) c.intensity = 1e-4;
+      }
+    }
   }
 }
 
@@ -3900,6 +3918,8 @@ function syncInteriorLights(force = false) {
       lamp.intensity = 1e-4;
       continue;
     }
+    setRoomLightLayer(lamp, !lamp.userData?.outdoor);
+    lamp.distance = roomLampDistance(lamp);
     lamp.userData.targetIntensity = ceilingLampIntensity(lamp, lampK);
     lamp.intensity = lamp.userData.targetIntensity;
   }
@@ -6933,6 +6953,8 @@ function addVariant2() {
 
   function buildVariantD(trap) {
   const houseGroup = new THREE.Group();
+  // A (v2) и A2 (d2) — два оверлея в одном variant2Group; иначе оба получают id=v2.
+  houseGroup.userData.variantIdHint = trap ? "d2" : "v2";
   variant2Group.add(houseGroup);
   bucket = houseGroup;
   const overlayHost = v2House;

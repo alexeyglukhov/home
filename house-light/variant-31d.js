@@ -654,57 +654,32 @@ export function buildVariant31d(api) {
 
   addVar31FurnitureFloor(api, FLOOR);
 
-  // Потолочные: 1 в центре комнаты; гостиная — 2; +1 на стыке коридоров.
-  // У наружных (восток / 2-й свет) — softExterior: чуть внутрь и слабее, без лишних ламп.
+  // Потолочные: 1 в геометрическом центре комнаты; зал — 2; коридор — +1 у кабинета.
   if (typeof api.addRoomCeilingLights === "function") {
     const lightY = CEIL_BOT - 0.1;
     const mid = (b) => ({
       x: (b[0] + b[2]) * 0.5,
       y: (b[1] + b[3]) * 0.5,
     });
-    /**
-     * softExterior: слабее + уже конус.
-     * insetM — минимум метров от указанной наружной грани (east/west/south/north).
-     */
     const room = (name, box, opts = {}) => {
       const c = mid(box);
-      let x = c.x;
-      let y = c.y;
-      if (opts.softExterior) {
-        const inset = opts.insetM ?? 2.4;
-        const from = opts.insetFrom || "east";
-        if (from === "east" || from === "e") x = Math.min(x, box[2] - inset);
-        if (from === "west" || from === "w") x = Math.max(x, box[0] + inset);
-        if (from === "south" || from === "s") y = Math.max(y, box[1] + inset);
-        if (from === "north" || from === "n") y = Math.min(y, box[3] - inset);
-        // Несколько граней: insetEast + insetWest / …
-        if (opts.insetEast != null) x = Math.min(x, box[2] - opts.insetEast);
-        if (opts.insetWest != null) x = Math.max(x, box[0] + opts.insetWest);
-        if (opts.insetSouth != null) y = Math.max(y, box[1] + opts.insetSouth);
-        if (opts.insetNorth != null) y = Math.min(y, box[3] - opts.insetNorth);
-      }
-      if (opts.x != null) x = opts.x;
-      if (opts.y != null) y = opts.y;
       return {
         name,
-        x,
-        y,
+        x: opts.x != null ? opts.x : c.x,
+        y: opts.y != null ? opts.y : c.y,
         floorY: FLOOR,
         lightY: opts.lightY ?? lightY,
         distance: opts.distance ?? 3.0,
         intensity: opts.intensity ?? 12,
         alwaysCeiling: !!opts.alwaysCeiling,
-        softExterior: !!opts.softExterior,
         brightNight: !!opts.brightNight,
       };
     };
-    // Гостиная: две в центре зоны (не у кухни), ярко; без softExterior — иначе ночь гасит зал.
+    // Зал: две лампы по половине гостиной (как раньше).
     const livBox = [-5.212, LIV_SOUTH_Y, 2.435, 13.466];
     const livMidX = (livBox[0] + livBox[2]) * 0.5;
     const livMidY = (livBox[1] + livBox[3]) * 0.5;
     const livLightY = FLOOR + 2.15;
-    // Стык Коридор-1 (N–S) и Коридор-2 (E–W).
-    const corrJunction = { x: 8.35, y: 12.75 };
     api.addRoomCeilingLights([
       room("Кухня", [-5.212, 13.866, -0.766, 17.814]),
       room("Гостиная-W", livBox, {
@@ -715,15 +690,11 @@ export function buildVariant31d(api) {
         x: (livMidX + livBox[2]) * 0.5, y: livMidY,
         lightY: livLightY, distance: 3.4, intensity: 20, brightNight: true,
       }),
-      // Коридоры: днём окна, потолок только к ночи (без alwaysCeiling).
       room("Коридор-2", [2.835, 12.084, 8.181, 13.466], { distance: 2.8 }),
       room("Коридор-1", [8.581, 5.112, 10.075, 13.48], { distance: 2.9 }),
-      // ~2 м до кабинета (южный конец Коридор-1).
+      // Дополнительный в коридоре у кабинета (юг Коридор-1).
       room("Коридор-1-кабинет", [8.581, 5.112, 10.075, 13.48], {
         x: 9.33, y: 5.85, distance: 2.7, intensity: 12,
-      }),
-      room("Коридор-стык", [7.8, 12.2, 8.8, 13.3], {
-        x: corrJunction.x, y: corrJunction.y, distance: 2.6, intensity: 11,
       }),
       room("Хоз.блок", [2.835, 9.755, 5.316, 11.25], { alwaysCeiling: true }),
       room("Ванная", [5.436, 9.755, 8.181, 11.964]),
@@ -733,26 +704,13 @@ export function buildVariant31d(api) {
       room("Тамбур", [3.269, 15.485, 5.379, 17.814]),
       room("Гардероб-3", [5.514, 13.866, 8.181, 15.365], { alwaysCeiling: true }),
       room("Постирочная", [5.514, 15.485, 8.181, 17.814], { alwaysCeiling: true }),
-      room("Кабинет", [10.195, 0.796, 14.221, 3.263], {
-        softExterior: true, insetM: 2.8, distance: 2.3, intensity: 9,
-      }),
-      room("Спальня-1", [10.195, 3.383, 14.221, 6.357], {
-        softExterior: true, insetM: 2.6, distance: 2.4, intensity: 9,
-      }),
-      room("Гардероб-1", [12.272, 6.492, 14.221, 8.066], {
-        softExterior: true, insetM: 1.9, alwaysCeiling: true, distance: 2.15, intensity: 9,
-      }),
+      room("Кабинет", [10.195, 0.796, 14.221, 3.263]),
+      room("Спальня-1", [10.195, 3.383, 14.221, 6.357]),
+      room("Гардероб-1", [12.272, 6.492, 14.221, 8.066], { alwaysCeiling: true }),
       room("Гардероб-2", [10.195, 6.477, 12.152, 8.066], { alwaysCeiling: true }),
-      room("Спальня-2", [10.195, 8.186, 14.221, 11.154], {
-        softExterior: true, insetM: 2.8, distance: 2.3, intensity: 9,
-      }),
-      // Восточнее перегородки (~12,22), далеко от фасада — иначе моет откос окна.
-      room("Гардеробная", [10.195, 11.274, 14.221, 13.46], {
-        softExterior: true, insetM: 2.9, alwaysCeiling: true, distance: 2.2, intensity: 10,
-      }),
-      room("Мастер-спальня", [10.195, 13.6, 14.221, 17.814], {
-        softExterior: true, insetM: 3.1, distance: 2.3, intensity: 10,
-      }),
+      room("Спальня-2", [10.195, 8.186, 14.221, 11.154]),
+      room("Гардеробная", [10.195, 11.274, 14.221, 13.46], { alwaysCeiling: true }),
+      room("Мастер-спальня", [10.195, 13.6, 14.221, 17.814]),
       room("С/у мастер", [8.581, 14.861, 10.585, 17.814]),
     ]);
   }

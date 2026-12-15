@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Поднимает один 3D-вьювер и показывает его в браузере.
+# Поднимает один 3D-вьювер и показывает его в обычном браузере.
 # Если страница уже открыта, новое окно не создаётся — активируется существующее.
 set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -18,7 +18,7 @@ if [[ -n "$TITLE" ]] && wmctrl -a "$TITLE"; then
 fi
 
 if command -v google-chrome >/dev/null 2>&1; then
-  nohup google-chrome --use-gl=angle --use-angle=vulkan --enable-unsafe-swiftshader "$URL" >/dev/null 2>&1 &
+  nohup google-chrome "$URL" >/dev/null 2>&1 &
 else
   nohup xdg-open "$URL" >/dev/null 2>&1 &
 fi
