@@ -212,6 +212,11 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     }
     navMaskJump.rebuild(jump);
   }
+  /** Полный список obstacles (с мебелью) — EDT после посадки, не на startTour. */
+  let deferredNavExtra = null;
+  /** Фоновый prewarm до клика «Экскурсия» — иначе первый вход = longtask и «дом пропал». */
+  let prewarmed = false;
+  let prewarmExtraLen = -1;
   const home = d2TourPose(planToWorld);
   let e = home.east;
   let n = home.north;
@@ -4273,6 +4278,8 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
 
   return {
     get active() { return active; },
+    /** Влёт с орбиты — тяжёлый batch/nav лучше после посадки. */
+    get entryFlight() { return entryFlight; },
     /** Точная поза для ссылки-воспроизведения (L в экскурсии). */
     getPose() {
       return { east: e, north: n, eye, yaw, pitch, speed };
@@ -4389,18 +4396,40 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       groundFn = opts.ground || groundD2;
       rayHitDist = typeof opts.rayHitDist === "function" ? opts.rayHitDist : null;
       usingHouseWalls = opts.keepHouse !== false;
-      obstacles = (usingHouseWalls ? housePolys : []).concat(opts.obstacles || []);
-      for (const poly of obstacles) measure(poly);
+      const allExtra = opts.obstacles || [];
       for (const poly of jumpWallPolys) measure(poly);
       airborne = false;
       hasLastFree = false;
-      syncColliders();
-      rebuildNavMasks();
+      const floorProbe = (opts.ground || groundD2);
+      const eye0 = pose.eye != null && Number.isFinite(pose.eye) ? pose.eye : null;
+      // Высоко: влёт — EDT на start не строим (0.5–1с longtask = «пропали земля/пол»).
+      const floorGuess = floorProbe(pose.east, pose.north) + EYE;
+      const willFly = (eye0 != null ? eye0 : floorGuess) > floorGuess + ENTRY_HIGH;
+      const prewarmHit = prewarmed && prewarmExtraLen === (allExtra?.length || 0);
+      if (willFly && !prewarmHit) {
+        // На влёте маска не нужна; полный EDT — applyDeferredNav после посадки.
+        deferredNavExtra = allExtra;
+        obstacles = (usingHouseWalls ? housePolys : []).concat(
+          allExtra.filter((p) => p && (p.kind === "car" || p.kind === "fence" || p.kind === "wall")),
+        );
+        for (const poly of obstacles) measure(poly);
+        syncColliders();
+        // без rebuildNavMasks
+      } else {
+        // Prewarm попал или старт уже на полу — маска готова / строим сразу.
+        deferredNavExtra = null;
+        obstacles = (usingHouseWalls ? housePolys : []).concat(allExtra);
+        for (const poly of obstacles) measure(poly);
+        syncColliders();
+        if (!prewarmHit) rebuildNavMasks();
+        prewarmed = true;
+        prewarmExtraLen = allExtra.length;
+      }
       [e, n] = pushOut(e, n);
       rememberFree(e, n);
       const floor = groundFn(e, n) + EYE;
       // Стартуем с высоты/наклона камеры.
-      eye = pose.eye != null && Number.isFinite(pose.eye) ? pose.eye : floor;
+      eye = eye0 != null ? eye0 : floor;
       pitch = pose.pitch != null && Number.isFinite(pose.pitch)
         ? Math.max(PITCH_MIN, Math.min(PITCH_MAX, pose.pitch))
         : -7 * Math.PI / 180;
@@ -4414,6 +4443,15 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       entryFlight = eye > floor + ENTRY_HIGH;
       entrySpeed = ENTRY_V0;
       if (entryFlight && atRoofEdge(e, n)) beginEntryFall(0);
+      // Уже смотрим в кровлю/стену в упор — не стартовать полёт сквозь mesh.
+      if (entryFlight && typeof rayHitDist === "function") {
+        const cp0 = Math.cos(pitch);
+        const dx0 = Math.sin(yaw) * cp0;
+        const dy0 = Math.sin(pitch);
+        const dz0 = Math.cos(yaw) * cp0;
+        const hit0 = rayHitDist(e, eye, n, dx0, dy0, dz0, 6);
+        if (hit0 != null && hit0 < 1.25) beginEntryFall(0);
+      }
       place();
     },
     stop() {
@@ -4427,18 +4465,68 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       entrySpeed = 0;
       rayHitDist = null;
       activeSlide = null;
+      deferredNavExtra = null;
     },
     setSpeed(v) {
       const n = Math.round(Number(v));
       speed = n >= 1 && n <= 9 ? n : 5;
     },
-    /** Дополнить коллайдеры после ленивого сбора машин/ограждений — без рестарта. */
-    setObstacles(extra = []) {
-      if (!active) return;
+    /** Есть отложенная мебель в nav — применить после посадки / вне поворота мыши. */
+    get navDeferred() { return deferredNavExtra != null; },
+    get navPrewarmed() { return prewarmed; },
+    /**
+     * Фоновый EDT до клика «Экскурсия». Не звать из frame тура.
+     * @param {object[]} extra
+     * @param {{ keepHouse?: boolean }} [opts]
+     */
+    prewarmNav(extra = [], opts = {}) {
+      if (active) return false;
+      usingHouseWalls = opts.keepHouse !== false;
+      const list = extra || [];
+      obstacles = (usingHouseWalls ? housePolys : []).concat(list);
+      for (const poly of obstacles) measure(poly);
+      for (const poly of jumpWallPolys) measure(poly);
+      syncColliders();
+      rebuildNavMasks();
+      prewarmed = true;
+      prewarmExtraLen = list.length;
+      deferredNavExtra = null;
+      return true;
+    },
+    /** Сброс prewarm при смене варианта / мебели. */
+    invalidateNavPrewarm() {
+      prewarmed = false;
+      prewarmExtraLen = -1;
+      if (!active) deferredNavExtra = null;
+    },
+    /**
+     * Полный EDT с мебелью. Тяжёлый — только idle/setTimeout, не в rAF перед render.
+     * @returns {boolean} true если перестроили
+     */
+    applyDeferredNav() {
+      if (!active || deferredNavExtra == null || entryFlight) return false;
+      const extra = deferredNavExtra;
+      deferredNavExtra = null;
       obstacles = (usingHouseWalls ? housePolys : []).concat(extra || []);
       for (const poly of obstacles) measure(poly);
       syncColliders();
       rebuildNavMasks();
+      prewarmed = true;
+      prewarmExtraLen = (extra || []).length;
+      [e, n] = pushOut(e, n);
+      place();
+      return true;
+    },
+    /** Дополнить коллайдеры после ленивого сбора машин/ограждений — без рестарта. */
+    setObstacles(extra = []) {
+      if (!active) return;
+      deferredNavExtra = null;
+      obstacles = (usingHouseWalls ? housePolys : []).concat(extra || []);
+      for (const poly of obstacles) measure(poly);
+      syncColliders();
+      rebuildNavMasks();
+      prewarmed = true;
+      prewarmExtraLen = (extra || []).length;
       [e, n] = pushOut(e, n);
       place();
     },
@@ -4467,14 +4555,32 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       if (!active) return false;
       const stepDt = Math.min(Math.max(dt, 0), 0.05);
 
-      // Влёт: разгон по лучу взгляда, пока не воображаемый край кровли (~1 м до стен).
+      // Влёт: разгон по лучу взгляда, пока не край кровли / удар о крышу-стену.
       if (entryFlight) {
         const cp = Math.cos(pitch);
         entryDir.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp);
         if (entryDir.lengthSq() < 1e-8) entryDir.set(0, -1, 0);
         else entryDir.normalize();
         entrySpeed = Math.min(ENTRY_VMAX, entrySpeed + ENTRY_ACCEL * stepDt);
-        const dist = entrySpeed * stepDt;
+        let dist = entrySpeed * stepDt;
+
+        // С крышей: не лететь сквозь кровлю (иначе «дом пропал» — камера внутри mesh).
+        if (typeof rayHitDist === "function") {
+          const hit = rayHitDist(e, eye, n, entryDir.x, entryDir.y, entryDir.z, Math.max(8, dist + 2.5));
+          if (hit != null && Number.isFinite(hit)) {
+            const stopAt = Math.max(0.35, hit - 0.55);
+            if (stopAt <= dist + 0.02) {
+              const go = Math.max(0, Math.min(dist, stopAt));
+              e += entryDir.x * go;
+              n += entryDir.z * go;
+              eye += entryDir.y * go;
+              beginEntryFall(Math.max(2.2, -entryDir.y * entrySpeed));
+              place();
+              return true;
+            }
+            dist = Math.min(dist, stopAt);
+          }
+        }
 
         const wasEdge = atRoofEdge(e, n);
         const ne = e + entryDir.x * dist;
@@ -4483,11 +4589,16 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         const nowEdge = atRoofEdge(ne, nn);
         const floorNext = groundFn(ne, nn) + EYE;
 
-        // Долетели до края кровли (за метр до стен) — вниз, не дожидаясь стены.
-        if (nowEdge && (!wasEdge || ny > floorNext + 0.25)) {
-          e = ne;
-          n = nn;
-          eye = Math.max(ny, floorNext + 0.05);
+        // Край кровли снаружи: НЕ заходить в контур на высоте (под крышей = «дом пропал»).
+        // Падаем с текущей точки снаружи, потом заходим пешком.
+        if (nowEdge && !wasEdge) {
+          beginEntryFall(Math.max(2.5, -entryDir.y * entrySpeed));
+          place();
+          return true;
+        }
+        // Уже над домом высоко — только вниз, без горизонтали вглубь объёма.
+        if (nowEdge && wasEdge && ny > floorNext + 0.35) {
+          eye = ny;
           beginEntryFall(Math.max(2, -entryDir.y * entrySpeed));
           place();
           return true;
@@ -4607,13 +4718,10 @@ export const D3_WINDOWS = [
   { x: 12.79, y: 14.01, dx: -1, dy: 0, h: 1.78, wide: 0.57 },
 ];
 
-/** Сколько оконных Spot кидают тень. 18 карт → тени пропадают; 12 = дом + улица ночью. */
-const DAYLIGHT_SHADOW_SPOTS = 12;
-
 export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null, opts = null) {
   const moveX = shift ? shift.x : HOUSE_DX;
   const moveY = shift ? shift.y : 0;
-  const lite = !!(opts && opts.lite);
+  void opts;
   const group = new THREE.Group();
   group.name = "tour-daylight";
   // Только один набор visible: иначе все варианты × Spot+shadow →
@@ -4645,51 +4753,18 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null,
     spot.target.position.set(te, Math.max(0.12, sill * 0.15), tn);
     // Только слой 1 (комнатный): на слое 0 DoubleSide-фасад ловит луч с изнанки.
     spot.layers.set(1);
-    // castShadow только здесь, при создании. Позже не переключать — иначе
-    // NUM_SPOT_LIGHT_SHADOWS меняется и все шейдеры пересобираются.
-    // Сначала false: ниже включим только DAYLIGHT_SHADOW_SPOTS по farthest-point.
+    // Днём тень даёт только солнце. Оконный Spot светит, карту не создаём:
+    // castShadow после создания не включать — иначе пересборка шейдеров.
     spot.castShadow = false;
     spot.userData.base = 4.0 + win.wide * 2.0;
-    spot.userData.windowHome = { x: e, y: spotY, z: n };
+    // tx/ty/tz — для пула ближайших окон в туре (слот едет на home целиком).
+    spot.userData.windowHome = {
+      x: e, y: spotY, z: n,
+      tx: te, ty: Math.max(0.12, sill * 0.15), tz: tn,
+      distance: 9.5,
+    };
     group.add(spot, spot.target);
     spots.push(spot);
-  }
-  // Жадный farthest-point: тени по всему дому, не первые N окон подряд.
-  // На IS_LITE shadow map выключен — карты не создаём (память GPU на телефоне).
-  const shadowIdx = [];
-  if (!lite && spots.length) {
-    shadowIdx.push(0);
-    while (shadowIdx.length < DAYLIGHT_SHADOW_SPOTS && shadowIdx.length < spots.length) {
-      let best = -1;
-      let bestD = -1;
-      for (let i = 0; i < spots.length; i++) {
-        if (shadowIdx.includes(i)) continue;
-        let minD = Infinity;
-        for (const j of shadowIdx) {
-          const dx = spots[i].position.x - spots[j].position.x;
-          const dz = spots[i].position.z - spots[j].position.z;
-          const d2 = dx * dx + dz * dz;
-          if (d2 < minD) minD = d2;
-        }
-        if (minD > bestD) {
-          bestD = minD;
-          best = i;
-        }
-      }
-      if (best < 0) break;
-      shadowIdx.push(best);
-    }
-  }
-  for (const i of shadowIdx) {
-    const spot = spots[i];
-    spot.castShadow = true;
-    spot.shadow.mapSize.set(1024, 1024);
-    spot.shadow.bias = -0.00025;
-    spot.shadow.normalBias = 0.02;
-    spot.shadow.radius = 1.25;
-    spot.shadow.camera.near = 0.25;
-    spot.shadow.camera.far = 9;
-    spot.shadow.camera.updateProjectionMatrix();
   }
   return {
     object: group,
@@ -4716,7 +4791,8 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null,
         }
         return;
       }
-      const day = el > 4 ? Math.max(0.55, Math.min(1, el / 22)) : el > 0 ? 0.28 : 0.04;
+      // Слабее прежнего: полный base высвечивал солнечную тень, особенно у горизонта.
+      const day = el > 4 ? Math.max(0.12, Math.min(0.32, (el - 4) / 90)) : el > 0 ? 0.07 : 0.02;
       for (const spot of spots) {
         spot.visible = true;
         if (spot.userData._dayDistance != null) spot.distance = spot.userData._dayDistance;

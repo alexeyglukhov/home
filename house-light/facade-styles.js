@@ -1833,6 +1833,18 @@ export function applyFacadeStyle(root, styleId) {
     }
     if (!obj.isMesh) return;
     const mat = obj.material;
+    // Снятая крыша невидима, но остаётся в солнечной тени. depthWrite здесь
+    // закрывает подложку сверху: пол уже нарисован, невидимая кровля переписывает
+    // глубину, и прозрачный чертёж не проходит тест.
+    if (obj.userData._roofShadowOnly) {
+      const mats = Array.isArray(mat) ? mat : [mat];
+      for (const m of mats) {
+        if (!m) continue;
+        m.colorWrite = false;
+        m.depthWrite = false;
+      }
+      return;
+    }
     // Оверлеи: материал по baseColor (как у стиля 30), иначе плоский цвет.
     if (obj.userData.overlay) {
       const base = obj.userData.baseColor;
@@ -1962,6 +1974,7 @@ export function syncInteriorSurfaces(root, {
       return;
     }
     if (!obj.userData.floorSlab) return;
+    obj.visible = true;
     if (floorTiles) {
       if (obj.userData.baseColor == null) {
         obj.userData.baseColor = mat.color?.getHex?.() ?? FLOOR_SLAB_HEX;
@@ -1972,6 +1985,10 @@ export function syncInteriorSurfaces(root, {
       setFloorPlanUVs(obj, planU || [1, 0], planV || [0, 1], tileM);
       mat.map = tileTex;
       mat.color.setHex(0xffffff);
+      // Плитка — сам пол. Смещение глубины от подложки здесь не нужно.
+      mat.polygonOffset = false;
+      mat.polygonOffsetFactor = 0;
+      mat.polygonOffsetUnits = 0;
       mat.needsUpdate = true;
       return;
     }
@@ -1982,5 +1999,11 @@ export function syncInteriorSurfaces(root, {
       mat.needsUpdate = true;
     }
     mat.color.setHex(obj.userData.baseColor != null ? obj.userData.baseColor : FLOOR_SLAB_HEX);
+    // Плита почти в одной плоскости с подложкой. После включения плитки она
+    // оказывается ближе к камере и закрывает чертёж. Уводим плиту в глубину,
+    // подложка остаётся сверху — как до рисования пола.
+    mat.polygonOffset = true;
+    mat.polygonOffsetFactor = 4;
+    mat.polygonOffsetUnits = 16;
   });
 }

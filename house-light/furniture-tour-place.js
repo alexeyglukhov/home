@@ -5141,6 +5141,18 @@ export function createTourFurniturePlace(opts) {
       }
     }
     paintTone(holder, data.toneB || 0, data.toneC || 0);
+    if (isCarCatalogId(data.id)) {
+      holder.userData.car = true;
+      holder.userData.outdoorLit = true;
+      holder.traverse((obj) => {
+        if (!obj.isMesh) return;
+        obj.userData.outdoorLit = true;
+        obj.layers.enable(0);
+        obj.layers.enable(2);
+        obj.castShadow = obj.visible;
+        obj.receiveShadow = true;
+      });
+    }
     return holder;
   }
 
@@ -6192,101 +6204,13 @@ export function createTourFurniturePlace(opts) {
     applySurface();
   }
 
-  // ── LOD мебели: near / mid / far (предметы не прячем целиком) ─────────
-  // Вся мебель видна всегда — в том числе через окна. Удешевляем рендер:
-  // near — полный PBR + тени; mid/far — Lambert (без normal/PBR-карт),
-  // сильнее режем мелкие меши и castShadow. В экскурсии пороги жёстче.
-  // Выбранную/редактируемую мебель не трогаем.
+  // ── LOD мебели: предметы и их тени не зависят от камеры ─────────────
+  // Вращение меняет расстояние до стула на десятки сантиметров, пороги
+  // 12/22 м и радиус ножек снимали castShadow — тень прыгала.
+  // Мебель всегда в карте тени. Прячем только слитое в tour-static-batch.
   const _lodCamPos = new THREE.Vector3();
-  const _lodCenter = new THREE.Vector3();
-  const _lodSize = new THREE.Vector3();
-  const _lodScale = new THREE.Vector3();
   let _lodClock = 0;
   let _lodLastCamKey = "";
-
-  /** Мировой габарит держателя + радиусы мешей; пересчёт только при сдвиге/повороте/масштабе. */
-  function lodEnsureBox(rec) {
-    const holder = rec.holder;
-    const p = holder.position;
-    const s = holder.scale;
-    const key = `${p.x.toFixed(3)},${p.y.toFixed(3)},${p.z.toFixed(3)},${holder.rotation.y.toFixed(3)},${s.x.toFixed(3)},${s.y.toFixed(3)},${s.z.toFixed(3)}`;
-    if (holder.userData._lodKey === key && holder.userData._lodBox) return holder.userData._lodBox;
-    const box = new THREE.Box3().setFromObject(holder);
-    if (box.isEmpty()) return null;
-    holder.userData._lodBox = box;
-    holder.userData._lodKey = key;
-    holder.traverse((obj) => {
-      if (!obj.isMesh) return;
-      if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
-      const bs = obj.geometry.boundingSphere;
-      if (!bs) return;
-      obj.getWorldScale(_lodScale);
-      obj.userData._lodR = bs.radius * Math.max(Math.abs(_lodScale.x), Math.abs(_lodScale.y), Math.abs(_lodScale.z));
-    });
-    return box;
-  }
-
-  /** Дешёвый lit-материал: цвет + albedo. Не мутируем общий кэш GLB. */
-  function lodMakeLambert(src) {
-    const list = Array.isArray(src) ? src : [src];
-    const out = list.map((m) => {
-      if (!m) return m;
-      const c = new THREE.MeshLambertMaterial({
-        color: m.color?.isColor ? m.color.clone() : new THREE.Color(0x9a9a9a),
-        map: m.map || null,
-        lightMap: m.lightMap || null,
-        transparent: !!m.transparent,
-        opacity: m.opacity == null ? 1 : m.opacity,
-        side: m.side != null ? m.side : THREE.FrontSide,
-        alphaTest: m.alphaTest || 0,
-        depthWrite: m.depthWrite !== false,
-        fog: m.fog !== false,
-        vertexColors: !!m.vertexColors,
-      });
-      if (m.alphaMap) c.alphaMap = m.alphaMap;
-      c.userData._lodCheap = true;
-      return c;
-    });
-    return out.length === 1 ? out[0] : out;
-  }
-
-  function lodCaptureFull(obj) {
-    if (obj.userData._lodMatFull == null) obj.userData._lodMatFull = obj.material;
-    return obj.userData._lodMatFull;
-  }
-
-  function lodEnsureCheap(obj) {
-    if (obj.userData._lodMatCheap) return obj.userData._lodMatCheap;
-    const full = lodCaptureFull(obj);
-    obj.userData._lodMatCheap = lodMakeLambert(full);
-    return obj.userData._lodMatCheap;
-  }
-
-  function lodSetMaterial(obj, next) {
-    if (!next || obj.material === next) return;
-    obj.material = next;
-  }
-
-  /** 0 near · 1 mid · 2 far; гистерезис, чтобы не мигало на границе. */
-  function lodPickTier(dist, prev, tour) {
-    // Экскурсия чуть раньше mid/far по теням; материалы дешевеют только на far.
-    const nearIn = tour ? 6.5 : 10;
-    const nearOut = tour ? 5.5 : 8.5;
-    const farIn = tour ? 16 : 24;
-    const farOut = tour ? 13 : 20;
-    if (prev === 2) {
-      if (dist < farOut) return dist < nearOut ? 0 : 1;
-      return 2;
-    }
-    if (prev === 1) {
-      if (dist < nearOut) return 0;
-      if (dist > farIn) return 2;
-      return 1;
-    }
-    if (dist > farIn) return 2;
-    if (dist > nearIn) return 1;
-    return 0;
-  }
 
   function lodRestoreFull(holder) {
     holder.visible = true;
@@ -6294,9 +6218,13 @@ export function createTourFurniturePlace(opts) {
     holder.userData._lodFar = false;
     holder.traverse((obj) => {
       if (!obj.isMesh || obj.userData._furnMatBak != null) return;
+      if (obj.userData._tourBatchHidden) {
+        obj.visible = false;
+        obj.castShadow = false;
+        return;
+      }
       obj.visible = true;
       obj.castShadow = true;
-      if (obj.userData._lodMatFull != null) lodSetMaterial(obj, obj.userData._lodMatFull);
     });
   }
 
@@ -6320,49 +6248,35 @@ export function createTourFurniturePlace(opts) {
       if (!holder.visible && !holder.userData._lodManaged) continue;
       holder.userData._lodManaged = true;
       holder.visible = true; // предметы целиком не прячем никогда
+      if (holder.userData.car || isCarCatalogId(rec.itemId || rec.data?.id)) {
+        holder.traverse((obj) => {
+          if (!obj.isMesh || obj.userData._tourBatchHidden) return;
+          obj.castShadow = obj.visible;
+          obj.receiveShadow = true;
+        });
+        continue;
+      }
       if (editingRec === rec || selectedUids.has(rec.data?.uid)
         || (groupMembers && groupMembers.some((m) => m.rec === rec))) {
         lodRestoreFull(holder);
         continue;
       }
-      const box = lodEnsureBox(rec);
-      if (!box) continue;
-      box.getCenter(_lodCenter);
-      box.getSize(_lodSize);
-      const radius = _lodSize.length() / 2;
-      const dist = Math.max(0, _lodCamPos.distanceTo(_lodCenter) - radius);
-
-      const prev = holder.userData._lodTier | 0;
-      // Вне экскурсии — только mid/far по теням и мелким мешам, материалы полные.
-      const tier = tour ? lodPickTier(dist, prev, true) : (dist > 22 ? 2 : dist > 12 ? 1 : 0);
-      holder.userData._lodTier = tier;
-      holder.userData._lodFar = tier === 2;
-
-      let hideBelow;
-      let castMinR;
-      if (tier === 0) {
-        hideBelow = Math.min(0.035, dist * 0.0005);
-        castMinR = 0.032;
-      } else if (tier === 1) {
-        hideBelow = Math.min(0.11, 0.04 + dist * 0.0035);
-        castMinR = tour ? 0.22 : 0.12;
-      } else {
-        hideBelow = Math.min(0.22, 0.07 + dist * 0.006);
-        castMinR = Infinity; // far — без castShadow
-      }
-
+      holder.userData._lodTier = 0;
+      holder.userData._lodFar = false;
       holder.traverse((obj) => {
         if (!obj.isMesh || obj.userData._furnMatBak != null) return;
-        const r = obj.userData._lodR;
-        obj.visible = !(r != null && r < hideBelow);
-        const castHere = Number.isFinite(castMinR) && (r == null || r >= castMinR);
-        if (obj.castShadow !== castHere) obj.castShadow = castHere;
-        // receiveShadow не гасим: иначе mid/far «лысеют» на полу/соседях.
-
-        // Материалы не подменяем ни в осмотре, ни в туре: Lambert на ходу
-        // компилирует шейдеры → явные просадки FPS. Только cast/мелочь.
-        if (obj.userData._lodMatFull != null) lodSetMaterial(obj, obj.userData._lodMatFull);
-        else lodCaptureFull(obj);
+        // Слитые в tour-static-batch: исходный меш скрыт, тень у батча.
+        if (obj.userData._tourBatchHidden) {
+          obj.visible = false;
+          obj.castShadow = false;
+          return;
+        }
+        const was = obj.visible && obj.castShadow;
+        obj.visible = true;
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        // autoUpdate=false: без needsUpdate тень остаётся со старой карты.
+        if (!was && renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
       });
     }
   }

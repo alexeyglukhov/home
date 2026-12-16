@@ -2,7 +2,7 @@
 // помещения по agency/var3.1d.svg (хоз.блок, сдвинутые стены/двери/окна).
 // Масштаб: эталон кровати 2,20 м (uu→м как в var3.1c). Координаты — метры плана.
 import * as THREE from "three";
-import { addVar31FurnitureFloor, markHouseFloor, V31_FLOOR_WEST, V31_FLOOR_EAST } from "./var31d-furniture-floor.js?v=28";
+import { addVar31FurnitureFloor, markHouseFloor, V31_FLOOR_WEST, V31_FLOOR_EAST } from "./var31d-furniture-floor.js?v=29";
 
 export const V31D_BASE = { x: 0, y: 0 };
 
@@ -638,7 +638,7 @@ export function buildVariant31d(api) {
       CEIL_BOT,
       SLAB,
       0xffffff,
-      false
+      true
     );
     delete mesh.userData.finish;
     delete mesh.userData.section;
@@ -663,10 +663,17 @@ export function buildVariant31d(api) {
     });
     const room = (name, box, opts = {}) => {
       const c = mid(box);
+      const x = opts.x != null ? opts.x : c.x;
+      const y = opts.y != null ? opts.y : c.y;
+      let span = 0;
+      for (const px of [box[0], box[2]]) {
+        for (const py of [box[1], box[3]]) span = Math.max(span, Math.hypot(px - x, py - y));
+      }
       return {
         name,
-        x: opts.x != null ? opts.x : c.x,
-        y: opts.y != null ? opts.y : c.y,
+        x,
+        y,
+        span,
         floorY: FLOOR,
         lightY: opts.lightY ?? lightY,
         distance: opts.distance ?? 3.0,
@@ -1107,7 +1114,7 @@ export function buildVariant31d(api) {
       }
       const prev = api.sectionHeight();
       api.sectionHeight(null);
-      const mesh = addMesh(geometryFromTriangles(tris), 0xffffff, false);
+      const mesh = addMesh(geometryFromTriangles(tris), 0xffffff, true);
       delete mesh.userData.finish;
       delete mesh.userData.section;
       mesh.material.color.setHex(0xffffff);
@@ -1232,7 +1239,7 @@ export function buildVariant31d(api) {
     }
     if (frameTris.length) {
       withFinish("frame", () => {
-        const mesh = addMesh(geometryFromTriangles(frameTris), FRAME_W, false);
+        const mesh = addMesh(geometryFromTriangles(frameTris), FRAME_W, true);
         mesh.material.polygonOffset = true;
         mesh.material.polygonOffsetFactor = 1;
         mesh.material.polygonOffsetUnits = 1;

@@ -117,13 +117,16 @@ export function addVar31FurnitureFloor(api, floorZ) {
     depthWrite: false,
     depthTest: true,
     side: THREE.FrontSide,
-    // Без polygonOffset (как у плиты пола): иначе на дальней камере
-    // подложка уходит вглубь за пол/цоколь и пропадает.
+    // Отрицательный сдвиг к камере: 2 мм над плитой на орбите (и после тура,
+    // когда near маленький) проигрывают depth и подложка видна только сбоку.
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -4,
   });
   mesh.castShadow = false;
   // Подложка лежит на полу: без receiveShadow тень мебели на ней не видна.
   mesh.receiveShadow = true;
-  mesh.renderOrder = -1;
+  mesh.renderOrder = 2;
   mesh.userData.furniturePlan = true;
   delete mesh.userData.finish;
   return mesh;
