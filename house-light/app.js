@@ -4413,6 +4413,8 @@ function syncInteriorLights(force = false) {
 
 /** Очередь смены освещения день↔ночь — по кадрам, с прогресс-баром (без длинного фриза). */
 const interiorLightJobs = [];
+/** Пока собираем второй набор шейдеров, кадр не рисуем — иначе вспыхнет чужое время суток. */
+let _holdFrameRender = false;
 let _interiorLightBusy = false;
 let _lastLampK = NaN;
 let _pendingShadowOn = false; // unused: castShadow больше не гасим на ночь
@@ -4511,6 +4513,41 @@ function ensureCeilingFixtures() {
 function syncRoomCeilingLights() {
   ensureCeilingFixtures();
   scheduleInteriorLights(true);
+}
+
+/**
+ * День и ночь — разные NUM_SPOT_LIGHTS / NUM_SPOT_LIGHT_SHADOWS.
+ * Первый переход пересобирает шейдеры пола и травы, и они на кадр пропадают.
+ * Оба набора собираем на полосе загрузки; переключатель потом берёт готовое.
+ */
+async function prewarmDayNightShaders() {
+  if (!renderer || typeof renderer.compile !== "function" || tourActive || IS_LITE) return;
+  _holdFrameRender = true;
+  try {
+    const steps = [
+      { el: 50, msg: "Свет дня…", p: 0.9 },
+      { el: -10, msg: "Свет ночи…", p: 0.94 },
+    ];
+    for (const step of steps) {
+      if (sceneBusyEl && !sceneBusyEl.hidden) updateSceneBusy(step.msg, step.p);
+      await yieldFrames(1);
+      clearInteriorLightJobs();
+      sunElevation = step.el;
+      syncInteriorLights(true);
+      const compileScene = typeof renderer.compileAsync === "function"
+        ? renderer.compileAsync(scene, camera)
+        : Promise.resolve(renderer.compile(scene, camera));
+      await compileScene;
+    }
+  } catch (err) {
+    console.warn("day/night shader prewarm", err);
+  } finally {
+    clearInteriorLightJobs();
+    try { applySun(geo); } catch (err) { console.warn("day/night restore", err); }
+    clearInteriorLightJobs();
+    try { syncInteriorLights(true); } catch (err) { console.warn("day/night restore lights", err); }
+    _holdFrameRender = false;
+  }
 }
 
 function armTourLighting() {
@@ -10582,6 +10619,8 @@ async function setVariant(id) {
         await tourFurniturePlace.onVariantChange();
       }
     }
+    // Шейдеры дня и ночи — пока полоса загрузки ещё на экране.
+    if (showBusy) await prewarmDayNightShaders();
     // Тени: только флаг на следующий кадр, без blocking и без renderer.compile.
     if (showBusy) {
       updateSceneBusy("Тени…", 0.97);
@@ -11429,7 +11468,7 @@ function startTour(poseOverride = null, opts = {}) {
   let spotVis = 0;
   scene.traverse((o) => { if (o.isSpotLight && o.visible) spotVis += 1; });
   if (tourLookEngaged) {
-    showTourHudNote(`тур · near ${camera.near.toFixed(2)} · spot ${spotVis} · v1987`, 2800);
+    showTourHudNote(`тур · near ${camera.near.toFixed(2)} · spot ${spotVis} · v1988`, 2800);
     setTimeout(() => { if (tourActive && tourLookEngaged) tryRequestTourPointerLock(); }, 320);
   } else {
     showTourHudNote("WASD / стрелки — ход и полный режим", 4200);
@@ -11970,6 +12009,10 @@ function showPerfDiag(now) {
 let glOkFrames = 0;
 function frame() {
   if (!glAlive) return;
+  if (_holdFrameRender) {
+    frameHandle = requestAnimationFrame(frame);
+    return;
+  }
   const now = performance.now();
   const dt = tourStamp ? Math.min(0.05, (now - tourStamp) / 1000) : 0;
   tourStamp = now;
