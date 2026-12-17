@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=4";
-import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=7";
+import { prepareCarModel, isCarCatalogId, carTireMinY } from "./car-prepare.js?v=8";
 import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=2";
 import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
 import {
@@ -987,8 +987,16 @@ export function createTourFurniturePlace(opts) {
   const _corner = new THREE.Vector3();
   const _floorPlane = new THREE.Plane();
   const _floorHit = new THREE.Vector3();
-  /** Зазор низа мебели над полом при посадке (всегда). */
+  /** Зазор низа мебели над полом при посадке (всегда). Машины — 0: шина на плитке. */
   const FOOT_CLEAR = 0.01;
+  function footClear(root) {
+    if (root?.userData?.car) return 0;
+    if (root === ghostRoot) {
+      if (isCarCatalogId(ghostItem?.id)) return 0;
+      if (groupMembers?.length && groupMembers.every((m) => isCarCatalogId(m.item?.id || m.data0?.id))) return 0;
+    }
+    return FOOT_CLEAR;
+  }
   /** Flush для настенного крепления (ТВ). */
   const WALL_EPS = 0.003;
   /**
@@ -1588,7 +1596,7 @@ export function createTourFurniturePlace(opts) {
       measureFootBoxPrecise(root, _box);
       if (_box.isEmpty()) return;
       _box.getCenter(_center);
-      const dy = supportAt() + FOOT_CLEAR - _box.min.y;
+      const dy = supportAt() + footClear(root) - _box.min.y;
       if (dy > 0 || stick || tabletop) root.position.y += dy;
       return;
     }
@@ -1596,8 +1604,8 @@ export function createTourFurniturePlace(opts) {
     measureMeshBoxPrecise(root, _box);
     if (!_box.isEmpty()) _box.getCenter(_center);
     else _center.set(root.position.x, 0, root.position.z);
-    const dy = supportAt() + FOOT_CLEAR - minY;
-    // без stick — только не проваливаться; stick — ровно пол+1см
+    const dy = supportAt() + footClear(root) - minY;
+    // без stick — только не проваливаться; stick — ровно пол (машина) или пол+1см
     // настольные: столешница под центром, иначе пол
     if (dy > 0 || stick || tabletop) root.position.y += dy;
   }
@@ -1750,7 +1758,7 @@ export function createTourFurniturePlace(opts) {
       const top = tableTopYAt(_center.x, _center.z);
       if (top != null && top > floorY + 0.04) support = top;
     }
-    const dy = support + FOOT_CLEAR - footY;
+    const dy = support + footClear(ghostRoot) - footY;
     // в проходе сквозь стену — только не проваливаться
     if (wallPassActive) {
       if (dy > 0) ghostRoot.position.y += dy;
@@ -3642,6 +3650,14 @@ export function createTourFurniturePlace(opts) {
     }
     if (seatOpts.fast) seatModelFeetFast(model, fit, fit, fit);
     else seatModelFeet(model, fit, fit, fit);
+    // Mazda: короб колеса ниже протектора, быстрый AABB-seat поднимает машину над плиткой.
+    if (isCarCatalogId(id)) {
+      const tire = carTireMinY(model);
+      if (Number.isFinite(tire) && Math.abs(tire) > 1e-4) {
+        model.position.y -= tire;
+        model.updateMatrixWorld(true);
+      }
+    }
     return fit;
   }
 
@@ -4069,7 +4085,7 @@ export function createTourFurniturePlace(opts) {
     const floorY = sampleFloorY(_center.x, _center.z);
     const footY = Number.isFinite(minY) ? minY : (_box.isEmpty() ? NaN : _box.min.y);
     if (!Number.isFinite(footY)) return;
-    const dy = floorY + FOOT_CLEAR - footY;
+    const dy = floorY + footClear(ghostRoot) - footY;
     if (dy > 0) ghostRoot.position.y += dy;
   }
 
@@ -4797,7 +4813,7 @@ export function createTourFurniturePlace(opts) {
     mount = "floor";
     contactWall = null;
     const fy = sampleFloorY(x, z);
-    ghostRoot.position.set(x, fy + FOOT_CLEAR, z);
+    ghostRoot.position.set(x, fy + footClear(ghostRoot), z);
     if (!yawFree) {
       const probe = _tmp.set(x, Math.max(fy, 1.2) + 0.5, z);
       yaw = yawParallelToWalls(prefer, probe);
@@ -5118,6 +5134,7 @@ export function createTourFurniturePlace(opts) {
     }
     wrap.add(model);
     holder.add(wrap);
+    if (isCarCatalogId(data.id)) holder.userData.car = true;
     const [e, n] = planToWorld(data.x, data.y);
     // Сохранённый z (PgUp); затем только выталкиваем из пола — высоту не сбрасываем.
     holder.position.set(e, Number.isFinite(data.z) ? data.z : 0, n);

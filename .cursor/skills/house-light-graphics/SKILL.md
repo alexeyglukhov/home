@@ -337,7 +337,7 @@ URL мебели: `./furniture/` + `file` из каталога (`fileUrl`).
 4. `node house-light/scripts/bake-furniture-meta.mjs --id Y0N` (или полный bake).
 5. Материалы: `car-prepare.js` → `prepareCarModel` (вызов из `loadModel` для Y01/Y02).
    Цвета кузова **зафиксированы**, не брать из GLB: Coolray `0x3a3e44` на **оба** `carpaint` и `carpaint_second` (крыша), Mazda `0x6e675e` (без map). Mazda: скрыть люк `Component_100/101/102` + `patchMazdaSunroofHole`.
-6. Позу парковки — в `data/furniture/{variant}.json`, **не** `addParkedModel` в variant-31d (устарело для 3.1d). Другие варианты пока могут звать `addParkedModel` до миграции.
+6. Позу парковки — в `data/furniture/{variant}.json`, **не** `addParkedModel` в variant-31d (устарело для 3.1d). Другие варианты пока могут звать `addParkedModel` до миграции. Колёса сажать по вершинам шины (`carTireMinY`), не по AABB: у Mazda повёрнутое колесо даёт короб на ~15 см ниже протектора, и быстрый seat поднимает машину над плиткой. Зазор `FOOT_CLEAR` 1 см — только мебель; у Y01/Y02 шина на верхе плитки (0).
 7. MeshoptDecoder обязателен.
 
 ## Внутренняя отделка (крыша / экскурсия)

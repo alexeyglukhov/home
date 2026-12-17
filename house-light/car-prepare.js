@@ -307,3 +307,42 @@ export function prepareCarModel(model, idOrUrl) {
   }
   return model;
 }
+
+const _tireBox = new THREE.Box3();
+const _tirePt = new THREE.Vector3();
+
+/**
+ * Нижняя точка протектора в мировых Y.
+ * AABB повёрнутого колеса у Mazda ниже шины на ~15 см — посадка по коробу поднимает машину.
+ * Смотрим только меши, чей короб у самого низа (шины), не весь кузов.
+ */
+export function carTireMinY(root) {
+  if (!root) return NaN;
+  root.updateMatrixWorld(true);
+  const near = [];
+  let aabbMin = Infinity;
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.visible || !obj.geometry) return;
+    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+    const lb = obj.geometry.boundingBox;
+    if (!lb || lb.isEmpty()) return;
+    _tireBox.copy(lb).applyMatrix4(obj.matrixWorld);
+    if (_tireBox.min.y < aabbMin) aabbMin = _tireBox.min.y;
+    near.push(obj);
+  });
+  if (!near.length || !Number.isFinite(aabbMin)) return NaN;
+  const limit = aabbMin + 0.03;
+  let minY = Infinity;
+  for (const obj of near) {
+    if (!obj.geometry.boundingBox) continue;
+    _tireBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+    if (_tireBox.min.y > limit) continue;
+    const pos = obj.geometry.attributes.position;
+    if (!pos) continue;
+    for (let i = 0; i < pos.count; i++) {
+      _tirePt.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld);
+      if (_tirePt.y < minY) minY = _tirePt.y;
+    }
+  }
+  return minY;
+}

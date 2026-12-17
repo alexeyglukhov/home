@@ -18,15 +18,15 @@ import { buildVariantD4 as buildVariantD6, d4WalkBoxes as d6WalkBoxes, d4FenceSe
 import { buildVariant31, v31WalkBoxes, v31FenceSegments, V31_WINDOWS, V31_BASE } from "./variant-31.js?v=60";
 import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_BASE } from "./variant-31a.js?v=30";
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=44";
-import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=207";
+import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=208";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=135";
 import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=188";
 import { createTourStaticBatch } from "./tour-static-batch.js?v=6";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=72";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=277";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=73";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=279";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
-import { prepareCarModel } from "./car-prepare.js?v=7";
+import { prepareCarModel, carTireMinY } from "./car-prepare.js?v=8";
 import { mountSpaceTurtle } from "./space-turtle.js?v=36";
 
 const panel = document.getElementById("panel");
@@ -144,7 +144,10 @@ function showGlBlocked(detail) {
     ].join(";");
     document.body.appendChild(el);
   }
-  el.innerHTML = `<div style="max-width:28rem"><p style="margin:0 0 12px;font-size:18px;font-weight:600">WebGL в этой вкладке заблокирован</p><p style="margin:0 0 8px;opacity:.9">Браузер отключил 3D после потери контекста (часто из‑за второго рендерера каталога или нехватки GPU).</p><p style="margin:0;opacity:.9"><b>Закройте вкладку полностью</b> и откройте ссылку заново — обновление страницы не поможет.</p>${detail ? `<p style="margin:14px 0 0;opacity:.55;font-size:12px">${detail}</p>` : ""}</div>`;
+  const safe = detail
+    ? String(detail).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]))
+    : "";
+  el.innerHTML = `<div style="max-width:32rem"><p style="margin:0 0 12px;font-size:18px;font-weight:600">WebGL в этой вкладке выключен</p><p style="margin:0 0 8px;opacity:.9">Браузер не дал видеокарту: GL отключён. Это не ошибка дома и не второй рендерер. Обновление этой вкладки 3D не включит.</p><p style="margin:0;opacity:.9">Откройте <b>http://127.0.0.1:8766/</b> в обычном окне Chrome или Firefox. Если там то же самое — закройте браузер целиком и запустите снова.</p>${safe ? `<p style="margin:14px 0 0;opacity:.55;font-size:12px">${safe}</p>` : ""}</div>`;
 }
 
 function createRenderer() {
@@ -5849,13 +5852,13 @@ requestAnimationFrame(() => {
 });
 
 // Модель из glb: длина вдоль Z, вверх Y. Нос на запад или на север, длина заводская.
-// Верх плитки 0.065. У Coolray шина доходит до низа модели, у Mazda видимое колесо выше.
+// Верх плитки 0.065. Колёса — по вершинам шины (AABB колеса Mazda ниже протектора).
 const PAVER_TOP = 0.065;
 
 function addParkedModel({ url, length, centerE, centerN, heading = "west", planYawDeg = null, groundY = null }) {
-  // groundY — верх покрытия; иначе PAVER_TOP. Mazda: лёгкая поправка модели, без утопления на 16 см.
+  // groundY — верх покрытия; иначе PAVER_TOP. Шина садится на этот уровень.
   const top = groundY != null ? groundY : PAVER_TOP;
-  const ground = top - (url.includes("mazda") ? 0.03 : 0.01);
+  const ground = top;
   const parent = bucket;
   const holder = new THREE.Group();
   // planYawDeg — курс носа в плане: 0° = +X (восток), 90° = +Y (север).
@@ -5885,7 +5888,9 @@ function addParkedModel({ url, length, centerE, centerN, heading = "west", planY
       fit.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(fit);
       const center = box.getCenter(new THREE.Vector3());
-      fit.position.set(-center.x, ground - box.min.y, -center.z);
+      const tire = carTireMinY(fit);
+      const foot = Number.isFinite(tire) ? tire : box.min.y;
+      fit.position.set(-center.x, ground - foot, -center.z);
       prepareCarModel(model, url);
       // Уличный Spot (слой 2) + тени ночью: иначе машина не принимает свет навеса.
       holder.userData.outdoorLit = true;
