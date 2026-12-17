@@ -656,7 +656,7 @@ export function buildVariant31d(api) {
 
   // Потолочные: 1 в геометрическом центре комнаты; зал — 2; коридор — +1 у кабинета.
   if (typeof api.addRoomCeilingLights === "function") {
-    const lightY = CEIL_BOT - 0.1;
+    const lightY = CEIL_BOT - 0.05;
     const mid = (b) => ({
       x: (b[0] + b[2]) * 0.5,
       y: (b[1] + b[3]) * 0.5,
@@ -686,16 +686,19 @@ export function buildVariant31d(api) {
     const livBox = [-5.212, LIV_SOUTH_Y, 2.435, 13.466];
     const livMidX = (livBox[0] + livBox[2]) * 0.5;
     const livMidY = (livBox[1] + livBox[3]) * 0.5;
-    const livLightY = FLOOR + 2.15;
+    // Зашивка второго света идёт по скату (~4,6 м), не по плите CEIL_BOT.
+    const zVoidCeil = (x) => (x <= xRW ? zWO(x) : zWI(x)) - ROOF_THICK - 0.02;
+    const livXw = (livBox[0] + livMidX) * 0.5;
+    const livXe = (livMidX + livBox[2]) * 0.5;
     api.addRoomCeilingLights([
       room("Кухня", [-5.212, 13.866, -0.766, 17.814]),
       room("Гостиная-W", livBox, {
-        x: (livBox[0] + livMidX) * 0.5, y: livMidY,
-        lightY: livLightY, distance: 3.4, intensity: 20, brightNight: true,
+        x: livXw, y: livMidY,
+        lightY: zVoidCeil(livXw) - 0.05, distance: 5.4, intensity: 20, brightNight: true,
       }),
       room("Гостиная-E", livBox, {
-        x: (livMidX + livBox[2]) * 0.5, y: livMidY,
-        lightY: livLightY, distance: 3.4, intensity: 20, brightNight: true,
+        x: livXe, y: livMidY,
+        lightY: zVoidCeil(livXe) - 0.05, distance: 5.4, intensity: 20, brightNight: true,
       }),
       room("Коридор-2", [2.835, 12.084, 8.181, 13.466], { distance: 2.8 }),
       room("Коридор-1", [8.581, 5.112, 10.075, 13.48], { distance: 2.9 }),
@@ -1339,27 +1342,31 @@ export function buildVariant31d(api) {
       }
     });
     // Уличные светильники (терраса, крыльцо, навес парковки) — как «помещения» ночью.
-    // Крепятся к низу софита; слой OUTDOOR_LIT_LAYER (плитка/настил, не фасад).
+    // Плафон у низа софита. Не опускать до floor+3,1: на коньке крыльца это дыра ~1,5 м.
     if (typeof api.addRoomCeilingLights === "function") {
-      const { x0, y0, y1, x1, xArm, yArm } = CARPORT;
-      const parkZ = zBot - 0.03;
-      const sofZ = (x, y, fallback = Ze) => {
+      const { x0, y0, y1, xArm } = CARPORT;
+      const under = (top) => top - ROOF_THICK - 0.07;
+      const roofTop = (x, y) => {
         const hz = houseZ(x, y);
-        return (hz != null ? hz : fallback) - ROOF_THICK - 0.03;
+        if (hz != null) return hz;
+        // Середина южного ската: houseZ туда не попадает (тест ендовы смотрит на скат WI/EI).
+        if (y <= yRN + 0.02 && y >= ySMid - 0.02
+            && x >= xW1 - (y - ySMid) - 0.05
+            && x <= xE0 + (y - ySMid) + 0.05) return zSM(y);
+        return Ze;
       };
       // Навес: один светильник в центре западного рукава (парковка), не пара W+N.
       const parkX = (x0 + xArm) * 0.5;
       const parkY = (y0 + y1) * 0.5;
-      // Южный настил + карман у гостиной/коридора (стол S05 ~5.6, 7.9).
+      const parkZ = under(Ze);
+      // Южный настил — центр настила. Карман — над столом S05 (5,57; 7,90), не центр прямоугольника.
       const terrX = (TERRACE[0] + TERRACE[2]) * 0.5;
       const terrY = (TERRACE[1] + TERRACE[3]) * 0.5;
-      const pocketX = (2.835 + TERRACE[2]) * 0.5;
-      const pocketY = (TERRACE[3] + 9.40) * 0.5;
+      const pocketX = 5.566;
+      const pocketY = 7.902;
       // Крыльцо: центр под козырьком (настил с 17,8, козырёк с yN≈19,0 — не середина всего настила).
-      // Конёк козырька высокий — вешать не выше floor+3,1 (ночной reach ~4,5).
       const porchX = (0.181 + 7.781) * 0.5;
       const porchY = (CARPORT_N_EAVE_Y + 19.778) * 0.5;
-      const hang = (sof, floorY) => Math.min(sof, floorY + 3.1);
       api.addRoomCeilingLights([
         {
           name: "Навес-парковка",
@@ -1370,19 +1377,20 @@ export function buildVariant31d(api) {
         {
           name: "Терраса",
           x: terrX, y: terrY,
-          outdoor: true, floorY: TERRACE_TOP, lightY: hang(sofZ(terrX, terrY), TERRACE_TOP),
+          outdoor: true, floorY: TERRACE_TOP, lightY: under(roofTop(terrX, terrY)),
           distance: 4.2, intensity: 14,
         },
         {
           name: "Терраса-карман",
-          x: pocketX, y: pocketY,
-          outdoor: true, floorY: TERRACE_TOP, lightY: hang(sofZ(pocketX, pocketY), TERRACE_TOP),
-          distance: 4.2, intensity: 14,
+          x: pocketX, y: pocketY, span: 2.4,
+          // Стол под плитой перекрытия (низ CEIL_BOT), не под скатом: скат выше плиты, плафон уходил в кровлю.
+          outdoor: true, floorY: TERRACE_TOP, lightY: CEIL_BOT - 0.07,
+          distance: 4.6, intensity: 14,
         },
         {
           name: "Крыльцо",
           x: porchX, y: porchY,
-          outdoor: true, floorY: TERRACE_TOP, lightY: hang(sofZ(porchX, porchY), TERRACE_TOP),
+          outdoor: true, floorY: TERRACE_TOP, lightY: under(roofTop(porchX, porchY)),
           distance: 3.8, intensity: 12,
         },
       ]);

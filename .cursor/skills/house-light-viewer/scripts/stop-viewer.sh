@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Останавливает 3D-вьювер на порту 8766. Чужие процессы не трогает.
 set -euo pipefail
+# systemctl stop не даёт Restart=always тут же поднять процесс снова.
+if systemctl --user cat house-light-viewer.service >/dev/null 2>&1; then
+  systemctl --user stop house-light-viewer.service || true
+fi
 killed=0
 while read -r pid cmd; do
   case "$cmd" in

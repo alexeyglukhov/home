@@ -3,7 +3,7 @@
  * Сборка по кадрам (pump): без longtask 1s+ на первом входе.
  * Исходники скрываются только после готовой пачки; LOD смотрит _tourBatchHidden.
  */
-import { mergeGeometries } from "./vendor/utils/BufferGeometryUtils.rel.js";
+import { mergeGeometries } from "./vendor/utils/BufferGeometryUtils.js";
 
 function mapSig(tex) {
   if (!tex) return "-";

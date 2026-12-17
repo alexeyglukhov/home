@@ -29946,9 +29946,13 @@ class WebGLRenderer {
 						const materialProperties = properties.get( material );
 						const program = materialProperties.currentProgram;
 
-						if ( program.isReady() ) {
+						// Нет программы — не бросать: иначе промис compileAsync не резолвится.
+						try {
 
-							// remove any programs that report they're ready to use from the list
+							if ( ! program || program.isReady() ) materials.delete( material );
+
+						} catch ( e ) {
+
 							materials.delete( material );
 
 						}
