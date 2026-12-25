@@ -98,6 +98,12 @@ function packMaterial(mat, imageList, imageMap, transfer) {
     aoMap: -1,
     emissive: mat.emissive?.isColor ? mat.emissive.getHex() : 0,
     emissiveIntensity: mat.emissiveIntensity ?? 1,
+    // MeshPhysicalMaterial: без transmission стекло душа становится глухой плитой.
+    transmission: typeof mat.transmission === "number" ? mat.transmission : 0,
+    ior: typeof mat.ior === "number" ? mat.ior : 1.5,
+    thickness: typeof mat.thickness === "number" ? mat.thickness : 0,
+    clearcoat: typeof mat.clearcoat === "number" ? mat.clearcoat : 0,
+    clearcoatRoughness: typeof mat.clearcoatRoughness === "number" ? mat.clearcoatRoughness : 0,
   };
   const addMap = (key, tex) => {
     if (!tex?.image) return;

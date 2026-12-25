@@ -490,31 +490,66 @@ export function buildVariant31d(api) {
         // Узкий простенок между панорамами — импост с нахлёстом в проёмы (без щели).
         if (prevLivPan && livPan && gap > 0.001 && gap < 0.14) {
           const ov = 0.04;
-          frameBar(cursor - ov, t0, h.a + ov, t1, h.z0, h.z1, color);
+          frameBar(cursor - ov, t0, h.a + ov, t1, h.z0 - 0.012, h.z1, color);
         } else {
           span(cursor, h.a, PLINTH, zTop);
         }
-        span(h.a, h.b, PLINTH, h.z0);
+        // Низ рамы чуть ниже подоконника: иначе низ бруска и верх стены в одной плоскости.
+        const frameBot = (h.kind === "d" || h.kind === "i") ? h.z0 : h.z0 - 0.012;
+        if (h.kind === "d" || h.kind === "i") {
+          span(h.a, h.b, PLINTH, h.z0);
+        } else {
+          // Подоконник по бокам рамы, под бруском стена ниже: верх стены не проходит сквозь раму.
+          // Грань подоконника на 4 мм от грани рамы: иначе снизу, сверху под углом, две грани в одной плоскости и низ рамы мерцает.
+          const wallPiece = (xa, ya, xb, yb, z0, z1) => {
+            if (xb <= xa + 0.0015 || yb <= ya + 0.0015 || z1 <= z0 + 0.002) return;
+            const mesh = planBox([[xa, ya], [xb, ya], [xb, yb], [xa, yb]], z0, z1, WALL_C);
+            if (!mesh) return;
+            if (interiorWall) mesh.userData.interiorWall = true;
+            else if (outward) mesh.userData.wallOutward = outward;
+          };
+          const under = frameBot - 0.004;
+          const faceGap = 0.004;
+          const lip = 0.0015;
+          if (vertical) {
+            const xa = Math.min(x0, x1);
+            const xb = Math.max(x0, x1);
+            wallPiece(xa, h.a, t0 - faceGap, h.b, PLINTH, h.z0);
+            wallPiece(t1 + faceGap, h.a, xb, h.b, PLINTH, h.z0);
+            wallPiece(t0 - faceGap, h.a, t1 + faceGap, h.b, PLINTH, under);
+            wallPiece(t0 - faceGap, h.a, t0 - lip, h.b, under, h.z0 - 0.001);
+            wallPiece(t1 + lip, h.a, t1 + faceGap, h.b, under, h.z0 - 0.001);
+          } else {
+            const ya = Math.min(y0, y1);
+            const yb = Math.max(y0, y1);
+            wallPiece(h.a, ya, h.b, t0 - faceGap, PLINTH, h.z0);
+            wallPiece(h.a, t1 + faceGap, h.b, yb, PLINTH, h.z0);
+            wallPiece(h.a, t0 - faceGap, h.b, t1 + faceGap, PLINTH, under);
+            wallPiece(h.a, t0 - faceGap, h.b, t0 - lip, under, h.z0 - 0.001);
+            wallPiece(h.a, t1 + lip, h.b, t1 + faceGap, under, h.z0 - 0.001);
+          }
+        }
         if (!livPan) span(h.a, h.b, h.z1, zTop);
         if (vertical) {
-          frameBar(t0, h.a, t1, h.a + fw, h.z0, h.z1, color);
-          frameBar(t0, h.b - fw, t1, h.b, h.z0, h.z1, color);
+          frameBar(t0, h.a, t1, h.a + fw, frameBot, h.z1, color);
+          frameBar(t0, h.b - fw, t1, h.b, frameBot, h.z1, color);
           frameBar(t0, h.a, t1, h.b, h.z1 - fw, h.z1, color);
           if (h.kind !== "d" && h.kind !== "i") {
-            frameBar(t0, h.a, t1, h.b, h.z0, h.z0 + fw, color);
-            glass(t - 0.015, h.a + fw, t + 0.015, h.b - fw, h.z0 + fw, h.z1 - fw);
+            frameBar(t0, h.a, t1, h.b, frameBot, h.z0 + fw, color);
+            // Стекло на 3 мм выше низа рамы: иначе низ стекла и верх бруска в одной плоскости.
+            glass(t - 0.015, h.a + fw, t + 0.015, h.b - fw, h.z0 + fw + 0.003, h.z1 - fw - 0.003);
           }
         } else {
           // livPan: стойки чуть ниже ригеля второго света — без общей грани.
           const jambZ1 = livPan ? h.z1 - 0.003 : h.z1;
-          frameBar(h.a, t0, h.a + fw, t1, h.z0, jambZ1, color);
-          frameBar(h.b - fw, t0, h.b, t1, h.z0, jambZ1, color);
+          frameBar(h.a, t0, h.a + fw, t1, frameBot, jambZ1, color);
+          frameBar(h.b - fw, t0, h.b, t1, frameBot, jambZ1, color);
           // У livPan верхняя перемычка на HEAD не нужна — её даёт рама второго света.
           if (!livPan) frameBar(h.a, t0, h.b, t1, h.z1 - fw, h.z1, color);
           if (h.kind !== "d" && h.kind !== "i") {
-            frameBar(h.a, t0, h.b, t1, h.z0, h.z0 + fw, color);
+            frameBar(h.a, t0, h.b, t1, frameBot, h.z0 + fw, color);
             // livPan: оставляем зазор под нижний ригель второго света (без дрожи на стыке).
-            glass(h.a + fw, t - 0.015, h.b - fw, t + 0.015, h.z0 + fw, h.z1 - fw);
+            glass(h.a + fw, t - 0.015, h.b - fw, t + 0.015, h.z0 + fw + 0.003, h.z1 - fw - 0.003);
           }
         }
         if (h.kind === "d") {
@@ -611,6 +646,11 @@ export function buildVariant31d(api) {
     [0.181, 17.814], [7.781, 17.814], [7.781, 19.778], [0.181, 19.778],
   ], PLINTH, FLOOR, FLOOR_C, false);
   markHouseFloor(markOutdoorDeck(porchDeck));
+  // Двор → восточное крыло: настил террасы кончается на наружной грани, пол комнат —
+  // на внутренней. В проёме стены пола нет, видна канава до цоколя.
+  markHouseFloor(markOutdoorDeck(planBox([
+    [8.181, 8.119], [8.361, 8.119], [8.361, 9.098], [8.181, 9.098],
+  ], PLINTH, FLOOR, FLOOR_C, false)));
 
   // Перекрытие: белая плита как у 3.1 (CEIL_BOT…CEIL_TOP) — низ не ниже балки.
   // Вырез второго света до изгиба конька гостиной (yValW). Скрывается с крышей.

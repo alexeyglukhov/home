@@ -1,13 +1,13 @@
 {
   "reason": "night-sync:v31d",
-  "t": 1797537812009,
+  "t": 1798235679104,
   "el": -10,
   "lampK": 1,
   "variant": "v31d",
   "cam": {
-    "x": 19.217,
-    "y": 4.201,
-    "z": -12.842
+    "x": 7.819,
+    "y": 3.019,
+    "z": -5.094
   },
   "lights": [
     {
@@ -659,27 +659,9 @@
       "parent": "room-ceiling-lights"
     },
     {
-      "type": "DirectionalLight",
-      "name": "",
-      "intensity": 3.8,
-      "visible": true,
-      "distance": null,
-      "castShadow": true,
-      "layers": 1,
-      "windowHome": false,
-      "roomLight": false,
-      "outdoor": false,
-      "softExterior": false,
-      "parked": false,
-      "x": 15.646,
-      "y": 50.559,
-      "z": -80.524,
-      "parent": ""
-    },
-    {
       "type": "AmbientLight",
       "name": "",
-      "intensity": 0.38,
+      "intensity": 0.028,
       "visible": true,
       "distance": null,
       "castShadow": false,
@@ -697,7 +679,7 @@
     {
       "type": "HemisphereLight",
       "name": "",
-      "intensity": 0.28,
+      "intensity": 0.02,
       "visible": true,
       "distance": null,
       "castShadow": false,
@@ -819,6 +801,24 @@
       "y": 1,
       "z": 0,
       "parent": "space-turtle-lights"
+    },
+    {
+      "type": "DirectionalLight",
+      "name": "",
+      "intensity": 0,
+      "visible": true,
+      "distance": null,
+      "castShadow": true,
+      "layers": 1,
+      "windowHome": false,
+      "roomLight": false,
+      "outdoor": false,
+      "softExterior": false,
+      "parked": false,
+      "x": -76.085,
+      "y": -45.022,
+      "z": 14.71,
+      "parent": ""
     },
     {
       "type": "PointLight",

@@ -24,7 +24,7 @@ const workerSlots = [];
 function createWorkerSlot() {
   const slot = { worker: null, pending: new Map(), failed: false };
   try {
-    const w = new Worker(new URL("./glb-parse-worker.js?v=4", import.meta.url), {
+    const w = new Worker(new URL("./glb-parse-worker.js?v=6", import.meta.url), {
       type: "module",
     });
     slot.worker = w;
@@ -90,19 +90,24 @@ function rebuildMaterial(desc, images) {
   if (!desc) {
     return new THREE.MeshStandardMaterial({ color: 0xcccccc });
   }
+  const transmission = desc.transmission ?? 0;
+  // Настоящее transmission рисует всю сцену второй раз: кадр падает примерно до 20 FPS.
+  // Стекло душа оставляем прозрачным обычным материалом, без этого второго прохода.
+  const glass = transmission > 0.01;
   const mat = new THREE.MeshStandardMaterial({
     name: desc.name || "",
     color: desc.color ?? 0xffffff,
-    metalness: desc.metalness ?? 0,
-    roughness: desc.roughness ?? 1,
-    opacity: desc.opacity ?? 1,
-    transparent: !!desc.transparent,
+    metalness: glass ? 0 : (desc.metalness ?? 0),
+    roughness: glass ? Math.min(desc.roughness ?? 0.08, 0.12) : (desc.roughness ?? 1),
+    opacity: glass ? Math.min(desc.opacity ?? 1, 0.28) : (desc.opacity ?? 1),
+    transparent: glass || !!desc.transparent,
     side: desc.side ?? THREE.FrontSide,
-    depthWrite: desc.depthWrite !== false,
+    depthWrite: glass ? false : desc.depthWrite !== false,
     flatShading: !!desc.flatShading,
     emissive: desc.emissive ?? 0,
     emissiveIntensity: desc.emissiveIntensity ?? 1,
   });
+  if (glass) mat.userData.showerGlass = true;
   const bind = (key, idx) => {
     if (idx == null || idx < 0) return;
     const img = images[idx];
@@ -148,7 +153,10 @@ function rebuildMesh(spec, materials) {
   mesh.name = spec.name || "";
   mesh.matrixAutoUpdate = false;
   mesh.matrix.fromArray(spec.matrix);
-  mesh.castShadow = !!spec.castShadow;
+  const glass = (Array.isArray(material) ? material : [material]).some(
+    (m) => m && (m.userData?.showerGlass || (m.transmission || 0) > 0.5),
+  );
+  mesh.castShadow = glass ? false : !!spec.castShadow;
   mesh.receiveShadow = !!spec.receiveShadow;
   mesh.frustumCulled = spec.frustumCulled !== false;
   return mesh;

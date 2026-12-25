@@ -5,7 +5,7 @@ import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=4";
 import { prepareCarModel, isCarCatalogId, carTireMinY } from "./car-prepare.js?v=8";
-import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=2";
+import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=4";
 import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
 import {
   prepareMonitorModel,
@@ -16,7 +16,7 @@ import {
   parseGlbInWorker,
   unpackGlbPayload,
   glbWorkerAvailable,
-} from "./glb-parse-client.js?v=6";
+} from "./glb-parse-client.js?v=9";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
@@ -5433,7 +5433,9 @@ export function createTourFurniturePlace(opts) {
     const seq = ++loadSeq;
     await ensureModelMeta();
     if (seq !== loadSeq) return;
-    while (placed.children.length) placed.remove(placed.children[0]);
+    while (placed.children.length) {
+      placed.remove(placed.children[0]);
+    }
     records.length = 0;
     layoutItemsCache = [];
     undoStack.length = 0;

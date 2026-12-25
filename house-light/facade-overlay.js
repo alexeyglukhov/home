@@ -481,7 +481,10 @@ function cladBand(face, u0, u1, zBot, zTop, color, proud = 0) {
     if (a > cursor + 0.03) placeCladRun(face, cursor, a, zBot, zTop, color, proud);
     const zLo = op.z0;
     if (zLo > zBot + 0.025) {
-      const topBelow = Math.min(zLo, zTop);
+      // Не поднимать зашивку до низа проёма: у двери это плоскость пола,
+      // у окна — низ рамы. Общая плоскость мерцает.
+      const cap = zLo - 0.004;
+      const topBelow = Math.min(cap, zTop);
       if (topBelow > zBot + 0.025) face.place(a, b, zBot, topBelow, color, proud);
     }
     placeCladAboveOp(face, a, b, op, zBot, zTop, color, proud);
@@ -665,7 +668,9 @@ function punched(face, u0, u1, z0, z1, color, proud = 0) {
     if (left - cursor > 0.03) face.place(cursor, left, z0, z1, color, proud);
     const ha = Math.max(op.u0, u0);
     const hb = Math.min(op.u1, u1);
-    const top = Math.min(op.z0, z1);
+    let top = Math.min(op.z0, z1);
+    // Верх пояса под проёмом чуть ниже низа двери/окна — без общей плоскости.
+    if (op.z0 > PLINTH_Z + 0.05) top = Math.min(top, op.z0 - 0.004);
     const bot = Math.max(op.z1, z0);
     if (top - z0 > 0.03) face.place(ha, hb, z0, top, color, proud);
     if (z1 - bot > 0.03) face.place(ha, hb, bot, z1, color, proud);

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { OVERLAY_FIELD, DARK_CLAD, WOOD_OAK } from "./facade-overlay.js?v=105";
+import { OVERLAY_FIELD, DARK_CLAD, WOOD_OAK } from "./facade-overlay.js?v=110";
 
 /** Светло-бежевый внутри дома (перегородки и внутренняя грань контура). */
 export const INTERIOR_WALL_HEX = 0xe8dfd0;
@@ -1999,11 +1999,11 @@ export function syncInteriorSurfaces(root, {
       mat.needsUpdate = true;
     }
     mat.color.setHex(obj.userData.baseColor != null ? obj.userData.baseColor : FLOOR_SLAB_HEX);
-    // Плита почти в одной плоскости с подложкой. После включения плитки она
-    // оказывается ближе к камере и закрывает чертёж. Уводим плиту в глубину,
-    // подложка остаётся сверху — как до рисования пола.
-    mat.polygonOffset = true;
-    mat.polygonOffsetFactor = 4;
-    mat.polygonOffsetUnits = 16;
+    // Подложка на 2 мм выше плиты и со своим сдвигом к камере. Большой увод
+    // плиты в глубину на скользящем угле прячет её за цоколь: вместо белого
+    // чертежа виден тёмный цоколь в тени снятой крыши.
+    mat.polygonOffset = false;
+    mat.polygonOffsetFactor = 0;
+    mat.polygonOffsetUnits = 0;
   });
 }

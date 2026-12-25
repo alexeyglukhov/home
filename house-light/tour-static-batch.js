@@ -33,6 +33,9 @@ export function materialBatchKey(mat) {
     mapSig(mat.metalnessMap),
     mapSig(mat.aoMap),
     mapSig(mat.emissiveMap),
+    mat.envMap ? mat.envMap.uuid : "-",
+    (mat.envMapIntensity ?? 1).toFixed(2),
+    mat.name || "",
   ].join("|");
 }
 
@@ -122,8 +125,9 @@ export function createTourStaticBatch(THREE) {
     root.traverse((obj) => {
       if (!obj.isMesh || !obj.visible) return;
       if (!obj.geometry) return;
+      if (obj.isReflector || obj.userData?.mirrorReflector) return;
       if (obj.userData?.selectHelper) return;
-      if (/select|helper|ghost|reticle|batch/i.test(obj.name || "")) return;
+      if (/select|helper|ghost|reticle|batch|mirror-reflector/i.test(obj.name || "")) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       if (mats.length !== 1 || !mats[0]) {
         skipped += 1;
@@ -131,6 +135,18 @@ export function createTourStaticBatch(THREE) {
       }
       const mat = mats[0];
       if (mat.transparent && (mat.opacity ?? 1) < 0.35) {
+        skipped += 1;
+        return;
+      }
+      // Стекло с пропусканием света нельзя клеить в общую пачку: иначе экскурсия
+      // рисует огромный прозрачный кусок и может встать.
+      if ((mat.transmission || 0) > 0.01) {
+        skipped += 1;
+        return;
+      }
+      // Зеркала не клеить: иначе круглое M01 и двери W10 становятся одной пачкой
+      // на весь дом, а исходные гранёные нормали M01 в правке расходятся с туром.
+      if (mat.envMap && (mat.metalness ?? 0) > 0.9 && (mat.roughness ?? 1) < 0.08) {
         skipped += 1;
         return;
       }
