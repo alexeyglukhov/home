@@ -813,6 +813,10 @@ export function createTourFurniturePlace(opts) {
   const lastPointerNdc = { x: 0, y: 0, ok: false };
 
   const raycaster = new THREE.Raycaster();
+  // Ночью интерьер снимают со слоя 0 и оставляют на слоях комнатного/уличного света.
+  // Луч выбора по умолчанию видит только слой 0 — днём мебель ловится, ночью нет.
+  raycaster.layers.enable(1);
+  raycaster.layers.enable(2);
   const placed = new THREE.Group();
   placed.name = "tour-furniture-placed";
   bucket.add(placed);
@@ -5098,6 +5102,7 @@ export function createTourFurniturePlace(opts) {
     const holder = new THREE.Group();
     holder.userData.tourFurn = true;
     holder.userData.furnId = data.uid;
+    holder.userData.furnItemId = data.id;
     const fastLoad = !!holdOpts.fastLoad;
     // seat при identity (ещё не в holder)
     model.position.set(0, 0, 0);

@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>pose</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three.module.js" } }</script>
+<style>html,body{margin:0;background:#8aa} canvas{display:block}</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from "../vendor/three.module.js";
+import { GLTFLoader } from "../vendor/GLTFLoader.js";
+import { MeshoptDecoder } from "../vendor/meshopt_decoder.module.js";
+
+const mode = new URLSearchParams(location.search).get("m") || "a";
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8aa0b8);
+const camera = new THREE.PerspectiveCamera(35, innerWidth/innerHeight, 0.05, 20);
+camera.position.set(0.4, 1.2, 2.8);
+camera.lookAt(0, 0.95, 0);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 1.4);
+key.position.set(1.2, 2.2, 2.4);
+scene.add(key);
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+const load = (url) => new Promise((res, rej) => loader.load(url, res, undefined, rej));
+
+function restQuats(root) {
+  const rest = new Map();
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    if (obj.isBone || /^mixamorig/i.test(obj.name || "")) rest.set(obj.name, obj.quaternion.clone());
+  });
+  return rest;
+}
+
+function retarget(clip, sourceRoot, targetRoot, sourceRest, targetRest, mode) {
+  const tracks = [];
+  const srcAnim = new THREE.Quaternion();
+  const out = new THREE.Quaternion();
+  const srcInv = new THREE.Quaternion();
+  for (const track of clip.tracks) {
+    if (!track.name.endsWith(".quaternion")) continue;
+    const name = track.name.split(".")[0];
+    const srcBone = sourceRoot.getObjectByName(name);
+    const tgtBone = targetRoot.getObjectByName(name);
+    if (!srcBone || !tgtBone) continue;
+    const srcR = sourceRest.get(srcBone.name);
+    const tgtR = targetRest.get(tgtBone.name);
+    if (!srcR || !tgtR) continue;
+    srcInv.copy(srcR).invert();
+    const values = [];
+    for (let i = 0; i < track.values.length; i += 4) {
+      srcAnim.set(track.values[i], track.values[i+1], track.values[i+2], track.values[i+3]);
+      if (mode === "a") out.copy(tgtR).multiply(srcInv).multiply(srcAnim);
+      else if (mode === "b") out.copy(srcAnim).multiply(srcInv).multiply(tgtR);
+      else if (mode === "c") out.copy(tgtR).multiply(srcAnim).multiply(srcInv);
+      else out.copy(srcAnim);
+      values.push(out.x, out.y, out.z, out.w);
+    }
+    tracks.push(new THREE.QuaternionKeyframeTrack(tgtBone.name + ".quaternion", Array.from(track.times), values));
+  }
+  return new THREE.AnimationClip("idle", clip.duration, tracks);
+}
+
+const girl = await load("../models/sophie.glb?v=1");
+const idleUrl = new URLSearchParams(location.search).get("clip") || "../models/sophie-idle.glb?v=1";
+const idle = await load(idleUrl);
+const model = girl.scene;
+model.traverse((o) => {
+  if (!o.isMesh) return;
+  const mats = Array.isArray(o.material) ? o.material : [o.material];
+  for (const m of mats) { if (m) { m.metalness = 0.03; m.roughness = 0.64; } }
+});
+const box = new THREE.Box3().setFromObject(model);
+const size = box.getSize(new THREE.Vector3());
+const scale = 1.68 / size.y;
+model.scale.setScalar(scale);
+model.position.y = -box.min.y * scale;
+scene.add(model);
+const targetRest = restQuats(model);
+const sourceRest = restQuats(idle.scene);
+const clip = retarget(idle.animations[0], idle.scene, model, sourceRest, targetRest, mode);
+const mixer = new THREE.AnimationMixer(model);
+mixer.clipAction(clip).play();
+mixer.update(Number(new URLSearchParams(location.search).get('t') || 0));
+window.__ready = true;
+window.__info = { mode, tracks: clip.tracks.length, sourceRest: sourceRest.size, targetRest: targetRest.size };
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+</script>
+</body>
+</html>

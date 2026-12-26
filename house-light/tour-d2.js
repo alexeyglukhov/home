@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { createNavMask } from "./tour-nav-mask.js?v=17";
 
 const HOUSE_DX = -1;
-const EYE = 1.75; // высота взгляда от пола
+const EYE = 1.50; // высота взгляда от пола: верх дверей 1.88 м, запас над головой
 const WALK = 1.30;
 const LOOK = 3;
 /** Мин. дистанция до непроходимого (стены, шкафы, забор…) — упор не до грани. */
@@ -44,8 +44,10 @@ const CORNER_ZONE = 0.28;
 /** Промежуточные точки хода: slide() режет сдвиг кадра на куски не длиннее этого. */
 const SLIDE_CHUNK = 0.025;
 const JAMB_EDGE = 0.70;
-const PITCH_MIN = -75 * Math.PI / 180;
-const PITCH_MAX = 80 * Math.PI / 180;
+const PITCH_MIN = -82 * Math.PI / 180;
+const PITCH_MAX = 89 * Math.PI / 180;
+const LOOK_DOWN_FWD = 0.18;
+const LOOK_DOWN_FROM = -0.16;
 const START = { x: -8.80, y: 12.220 };
 const G = 9.8;
 const JUMP_H = 0.70;
@@ -4251,11 +4253,40 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     return [px, py];
   }
 
+  function lookDownShift() {
+    if (entryFlight || pitch >= LOOK_DOWN_FROM) return 0;
+    const span = Math.max(0.05, LOOK_DOWN_FROM - PITCH_MIN);
+    const t = Math.min(1, Math.max(0, (LOOK_DOWN_FROM - pitch) / span));
+    return LOOK_DOWN_FWD * t * t * (3 - 2 * t);
+  }
+
   function place() {
     const cp = Math.cos(pitch);
     look.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp).multiplyScalar(LOOK);
-    pos.set(e, eye, n);
+    let camE = e;
+    let camN = n;
+    const shift = lookDownShift();
+    if (shift > 0.001) {
+      const wantE = e + Math.sin(yaw) * shift;
+      const wantN = n + Math.cos(yaw) * shift;
+      const [pe, pn] = pushOut(wantE, wantN);
+      // Камера уходит вперёд, но не в стену: иначе взгляд вниз протыкает перегородку.
+      if (Math.hypot(pe - wantE, pn - wantN) < 0.04) {
+        camE = pe;
+        camN = pn;
+      } else {
+        camE = e + (pe - e) * 0.35;
+        camN = n + (pn - n) * 0.35;
+      }
+    }
+    pos.set(camE, eye, camN);
     camera.position.copy(pos);
+    camera.userData.tourEyeE = e;
+    camera.userData.tourEyeN = n;
+    camera.userData.tourMoving = held.has("ArrowUp") || held.has("KeyW")
+      || held.has("ArrowDown") || held.has("KeyS")
+      || held.has("ArrowLeft") || held.has("KeyA")
+      || held.has("ArrowRight") || held.has("KeyD");
     controls.target.copy(pos).add(look);
     camera.lookAt(controls.target);
   }

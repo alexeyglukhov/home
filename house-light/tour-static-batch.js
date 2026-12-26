@@ -13,6 +13,16 @@ function mapSig(tex) {
   return `${tex.uuid}:${w}x${h}`;
 }
 
+function mirrorFurniture(obj) {
+  let cur = obj;
+  while (cur) {
+    const id = cur.userData?.furnItemId || "";
+    if (id === "M01" || id === "W09" || id === "W10") return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
 /** Ключ пачки: текстуры/PBR, не uuid материала (клоны стульев иначе не склеиваются). */
 export function materialBatchKey(mat) {
   if (!mat) return "null";
@@ -126,6 +136,12 @@ export function createTourStaticBatch(THREE) {
       if (!obj.isMesh || !obj.visible) return;
       if (!obj.geometry) return;
       if (obj.isReflector || obj.userData?.mirrorReflector) return;
+      // Рама и тумба зеркала тоже остаются отдельными: в пачке их не спрятать
+      // на кадр отражения, и сзади камера видит тёмный диск вместо комнаты.
+      if (mirrorFurniture(obj)) {
+        skipped += 1;
+        return;
+      }
       if (obj.userData?.selectHelper) return;
       if (/select|helper|ghost|reticle|batch|mirror-reflector/i.test(obj.name || "")) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];

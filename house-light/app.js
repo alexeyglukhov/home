@@ -5,6 +5,8 @@ import { KTX2Loader } from "./vendor/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { mergeVertices } from "./vendor/utils/BufferGeometryUtils.js";
 import { ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=4";
+import { createMirrorReflect } from "./furniture-mirror-reflect.js?v=37";
+import { createTourGirl } from "./tour-girl.js?v=65";
 import geo from "./geometry.js?v=21";
 import { FURNITURE_LINES } from "./furniture-sketch.js?v=4";
 import { FURNITURE_D } from "./furniture-d.js?v=7";
@@ -20,11 +22,11 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=45";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=216";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=135";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=188";
-import { createTourStaticBatch } from "./tour-static-batch.js?v=9";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=195";
+import { createTourStaticBatch } from "./tour-static-batch.js?v=10";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=75";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=294";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=296";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel, carTireMinY } from "./car-prepare.js?v=8";
 import { mountSpaceTurtle } from "./space-turtle.js?v=36";
@@ -248,6 +250,21 @@ controls.update();
 // На Android PMREM часто валит контекст до первого кадра дома.
 if (!IS_LITE) ensureMirrorEnvMap(renderer);
 
+const mirrorFogDay = new THREE.Color(0xc4bdb2);
+const mirrorFogNight = new THREE.Color(0x2c333c);
+const mirrorReflect = createMirrorReflect({
+  scene,
+  renderer,
+  camera,
+  isLite: IS_LITE,
+  fogColor: () => {
+    const el = typeof sunElevation === "number" ? sunElevation : 20;
+    const k = Math.max(0, Math.min(1, (4 - el) / 8));
+    return mirrorFogDay.clone().lerp(mirrorFogNight, k);
+  },
+});
+const tourGirl = IS_LITE ? null : createTourGirl({ scene, ground: (e, n) => walkGround(e, n) });
+
 const FILL_LIGHT = 0.38;
 const SKY_LIGHT = 0.28;
 const fillLight = new THREE.AmbientLight(0xffffff, FILL_LIGHT);
@@ -274,6 +291,8 @@ const SUN_SHADOW_FOCUS = new THREE.Vector3(-2, 1, -7.5);
   sc.near = 1;
   sc.far = 180;
   sc.updateProjectionMatrix();
+  // Девушка экскурсии на слое 3: в кадр не попадает, тень должна быть.
+  sc.layers.enable(3);
 }
 scene.add(sun);
 scene.add(sun.target);
@@ -1088,6 +1107,34 @@ function tourMotionBusy() {
     _tourShadowStep.copy(camera.position);
   }
   return lookBusy || moved || tourBootJobs.length > 0;
+}
+
+function refreshGirlShadow(now) {
+  if (!tourGirl?.root?.visible || !renderer?.shadowMap) return;
+  if (now - _girlShadowAt < 120) return;
+  _girlShadowAt = now;
+  let any = false;
+  if (sun?.castShadow && sun.intensity > 0.05 && sun.shadow) {
+    sun.shadow.needsUpdate = true;
+    any = true;
+  } else {
+    const girl = tourGirl.root.position;
+    let best = null;
+    let bestD = Infinity;
+    for (const spot of nightShadowSpots) {
+      if (!spot.visible || !(spot.intensity > 0.05) || !spot.castShadow || !spot.shadow) continue;
+      const d = spot.position.distanceToSquared(girl);
+      if (d < bestD) {
+        bestD = d;
+        best = spot;
+      }
+    }
+    if (best?.shadow) {
+      best.shadow.needsUpdate = true;
+      any = true;
+    }
+  }
+  if (any) renderer.shadowMap.needsUpdate = true;
 }
 
 function pumpOneTourShadow() {
@@ -2180,6 +2227,7 @@ function applySun(geo) {
   const { az, el } = sunPosition(year, month, day, hour, minute, geo.lat, geo.lon);
   const moonState = moonPosition(year, month, day, hour, minute, geo.lat, geo.lon);
   sunElevation = el;
+  if (_prewarmDisplayEl != null) _prewarmDisplayEl = el;
   const azR = (az * Math.PI) / 180;
   const elR = (el * Math.PI) / 180;
   const up = Math.sin(elR);
@@ -3184,6 +3232,7 @@ function applyRoomLitReceivers(root) {
   if (!root) return;
   root.traverse((o) => {
     if (!o.isMesh) return;
+    if (o.userData?.tourGirl) return;
     // Вернуть материалы после старых night-unlit экспериментов.
     if (o.userData._dayLitMat && o.material === o.userData._nightUnlitMat) {
       o.material = o.userData._dayLitMat;
@@ -3292,6 +3341,7 @@ function sealExteriorFromRoomLights() {
 function setInteriorReceivesWorldLight(daytime) {
   scene.traverse((o) => {
     if (!o.isMesh) return;
+    if (o.userData?.tourGirl) return;
     if (o.userData?.exteriorNoRoomLit || meshBlocksRoomLit(o)) {
       o.layers.set(0);
       return;
@@ -3603,6 +3653,7 @@ function ensureNightShadowPool() {
     spot.shadow.radius = 2.1;
     spot.shadow.camera.near = 0.25;
     spot.shadow.camera.far = 5.5;
+    spot.shadow.camera.layers.enable(3);
     spot.shadow.camera.updateProjectionMatrix();
     const target = new THREE.Object3D();
     nightShadowRoot.add(spot);
@@ -4402,6 +4453,14 @@ function syncInteriorLights(force = false) {
 const interiorLightJobs = [];
 /** Пока собираем второй набор шейдеров, кадр не рисуем — иначе вспыхнет чужое время суток. */
 let _holdFrameRender = false;
+let _bootPictureHeld = false;
+/** Пользователь уже крутил вид, пока шла загрузка: финальный placeCamera его не сбрасывает. */
+let _bootUserOrbited = false;
+/** Пока прогрев дня/ночи держит другой набор ламп, живой кадр рисует это время. */
+let _prewarmDisplayEl = null;
+let _prewarmCompileEl = null;
+let _prewarmTarget = null;
+let _girlShadowAt = 0;
 let _interiorLightBusy = false;
 let _lastLampK = NaN;
 let _pendingShadowOn = false; // unused: castShadow больше не гасим на ночь
@@ -4479,7 +4538,14 @@ async function compileHeldScene() {
   while (!settled && performance.now() - t0 < 8000) {
     await new Promise((r) => setTimeout(r, 50));
     if (settled) break;
-    try { renderer.render(scene, camera); } catch (err) {
+    // Скрытый буфер добивает линковку. Живой кадр в это время рисует текущее время суток.
+    try {
+      if (!_prewarmTarget) _prewarmTarget = new THREE.WebGLRenderTarget(64, 64);
+      const prevTarget = renderer.getRenderTarget();
+      renderer.setRenderTarget(_prewarmTarget);
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(prevTarget);
+    } catch (err) {
       console.warn("prewarm render", err);
       break;
     }
@@ -4487,9 +4553,68 @@ async function compileHeldScene() {
   if (settled) await pending;
 }
 
+function sceneProgramsPending() {
+  if (!renderer?.properties || !scene) return 0;
+  let pending = 0;
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.visible) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      const prog = renderer.properties.get(mat)?.currentProgram;
+      if (prog && typeof prog.isReady === "function" && !prog.isReady()) pending += 1;
+    }
+  });
+  return pending;
+}
+
+async function waitScenePrograms(ms = 5000) {
+  const t0 = performance.now();
+  while (performance.now() - t0 < ms) {
+    if (!sceneProgramsPending()) return;
+    await yieldFrames(1);
+  }
+}
+
+function applyPrewarmLightSet(el) {
+  sunElevation = el;
+  syncInteriorLights(true);
+}
+
+/**
+ * Купол — MeshBasicMaterial: свет ему не нужен, поэтому смена ламп сама
+ * программу не переключает. compile() всё равно обходит скрытые меши и
+ * ставит currentProgram на ночной NUM_SPOT_LIGHTS, пока тот ещё линкуется.
+ * Живой кадр без повторной привязки пропускает купол — остаётся clear color.
+ */
+function rebindSkyDomePrograms() {
+  if (!skyDomeRoot) return;
+  skyDomeRoot.traverse((obj) => {
+    const mat = obj.material;
+    if (!mat) return;
+    if (Array.isArray(mat)) {
+      for (const item of mat) if (item) item.needsUpdate = true;
+    } else {
+      mat.needsUpdate = true;
+    }
+  });
+}
+
+function holdDisplayLightsForFrame() {
+  if (_prewarmDisplayEl == null || _prewarmCompileEl == null) return false;
+  applyPrewarmLightSet(_prewarmDisplayEl);
+  rebindSkyDomePrograms();
+  return true;
+}
+
+function restoreCompileLightsAfterFrame() {
+  if (_prewarmCompileEl == null) return;
+  applyPrewarmLightSet(_prewarmCompileEl);
+}
+
 async function prewarmDayNightShaders() {
   if (!renderer || typeof renderer.compile !== "function" || tourActive || IS_LITE) return;
-  _holdFrameRender = true;
+  _prewarmDisplayEl = typeof sunElevation === "number" ? sunElevation : 20;
   try {
     const steps = [
       { el: 50, msg: "Свет дня…", p: 0.9 },
@@ -4499,13 +4624,15 @@ async function prewarmDayNightShaders() {
       if (sceneBusyEl && !sceneBusyEl.hidden) updateSceneBusy(step.msg, step.p);
       await yieldFrames(1);
       clearInteriorLightJobs();
-      sunElevation = step.el;
-      syncInteriorLights(true);
+      _prewarmCompileEl = step.el;
+      applyPrewarmLightSet(step.el);
       await compileHeldScene();
     }
   } catch (err) {
     console.warn("day/night shader prewarm", err);
   } finally {
+    _prewarmCompileEl = null;
+    _prewarmDisplayEl = null;
     clearInteriorLightJobs();
     try { applySun(geo); } catch (err) { console.warn("day/night restore", err); }
     clearInteriorLightJobs();
@@ -10374,7 +10501,10 @@ facadeSelect.addEventListener("change", () => {
 
 let saveTimer = 0;
 const noteFurnControl = () => tourFurniturePlace?.noteControlActivity?.();
-controls.addEventListener("start", noteFurnControl);
+controls.addEventListener("start", () => {
+  noteFurnControl();
+  if (!_bootPictureHeld) _bootUserOrbited = true;
+});
 controls.addEventListener("change", () => {
   noteFurnControl();
   clearTimeout(saveTimer);
@@ -10475,10 +10605,11 @@ async function setVariant(id) {
   const needsBuild = needsHeavy || needsLiteDefer;
   const switching = next !== viewVariant;
   const showBusy = switching || needsBuild || !_bootVariantSettled;
-  // Blocking только на сборку/шейдеры и короткий «Тени…».
-  // Мебель — нижний бар, сцена крутится (как раньше).
+  // Полноэкранный слой только пока дом ещё без готовых шейдеров.
+  // После этого картинка видна, её можно крутить, дальше нижний бар.
   if (showBusy) {
     const label = VARIANT_BUSY_LABEL[next] || next;
+    _bootPictureHeld = true;
     showSceneBusy(
       needsBuild ? `Сборка варианта ${label}…` : (!_bootVariantSettled ? "Загрузка сцены…" : "Переключение варианта…"),
       needsBuild ? 0.12 : 0.35,
@@ -10564,11 +10695,14 @@ async function setVariant(id) {
     if (showBusy) {
       updateSceneBusy(needsBuild ? "Шейдеры…" : "Готово…", needsBuild ? 0.92 : 0.95);
       await yieldFrames(needsBuild || !_bootVariantSettled ? 6 : 2);
+      await waitScenePrograms();
       _bootVariantSettled = true;
-      // Снять полноэкранный оверлей — дальше мебель с орбитой.
+      // Стены и трава уже с шейдерами: открыть картинку и орбиту.
+      _bootPictureHeld = false;
       if (sceneBusyEl) sceneBusyEl.classList.remove("blocking");
-      updateSceneBusy("Мебель…", 0.55);
       if (!tourActive) controls.enabled = true;
+      _bootUserOrbited = false;
+      updateSceneBusy("Мебель…", 0.55);
     }
     saveView();
     syncPrintSheets(viewVariant);
@@ -10584,15 +10718,44 @@ async function setVariant(id) {
         await tourFurniturePlace.onVariantChange();
       }
     }
-    // Шейдеры дня и ночи — пока полоса загрузки ещё на экране.
+    // Шейдеры дня и ночи собираем при видимой картинке: живой кадр держит текущее время.
     if (showBusy) await prewarmDayNightShaders();
+    // Зеркала: найти плоскости и прогреть шейдер отражения здесь,
+    // иначе первый подход к шкафу или M01 даёт паузу. Картинку не закрывать.
+    if (!IS_LITE && tourFurniturePlace) {
+      if (showBusy) updateSceneBusy("Зеркала…", 0.965);
+      try {
+        if (tourGirl?.ready) await tourGirl.ready;
+        if (tourGirl?.root) {
+          const girlWas = tourGirl.root.visible;
+          tourGirl.root.visible = true;
+          tourGirl.setDrawn?.(true);
+          let girlCompile = null;
+          try {
+            if (typeof renderer.compileAsync === "function") girlCompile = renderer.compileAsync(tourGirl.root, camera);
+            else renderer.compile(tourGirl.root, camera);
+          } catch (err) {
+            console.warn("girl shader", err);
+          }
+          // Сразу спрятать: иначе на видимой картинке Софи мелькнёт в осмотре.
+          tourGirl.setDrawn?.(false);
+          tourGirl.root.visible = girlWas;
+          if (girlCompile) {
+            try { await girlCompile; } catch (err) { console.warn("girl shader", err); }
+          }
+        }
+        await mirrorReflect.prewarm(() => yieldFrames(1));
+      } catch (err) {
+        console.warn("mirror prewarm", err);
+      }
+    }
     // Тени: только флаг на следующий кадр, без blocking и без renderer.compile.
     if (showBusy) {
       updateSceneBusy("Тени…", 0.97);
       await yieldFrames(1);
     }
     if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
-    // EDT nav под busy-баром (без blocking).
+    // EDT nav под нижним баром, картинка уже крутится.
     try {
       activeTour().invalidateNavPrewarm?.();
       const keepH = viewVariant === "vd1" || viewVariant === "vd3" || viewVariant === "vd4" || viewVariant === "vd6"
@@ -10603,11 +10766,14 @@ async function setVariant(id) {
       activeTour().prewarmNav?.(extra, { keepHouse: keepH });
     } catch (err) { console.warn("tour nav prewarm", err); }
     if (showBusy) {
+      _holdFrameRender = false;
+      _bootPictureHeld = false;
       forceHideSceneBusy();
       if (!tourActive) controls.enabled = true;
     }
     return true;
   } finally {
+    _bootPictureHeld = false;
     forceHideSceneBusy();
     try { syncFurnitureOrbitLock(); } catch { /* ignore */ }
     if (!tourActive) controls.enabled = true;
@@ -10815,9 +10981,75 @@ function pointInWalkPoly(px, py, poly) {
   return inside;
 }
 
+function convexWalkPoly(points) {
+  const pts = points.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (pts.length < 3) return pts;
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lower = [];
+  for (const p of pts) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper = [];
+  for (let i = pts.length - 1; i >= 0; i--) {
+    const p = pts[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+function floorWalkPoly(mesh) {
+  if (mesh.userData.walkPoly?.length >= 3) return mesh.userData.walkPoly;
+  const pos = mesh.geometry?.attributes?.position;
+  if (!pos) return null;
+  mesh.updateMatrixWorld(true);
+  const v = new THREE.Vector3();
+  let top = -Infinity;
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    if (v.y > top) top = v.y;
+  }
+  const pts = [];
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    if (v.y >= top - 0.02) pts.push([v.x, v.z]);
+  }
+  const poly = convexWalkPoly(pts);
+  mesh.userData.walkPoly = poly;
+  return poly;
+}
+
+let floorWalkCache = null;
+let floorWalkVariant = "";
+
+function floorWalkMeshes() {
+  if (floorWalkCache && floorWalkVariant === viewVariant) return floorWalkCache;
+  const list = [];
+  scene.traverse((obj) => {
+    if (!obj.isMesh || !obj.userData?.floorSlab) return;
+    if (!(obj.userData.walkTop > 0.05)) return;
+    if (!floorWalkPoly(obj)) return;
+    list.push(obj);
+  });
+  floorWalkCache = list;
+  floorWalkVariant = viewVariant;
+  return list;
+}
+
 function walkGround(e, n) {
-  let best = 0.035;
+  // Трава участка и диск земли на 0.02. Запас 0.035 поднимал шаг и персонажа над газоном.
+  let best = GROUND_DISK_Y;
   for (const mesh of walkSurfaces) {
+    const top = mesh.userData.walkTop;
+    if (!(top > best) || !shownNode(mesh)) continue;
+    if (pointInWalkPoly(e, n, mesh.userData.walkPoly)) best = top;
+  }
+  // Плита пола 3.1d помечена walkTop, но в walkSurfaces не попадала:
+  // экскурсия шла по цоколю 0.065, на полметра ниже видимого пола.
+  for (const mesh of floorWalkMeshes()) {
     const top = mesh.userData.walkTop;
     if (!(top > best) || !shownNode(mesh)) continue;
     if (pointInWalkPoly(e, n, mesh.userData.walkPoly)) best = top;
@@ -10927,15 +11159,19 @@ tourFurniturePlace = createTourFurniturePlace({
     // Мебель: нижний бар (block:false). Не поднимать blocking снова.
     if (kind === "show") {
       if (sceneBusyDepth > 0 && sceneBusyEl && !sceneBusyEl.hidden) {
-        if (sceneBusyEl.classList.contains("blocking")) sceneBusyEl.classList.remove("blocking");
+        if (!_bootPictureHeld && sceneBusyEl.classList.contains("blocking")) {
+          sceneBusyEl.classList.remove("blocking");
+        }
         updateSceneBusy(msg, progress);
         if (!tourActive) controls.enabled = true;
       } else {
-        showSceneBusy(msg, progress, { block: false, ...opts });
+        showSceneBusy(msg, progress, { block: _bootPictureHeld, ...opts });
       }
     } else if (kind === "update") {
       updateSceneBusy(msg, progress);
-      if (sceneBusyEl?.classList.contains("blocking")) sceneBusyEl.classList.remove("blocking");
+      if (!_bootPictureHeld && sceneBusyEl?.classList.contains("blocking")) {
+        sceneBusyEl.classList.remove("blocking");
+      }
     } else if (kind === "hide") {
       // Не снимать внешний depth смены варианта — setVariant сам закроет после «Тени…».
       if (sceneBusyDepth > 1) hideSceneBusy();
@@ -11198,7 +11434,7 @@ function tourEntryRayHitDist(ox, oy, oz, dx, dy, dz, maxDist) {
   return null;
 }
 
-/** Полный режим взгляда (pointer lock + мышь). По ?tour=1 — сначала preview без поворота. */
+/** Полный режим взгляда (pointer lock + мышь). Ссылка ?tour=1 тоже сразу крутит взгляд. */
 let tourLookEngaged = false;
 
 function engageTourLook() {
@@ -11247,10 +11483,39 @@ function cancelTourMerge() {
 
 function finishTourMerge() {
   const job = tourMergeJob;
+  if (!job || job.phase === "warming") return;
+  job.phase = "warming";
+  // Влёт сразу: прогрев зеркал идёт следом и картинку не закрывает.
+  startTour(job.pose, job.opts);
   tourMergeJob = null;
   closeTourMergeBar(job);
   syncTourButton();
-  if (job) startTour(job.pose, job.opts);
+  if (IS_LITE) return;
+  (async () => {
+    try {
+      if (tourGirl?.ready) await tourGirl.ready;
+      if (tourGirl?.root) {
+        const girlWas = tourGirl.root.visible;
+        tourGirl.root.visible = true;
+        tourGirl.setDrawn?.(true);
+        let girlCompile = null;
+        try {
+          if (typeof renderer.compileAsync === "function") girlCompile = renderer.compileAsync(tourGirl.root, camera);
+          else renderer.compile(tourGirl.root, camera);
+        } catch (err) {
+          console.warn("girl shader", err);
+        }
+        tourGirl.setDrawn?.(false);
+        tourGirl.root.visible = girlWas;
+        if (girlCompile) {
+          try { await girlCompile; } catch (err) { console.warn("girl shader", err); }
+        }
+      }
+      await mirrorReflect.prewarm(() => yieldFrames(1));
+    } catch (err) {
+      console.warn("mirror tour prewarm", err);
+    }
+  })();
 }
 
 /**
@@ -11301,6 +11566,7 @@ function pumpTourFurnitureMerge() {
     if (step.done) job.phase = "fly";
     return;
   }
+  if (job.phase === "warming") return;
   if (job.phase === "fly") finishTourMerge();
 }
 
@@ -11354,8 +11620,8 @@ function startTour(poseOverride = null, opts = {}) {
   controls.maxPolarAngle = Math.PI * 0.49;
   controls.enabled = false;
   tourActive = true;
-  // ?tour=1 preview: курсор виден, мышь не крутит; WASD/стрелки → полный режим
-  tourLookEngaged = opts.preview !== true;
+  // Ссылка с позой тоже сразу крутит взгляд: иначе у зеркала нельзя повернуться.
+  tourLookEngaged = true;
   document.body.classList.add("tour-active");
   document.body.classList.toggle("tour-look-engaged", tourLookEngaged);
   // near: с орбиты нельзя сразу 0.02 — polygonOffset травы/стен + огромный
@@ -11499,7 +11765,7 @@ function stopTour(restore) {
   tourActive = false;
   tourLookEngaged = false;
   syncRoomCeilingLights();
-  document.body.classList.remove("tour-active", "tour-look-engaged");
+  document.body.classList.remove("tour-active", "tour-look-engaged", "tour-pointer-locked");
   if (camera.userData._orbitNear != null && camera.userData._orbitNear >= 0.1) {
     camera.near = camera.userData._orbitNear;
   } else if (camera.near < 0.1) {
@@ -11573,18 +11839,21 @@ window.addEventListener("mousemove", (event) => {
     return;
   }
   const locked = document.pointerLockElement === renderer.domElement;
-  if (!lookPtr) {
-    lookPtr = [event.clientX, event.clientY];
-    if (!locked) return;
+  if (!lookPtr) lookPtr = [event.clientX, event.clientY];
+  // Без захвата курсор упирается в край окна, и поворот в эту сторону пропадает.
+  // movementX при захвате продолжает крутить взгляд.
+  let dx = event.movementX;
+  let dy = event.movementY;
+  if (!locked && dx === 0 && dy === 0) {
+    dx = event.clientX - lookPtr[0];
+    dy = event.clientY - lookPtr[1];
   }
-  const dx = locked ? event.movementX : event.clientX - lookPtr[0];
-  const dy = locked ? event.movementY : event.clientY - lookPtr[1];
   lookPtr = [event.clientX, event.clientY];
   if (performance.now() < tourLookIgnoreUntil) return;
   if (!locked && dx * dx + dy * dy < 4) return;
   if (dx === 0 && dy === 0) return;
-  // Отсечь единичный скачок pointerlock (сотни px).
-  if (locked && (Math.abs(dx) > 80 || Math.abs(dy) > 80)) return;
+  // Отсечь только огромный скачок pointerlock, обычный быстрый поворот не глотать.
+  if (locked && (Math.abs(dx) > 280 || Math.abs(dy) > 280)) return;
   noteFurnControl();
   if (Math.abs(dx) + Math.abs(dy) > 1.5) {
     tourLookBurstUntil = performance.now() + 220;
@@ -11694,6 +11963,7 @@ window.addEventListener("keydown", (event) => {
     noteFurnControl();
     // WASD / стрелки: из preview по ссылке — полный режим (курсор скрыт, lock, взгляд)
     engageTourLook();
+    tryRequestTourPointerLock();
     activeTour().setMove(event.code, true);
   }
 });
@@ -11709,8 +11979,10 @@ document.addEventListener("pointerlockchange", () => {
   const locked = document.pointerLockElement === renderer.domElement;
   if (locked) {
     tourPointerLocked = true;
+    document.body.classList.add("tour-pointer-locked");
     return;
   }
+  document.body.classList.remove("tour-pointer-locked");
   if (tourPointerLocked && tourActive) {
     tourPointerLocked = false;
     // Каталог (M) открыт — не стопать экскурсию.
@@ -11778,13 +12050,18 @@ window.addEventListener("wheel", (event) => {
 tourButton.addEventListener("click", () => {
   if (tourMergeJob) cancelTourMerge();
   else if (tourActive) stopTour(true);
-  else requestTour();
+  else {
+    // Захват курсора только из жеста. Поздний таймер браузер отклоняет,
+    // и у края окна мышь перестаёт крутить взгляд.
+    try { renderer.domElement.requestPointerLock?.(); } catch { /* жест уже кончился */ }
+    requestTour();
+  }
 });
 
 void (async () => {
   await setVariant(pendingVariant);
   // Восстановленный ракурс (в т.ч. пан ПКМ) не сбрасываем к якорю варианта.
-  if (!restoredCamera) placeCamera(viewVariant, "side");
+  if (!restoredCamera && !_bootUserOrbited) placeCamera(viewVariant, "side");
   else saveView();
 })();
 dateInput.addEventListener("input", () => {
@@ -11978,6 +12255,7 @@ function frame() {
     frameHandle = requestAnimationFrame(frame);
     return;
   }
+  const heldDisplayLights = holdDisplayLightsForFrame();
   const now = performance.now();
   const dt = tourStamp ? Math.min(0.05, (now - tourStamp) / 1000) : 0;
   tourStamp = now;
@@ -12100,7 +12378,15 @@ function frame() {
   pumpOneTourShadow();
   if (spaceTurtleApi) spaceTurtleApi.tick(dt);
   try {
+    try {
+      tourGirl?.update(camera, dt, tourActive && !activeTour()?.entryFlight);
+    } catch (err) { console.warn("girl", err); }
+    refreshGirlShadow(now);
+    try { mirrorReflect.update(); } catch (err) { console.warn("mirror", err); }
+    try { tourGirl?.prepareShadow?.(); } catch (err) { console.warn("girl shadow", err); }
     renderer.render(scene, camera);
+    try { tourGirl?.restoreHead?.(); } catch (err) { console.warn("girl head", err); }
+    if (heldDisplayLights) restoreCompileLightsAfterFrame();
     // На Android/SwiftShader getError() часто «липкий» ложный — не гасить сцену оверлеем.
     // Реальная смерть контекста — webglcontextlost.
     if (IS_LITE && glOkFrames < 3) {
@@ -12117,6 +12403,7 @@ function frame() {
       if (glOkFrames === 8) sessionStorage.removeItem(GL_RETRY_KEY);
     }
   } catch (err) {
+    if (heldDisplayLights) restoreCompileLightsAfterFrame();
     glAlive = false;
     console.warn("render failed", err);
     showGlBlocked(String(err?.message || err));
@@ -12144,6 +12431,7 @@ window.__house = {
   tourFurnObstacleCount: () => activeTour()?.countObstacles?.("furn-wall") ?? -1,
   navPrewarmed: () => !!activeTour()?.navPrewarmed,
   scheduleTourNavPrewarm: () => scheduleTourNavPrewarm(0),
+  mirrors: () => mirrorReflect.stats(),
 };
 furnitureCatalogApi = mountFurnitureCatalog({
   lite: IS_LITE,
@@ -12455,7 +12743,7 @@ async function makeStyleThumbs() {
 // Задержка — чтобы каталог мебели и ленивые коллайдеры успели подняться.
 if (tourPoseFromUrl) {
   window.setTimeout(() => {
-    if (!tourActive && tourPoseFromUrl) requestTour(tourPoseFromUrl, { preview: true });
+    if (!tourActive && tourPoseFromUrl) requestTour(tourPoseFromUrl);
   }, 400);
 }
 

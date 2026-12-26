@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>girl preview</title>
+<script type="importmap">
+{ "imports": { "three": "../vendor/three.module.js" } }
+</script>
+<style>
+  html, body { margin: 0; background: #889; }
+  canvas { display: block; }
+</style>
+</head>
+<body>
+<script type="module">
+import * as THREE from "../vendor/three.module.js";
+import { GLTFLoader } from "../vendor/GLTFLoader.js";
+import { MeshoptDecoder } from "../vendor/meshopt_decoder.module.js";
+
+const params = new URLSearchParams(location.search);
+const file = params.get("f") || "Claire.glb";
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x8aa0b8);
+const camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.05, 20);
+camera.position.set(0, 1.15, 2.6);
+camera.lookAt(0, 0.95, 0);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x445566, 1.1));
+const key = new THREE.DirectionalLight(0xffffff, 1.4);
+key.position.set(1.2, 2.2, 2.4);
+scene.add(key);
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+loader.load("./chars/" + file, (gltf) => {
+  const model = gltf.scene;
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  const scale = 1.68 / Math.max(0.2, size.y);
+  model.scale.setScalar(scale);
+  model.position.y = -box.min.y * scale;
+  model.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m) continue;
+      m.metalness = 0.04;
+      m.roughness = 0.62;
+      m.envMapIntensity = 0.4;
+    }
+  });
+  scene.add(model);
+  window.__ready = true;
+  window.__info = { file, size: size.toArray(), scale, anims: gltf.animations.map((a) => a.name) };
+});
+renderer.setAnimationLoop(() => renderer.render(scene, camera));
+</script>
+</body>
+</html>
