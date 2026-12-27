@@ -6,12 +6,12 @@ import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { selectVisibleParts, selectFootParts, isGeometricHelper } from "./furniture-visible-bounds.js?v=4";
 import { prepareCarModel, isCarCatalogId, carTireMinY } from "./car-prepare.js?v=8";
 import { prepareMirrorFurniture, needsMirrorPrep } from "./furniture-mirror-prep.js?v=4";
-import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
+import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=9";
 import {
   prepareMonitorModel,
   isMonitorCatalogId,
   tickMonitorCartoon,
-} from "./monitor-cartoon.js?v=7";
+} from "./monitor-cartoon.js?v=8";
 import {
   parseGlbInWorker,
   unpackGlbPayload,
@@ -5494,7 +5494,7 @@ export function createTourFurniturePlace(opts) {
       if (!item.file) continue;
       spawnJobs.push({ data, item });
     }
-    // 1) parse уникальных — лёгкие раньше, машины (Y01/Y02) в конце.
+    // 1) parse уникальных — лёгкие раньше, машины (Y01/Y02) в конце, показ вместе с мебелью.
     // 2) сразу после каждого клона — compile и показ, бар на загрузку и расстановку.
     placed.visible = true;
     // Пустая раскладка (v31c и т.п.) — не качать furn-pack.bin (~40 МБ) через туннель.
@@ -5521,18 +5521,16 @@ export function createTourFurniturePlace(opts) {
         revealInteriorExtras();
         return;
       }
-      const lightJobs = spawnJobs.filter((j) => !isCarJob(j));
-      const carJobs = spawnJobs.filter((j) => isCarJob(j));
-      // Машины (Y01/Y02 ~6–10 MB) — после hide бара (sync parse иначе клинит UI).
+      spawnJobs.sort((a, b) => Number(isCarJob(a)) - Number(isCarJob(b)));
       const byFile = new Map();
-      for (const job of lightJobs) {
+      for (const job of spawnJobs) {
         const f = job.item.file;
         if (!f) continue;
         if (!byFile.has(f)) byFile.set(f, []);
         byFile.get(f).push(job);
       }
       const uniqueFiles = [...byFile.keys()];
-      const nLight = lightJobs.length;
+      const nLight = spawnJobs.length;
       const nFiles = uniqueFiles.length;
       let placedCount = 0;
       let filesDone = 0;
@@ -5589,7 +5587,7 @@ export function createTourFurniturePlace(opts) {
             const { data, item } = jobs[ji];
             const t0 = performance.now();
             try {
-              await spawnOne(data, item, { yieldBeforeClone: false });
+              await spawnOne(data, item, { yieldBeforeClone: isCarJob({ item, data }) });
               placedCount += 1;
             } catch (err) {
               console.warn("furn load", data.id, err);
@@ -5703,35 +5701,6 @@ export function createTourFurniturePlace(opts) {
           try { opts.afterFurnitureReveal(); } catch (err) { console.warn("afterFurnitureReveal", err); }
         }
       }, 1000);
-
-      // Машины: и в экскурсии (с yield), иначе при старте «сразу в тур»
-      // Y01/Y02 так и не появляются до выхода.
-      if (carJobs.length && seq === loadSeq) {
-        const carSeq = seq;
-        setTimeout(() => {
-          if (carSeq !== loadSeq) return;
-          (async () => {
-            if (carSeq !== loadSeq) return;
-            for (const job of carJobs) {
-              if (carSeq !== loadSeq) break;
-              await waitControlSlot(0);
-              if (carSeq !== loadSeq) break;
-              await yieldIdle(400);
-              await yieldPaint(2);
-              if (carSeq !== loadSeq) break;
-              const t0 = performance.now();
-              try {
-                await spawnOne(job.data, job.item, { yieldBeforeClone: true });
-              } catch (err) {
-                console.warn("furn load", job.data?.id, err);
-              }
-              await yieldAfterHeavy(performance.now() - t0 > 80 ? 3 : 2);
-              if (carSeq === loadSeq) await revealPlacedDeferred(carSeq);
-              await yieldIdle(700);
-            }
-          })().catch((err) => console.warn("furn cars", err));
-        }, 8000);
-      }
 
       if (seq !== loadSeq) return;
       if (items.length < rawItems.length) await saveAll();

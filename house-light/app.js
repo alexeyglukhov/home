@@ -5,8 +5,8 @@ import { KTX2Loader } from "./vendor/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { mergeVertices } from "./vendor/utils/BufferGeometryUtils.js";
 import { ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=4";
-import { createMirrorReflect } from "./furniture-mirror-reflect.js?v=37";
-import { createTourGirl } from "./tour-girl.js?v=65";
+import { createMirrorReflect } from "./furniture-mirror-reflect.js?v=44";
+import { createTourGirl } from "./tour-girl.js?v=120";
 import geo from "./geometry.js?v=21";
 import { FURNITURE_LINES } from "./furniture-sketch.js?v=4";
 import { FURNITURE_D } from "./furniture-d.js?v=7";
@@ -22,11 +22,11 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=45";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=216";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=135";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=195";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=248";
 import { createTourStaticBatch } from "./tour-static-batch.js?v=10";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
-import { mountFurnitureCatalog } from "./furniture-catalog.js?v=75";
-import { createTourFurniturePlace } from "./furniture-tour-place.js?v=296";
+import { mountFurnitureCatalog } from "./furniture-catalog.js?v=76";
+import { createTourFurniturePlace } from "./furniture-tour-place.js?v=298";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel, carTireMinY } from "./car-prepare.js?v=8";
 import { mountSpaceTurtle } from "./space-turtle.js?v=36";
@@ -263,7 +263,11 @@ const mirrorReflect = createMirrorReflect({
     return mirrorFogDay.clone().lerp(mirrorFogNight, k);
   },
 });
-const tourGirl = IS_LITE ? null : createTourGirl({ scene, ground: (e, n) => walkGround(e, n) });
+const tourGirl = IS_LITE ? null : createTourGirl({
+  scene,
+  ground: (e, n) => walkGround(e, n),
+  clearWall: (e, n, eyeE, eyeN, yaw) => keepTourGirlOutOfWalls(e, n, eyeE, eyeN, yaw),
+});
 
 const FILL_LIGHT = 0.38;
 const SKY_LIGHT = 0.28;
@@ -1095,6 +1099,14 @@ function enqueueTourShadowRefresh() {
   for (const light of tourShadowLights()) tourShadowQueue.push(light);
 }
 
+/** Осмотр тоже не печёт все карты одним кадром: иначе смена времени и ночь клинят сцену. */
+function enqueueInspectShadowRefresh() {
+  if (tourActive || IS_LITE) return;
+  holdTourShadowAuto();
+  tourShadowQueue.length = 0;
+  for (const light of tourShadowLights()) tourShadowQueue.push(light);
+}
+
 /** Взгляд или шаг в этом кадре — карту не трогаем. */
 function tourMotionBusy() {
   const lookBusy = performance.now() < tourLookBurstUntil;
@@ -1138,14 +1150,21 @@ function refreshGirlShadow(now) {
 }
 
 function pumpOneTourShadow() {
-  if (!tourActive || !renderer?.shadowMap) return;
-  renderer.shadowMap.needsUpdate = false;
-  if (tourMotionBusy()) return;
+  if (!renderer?.shadowMap) return;
+  if (tourActive) {
+    renderer.shadowMap.needsUpdate = false;
+    if (tourMotionBusy()) return;
+  } else if (!tourShadowQueue.length) {
+    return;
+  } else {
+    renderer.shadowMap.needsUpdate = false;
+  }
   const light = tourShadowQueue.shift();
   if (!light?.shadow) return;
   light.shadow.autoUpdate = false;
   light.shadow.needsUpdate = true;
   renderer.shadowMap.needsUpdate = true;
+  if (!tourActive && !tourShadowQueue.length) releaseTourShadowAuto();
 }
 /** Не писать timeInput каждый кадр — иначе DOM/лайаут «залипает». */
 let tourSliderAge = 0;
@@ -2192,6 +2211,11 @@ function paintMoonPhaseDisk(fraction, limbAngle) {
 }
 
 let sunElevation = 24;
+let _heldLightCompile = null;
+
+function nightLightSetOn(el) {
+  return Math.max(0, Math.min(1, (4 - el) / 8)) > NIGHT_SET_K;
+}
 
 /** 0 у горизонта, 1 к полуденной высоте (~36°). Ниже горизонта тень не рисуем. */
 function sunShadowStrength(el) {
@@ -2226,8 +2250,9 @@ function applySun(geo) {
   const skyN = daysSinceJ2000(year, month, day, hour, minute);
   const { az, el } = sunPosition(year, month, day, hour, minute, geo.lat, geo.lon);
   const moonState = moonPosition(year, month, day, hour, minute, geo.lat, geo.lon);
+  const prevEl = sunElevation;
   sunElevation = el;
-  if (_prewarmDisplayEl != null) _prewarmDisplayEl = el;
+  if (_prewarmDisplayEl != null && !_heldLightCompile) _prewarmDisplayEl = el;
   const azR = (az * Math.PI) / 180;
   const elR = (el * Math.PI) / 180;
   const up = Math.sin(elR);
@@ -2244,7 +2269,7 @@ function applySun(geo) {
   // делает frame() по TOUR_SHADOW_PERIOD (иначе двойной hit и рывки FPS).
   if (!_shadowSunPos || _shadowSunPos.distanceToSquared(sun.position) > 0.0025) {
     _shadowSunPos = (_shadowSunPos || new THREE.Vector3()).copy(sun.position);
-    if (!tourActive) renderer.shadowMap.needsUpdate = true;
+    if (!tourActive) enqueueInspectShadowRefresh();
   }
   const above = el > -0.8;
   const morning = az < 180;
@@ -2289,8 +2314,38 @@ function applySun(geo) {
     dayMin,
   }, az);
   updateTimeScaleMarks();
+  if (_heldLightCompile) return;
+  if (
+    !IS_LITE
+    && _prewarmCompileEl == null
+    && nightLightSetOn(el) !== nightLightSetOn(prevEl)
+  ) {
+    startHeldLightCompile(prevEl, el);
+    return;
+  }
   scheduleInteriorLights(false);
   // Тень включим в pumpInteriorLightJobs (с busy), не синхронно в applySun.
+}
+
+/** Смена дня и ночи: сначала собрать шейдеры в скрытом буфере, живой кадр держит текущий свет. */
+function startHeldLightCompile(displayEl, compileEl) {
+  if (_heldLightCompile || !renderer) return;
+  _heldLightCompile = (async () => {
+    _prewarmDisplayEl = displayEl;
+    _prewarmCompileEl = compileEl;
+    try {
+      applyPrewarmLightSet(compileEl);
+      await compileHeldScene();
+    } catch (err) {
+      console.warn("light set compile", err);
+    } finally {
+      _prewarmCompileEl = null;
+      _prewarmDisplayEl = null;
+      _heldLightCompile = null;
+      try { applySun(geo); } catch (err) { console.warn("light set apply", err); }
+      try { syncInteriorLights(true); } catch (err) { console.warn("light set lights", err); }
+    }
+  })();
 }
 
 const PLINTH = 0.3;
@@ -3902,7 +3957,10 @@ function assignNightShadowSpots(force = false) {
     }
   }
   _nightHijackActive = true;
-  if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+  if (renderer?.shadowMap) {
+    if (tourActive) enqueueTourShadowRefresh();
+    else enqueueInspectShadowRefresh();
+  }
 }
 
 function syncInteriorNightShadow(lampK = _nightShadowLampK) {
@@ -3914,7 +3972,10 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
     _lightDumpSent = false;
     if (nightShadowSpots.some((s) => s.visible)) {
       parkNightShadowSpots();
-      if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+      if (renderer?.shadowMap) {
+        if (tourActive) enqueueTourShadowRefresh();
+        else enqueueInspectShadowRefresh();
+      }
     }
     _nightHijackActive = false;
     unparkWindowDaylightSpots();
@@ -4076,9 +4137,8 @@ function syncInteriorNightShadow(lampK = _nightShadowLampK) {
 
   if (renderer?.shadowMap) {
     // Никогда autoUpdate в туре: каждый кадр × (солнце + spot-тени) = фриз и «пропало солнце».
-    // Один bake при смене ночных ламп — как в осмотре.
+    // Карты ставит assignNightShadowSpots в очередь, не все сразу.
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
   }
 }
 
@@ -4613,7 +4673,7 @@ function restoreCompileLightsAfterFrame() {
 }
 
 async function prewarmDayNightShaders() {
-  if (!renderer || typeof renderer.compile !== "function" || tourActive || IS_LITE) return;
+  if (!renderer || typeof renderer.compile !== "function" || IS_LITE) return;
   _prewarmDisplayEl = typeof sunElevation === "number" ? sunElevation : 20;
   try {
     const steps = [
@@ -6002,7 +6062,7 @@ function addParkedModel({ url, length, centerE, centerN, heading = "west", planY
   const [wx, wz] = planToWorld(centerE, centerN);
   holder.position.set(wx, 0, wz);
   parent.add(holder);
-  // Машины ~15 МБ — после первого кадра, иначе через туннель душат дом на телефоне.
+  // Машины стартуют сразу после постановки пустого держателя, вместе с домом.
   const startCarLoad = () => {
     gltfLoader.load(url, (gltf) => {
       const model = gltf.scene;
@@ -6038,13 +6098,11 @@ function addParkedModel({ url, length, centerE, centerN, heading = "west", planY
         // сменить вариант — сбросить кэш walk для затронутых id
         walkCacheByVariant.clear();
       }
+      if (tourActive) enqueueTourShadowRefresh();
+      else enqueueInspectShadowRefresh();
     });
   };
-  if (typeof requestIdleCallback === "function") {
-    requestIdleCallback(startCarLoad, { timeout: 4000 });
-  } else {
-    setTimeout(startCarLoad, 1200);
-  }
+  startCarLoad();
   holder.userData.canopy = true;
 }
 
@@ -10754,7 +10812,7 @@ async function setVariant(id) {
       updateSceneBusy("Тени…", 0.97);
       await yieldFrames(1);
     }
-    if (renderer?.shadowMap) renderer.shadowMap.needsUpdate = true;
+    if (renderer?.shadowMap) enqueueInspectShadowRefresh();
     // EDT nav под нижним баром, картинка уже крутится.
     try {
       activeTour().invalidateNavPrewarm?.();
@@ -10959,6 +11017,13 @@ const tourButton = document.getElementById("tour");
 let savedTourView = null;
 let tourStamp = 0;
 let tourSpeed = 5;
+function resetTourStepDt() {}
+
+function keepTourGirlOutOfWalls(e, n) {
+  // Софи остаётся на камере. Прыжок вбок от стены в зеркале читается
+  // как рывок назад: стену держит ход камеры, не отдельный сдвиг тела.
+  return [e, n];
+}
 
 function shownNode(obj) {
   let node = obj;
@@ -11512,6 +11577,11 @@ function finishTourMerge() {
         }
       }
       await mirrorReflect.prewarm(() => yieldFrames(1));
+      if (tourGirl?.root) {
+        tourGirl.root.visible = true;
+        tourGirl.setDrawn?.(true);
+      }
+      await prewarmDayNightShaders();
     } catch (err) {
       console.warn("mirror tour prewarm", err);
     }
@@ -11635,6 +11705,7 @@ function startTour(poseOverride = null, opts = {}) {
   tourFov = Math.max(TOUR_FOV_MIN, Math.min(TOUR_FOV_MAX, camera.fov || TOUR_FOV_ORBIT));
   if (Math.abs(camera.fov - tourFov) > 0.05) applyCameraFov(tourFov);
   tourStamp = performance.now();
+  resetTourStepDt();
   // Поза из ссылки: свой FOV, скорость и точное время — не орбитальные умолчания.
   if (poseOverride && Number.isFinite(poseOverride.fov)) {
     tourFov = Math.max(TOUR_FOV_MIN, Math.min(TOUR_FOV_MAX, poseOverride.fov));
@@ -11763,6 +11834,7 @@ function stopTour(restore) {
   clearTourBootJobs();
   activeTour().stop();
   tourActive = false;
+  resetTourStepDt();
   tourLookEngaged = false;
   syncRoomCeilingLights();
   document.body.classList.remove("tour-active", "tour-look-engaged", "tour-pointer-locked");
@@ -12257,10 +12329,11 @@ function frame() {
   }
   const heldDisplayLights = holdDisplayLightsForFrame();
   const now = performance.now();
-  const dt = tourStamp ? Math.min(0.05, (now - tourStamp) / 1000) : 0;
+  const rawDt = tourStamp ? Math.min(0.05, (now - tourStamp) / 1000) : 0;
   tourStamp = now;
+  const dt = rawDt;
   if (tourActive) {
-    // Движение — первым делом; тяжёлые boot-jobs и солнце — с бюджетом.
+    // Движение — первым делом; шаг по реальному времени, иначе ход замедляется.
     if (!activeTour().step(dt)) {
       stopTour(true);
     } else {
@@ -12383,9 +12456,7 @@ function frame() {
     } catch (err) { console.warn("girl", err); }
     refreshGirlShadow(now);
     try { mirrorReflect.update(); } catch (err) { console.warn("mirror", err); }
-    try { tourGirl?.prepareShadow?.(); } catch (err) { console.warn("girl shadow", err); }
     renderer.render(scene, camera);
-    try { tourGirl?.restoreHead?.(); } catch (err) { console.warn("girl head", err); }
     if (heldDisplayLights) restoreCompileLightsAfterFrame();
     // На Android/SwiftShader getError() часто «липкий» ложный — не гасить сцену оверлеем.
     // Реальная смерть контекста — webglcontextlost.

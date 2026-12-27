@@ -3,12 +3,12 @@ import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { prepareCarModel, isCarCatalogId } from "./car-prepare.js?v=8";
 import { prepareMirrorFurniture, needsMirrorPrep, ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=4";
-import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=8";
+import { prepareTvModel, isTvCatalogId, tickTvCartoon } from "./tv-cartoon.js?v=9";
 import {
   prepareMonitorModel,
   isMonitorCatalogId,
   tickMonitorCartoon,
-} from "./monitor-cartoon.js?v=7";
+} from "./monitor-cartoon.js?v=8";
 
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);

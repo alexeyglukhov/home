@@ -10,14 +10,25 @@ const FAR = 8.2;
 const FOG_NEAR = 6.4;
 const MOVE_EPS2 = 0.0004;
 const PICK_DIST = 14;
+// Мелкие детали дальше ближней комнаты в зеркале почти не читаются,
+// а сотни таких вызовов роняют кадр и картинка в стекле дёргается.
+const REFLECT_SMALL_R = 0.35;
+const REFLECT_SMALL_DIST = 3.2;
 
 const VERT = `
 uniform mat4 textureMatrix;
+uniform vec3 mirrorCenter;
+uniform vec3 mirrorNormal;
 varying vec4 vReflectUv;
 void main() {
   vec4 world = modelMatrix * vec4(position, 1.0);
+  // Стекло шкафа неровное: вершины уходят от плоскости почти на сантиметр.
+  // Выборку берём с плоскости зеркала, иначе при ходе вдоль шкафа
+  // отражение съезжает то влево, то вправо, хотя сам кадр отражения ровный.
+  float off = dot(world.xyz - mirrorCenter, mirrorNormal);
+  world.xyz -= mirrorNormal * off;
   vReflectUv = textureMatrix * world;
-  gl_Position = projectionMatrix * viewMatrix * world;
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
 }
 `;
 
@@ -88,23 +99,34 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
   // Иначе renderer.render заново собирает projection и снимает косой срез у плоскости зеркала.
   virtualCamera.projectionMatrixAutoUpdate = false;
 
-  const rt = new THREE.WebGLRenderTarget(RT_HEIGHT, RT_HEIGHT, {
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-    depthBuffer: true,
-  });
+  function makeTarget() {
+    return new THREE.WebGLRenderTarget(RT_HEIGHT, RT_HEIGHT, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+    });
+  }
+
+  // Два буфера: зеркало читает только готовый кадр, новый рисуется в соседний.
+  // Иначе очистка и повторная отрисовка комнаты, а потом персонажа, видны как мигание.
+  let readRt = makeTarget();
+  let writeRt = makeTarget();
 
   function fitTarget() {
     const aspect = camera.aspect > 0.2 ? camera.aspect : 1;
     const width = Math.max(256, Math.round(RT_HEIGHT * aspect));
-    if (rt.width !== width || rt.height !== RT_HEIGHT) rt.setSize(width, RT_HEIGHT);
+    if (readRt.width !== width || readRt.height !== RT_HEIGHT) readRt.setSize(width, RT_HEIGHT);
+    if (writeRt.width !== width || writeRt.height !== RT_HEIGHT) writeRt.setSize(width, RT_HEIGHT);
   }
 
-  const textureMatrix = new THREE.Matrix4();
+  const textureMatrixRead = new THREE.Matrix4();
+  const textureMatrixWrite = new THREE.Matrix4();
   const shader = new THREE.ShaderMaterial({
     uniforms: {
-      tDiffuse: { value: rt.texture },
-      textureMatrix: { value: textureMatrix },
+      tDiffuse: { value: readRt.texture },
+      textureMatrix: { value: textureMatrixRead },
+      mirrorCenter: { value: new THREE.Vector3() },
+      mirrorNormal: { value: new THREE.Vector3(0, 0, 1) },
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -131,6 +153,43 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
   const _clip = new THREE.Vector4();
   const _q = new THREE.Vector4();
   const _bias = new THREE.Matrix4();
+  const _frustum = new THREE.Frustum();
+  const _proj = new THREE.Matrix4();
+  const _sphere = new THREE.Sphere();
+  let girlObj = null;
+  let fogMeshObj = null;
+  let topoObj = null;
+  let reflectMeshes = [];
+  const _meshCenter = new THREE.Vector3();
+
+  function girlNode() {
+    if (!girlObj || !girlObj.parent) girlObj = scene.getObjectByName("tour-girl");
+    return girlObj;
+  }
+
+  function fogNode() {
+    if (!fogMeshObj || !fogMeshObj.parent) fogMeshObj = scene.getObjectByName("under-disk-fog");
+    return fogMeshObj;
+  }
+
+  function topoNode() {
+    if (!topoObj || !topoObj.parent) topoObj = scene.getObjectByName("topochnaya-v3-embed");
+    return topoObj;
+  }
+
+  function groupInView(group) {
+    camera.updateMatrixWorld();
+    _proj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    _frustum.setFromProjectionMatrix(_proj);
+    for (const mesh of group.meshes) {
+      mesh.updateMatrixWorld();
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      if (!mesh.geometry.boundingSphere) continue;
+      _sphere.copy(mesh.geometry.boundingSphere).applyMatrix4(mesh.matrixWorld);
+      if (_frustum.intersectsSphere(_sphere)) return true;
+    }
+    return false;
+  }
 
   function restoreMesh(mesh) {
     if (mesh.userData._mirrorOrigMat) {
@@ -246,6 +305,37 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
       });
     }
     lastKey = "";
+    reflectMeshes = [];
+    scene.updateMatrixWorld(true);
+    scene.traverse((obj) => {
+      if (!obj.isMesh) return;
+      let cur = obj;
+      while (cur) {
+        if (cur.userData?.tourGirl || cur.name === "tour-girl") return;
+        cur = cur.parent;
+      }
+      if (!obj.geometry.boundingSphere) obj.geometry.computeBoundingSphere();
+      const sph = obj.geometry.boundingSphere;
+      if (!sph) return;
+      const radius = sph.radius * Math.max(obj.matrixWorld.getMaxScaleOnAxis(), 1);
+      if (radius >= REFLECT_SMALL_R) return;
+      reflectMeshes.push({
+        mesh: obj,
+        center: sph.center.clone().applyMatrix4(obj.matrixWorld),
+      });
+    });
+  }
+
+  function hideSmallFarMeshes(group) {
+    const hidden = [];
+    for (const item of reflectMeshes) {
+      const mesh = item.mesh;
+      if (!mesh.visible) continue;
+      if (item.center.distanceTo(group.center) <= REFLECT_SMALL_DIST) continue;
+      mesh.visible = false;
+      hidden.push(mesh);
+    }
+    return hidden;
   }
 
   function pickGroup() {
@@ -258,6 +348,8 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
       if (facing < 0.12) continue;
       const dist = _view.length();
       if (dist > PICK_DIST || dist < 0.2) continue;
+      // Стекло должно быть в кадре: иначе отражение рисуется, даже когда смотрим в стену.
+      if (!groupInView(group)) continue;
       if (dist < bestDist) {
         best = group;
         bestDist = dist;
@@ -306,21 +398,31 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
 
     // Выборка той же проекцией, которой нарисован буфер. Иначе круглое M01
     // берёт нижний край кадра: с расстояния видны только ноги и тёмная кровать.
-    textureMatrix.set(
+    textureMatrixWrite.set(
       0.5, 0, 0, 0.5,
       0, 0.5, 0, 0.5,
       0, 0, 0.5, 0.5,
       0, 0, 0, 1,
     );
-    textureMatrix.multiply(virtualCamera.projectionMatrix);
-    textureMatrix.multiply(virtualCamera.matrixWorldInverse);
+    textureMatrixWrite.multiply(virtualCamera.projectionMatrix);
+    textureMatrixWrite.multiply(virtualCamera.matrixWorldInverse);
     // Круглое M01 висит ниже глаз и без сдвига берёт ноги и пол.
     // Сдвигаем выборку вверх, камеру отражения не крутим: иначе косой срез
     // оставляет в круге пустую стену.
     if (String(group.id).startsWith("m01")) {
       _bias.makeTranslation(0, 0.096, 0);
-      textureMatrix.premultiply(_bias);
+      textureMatrixWrite.premultiply(_bias);
     }
+    shader.uniforms.mirrorCenter.value.copy(group.center);
+    shader.uniforms.mirrorNormal.value.copy(group.normal);
+  }
+
+  function showReadyBuffer() {
+    const ready = writeRt;
+    writeRt = readRt;
+    readRt = ready;
+    textureMatrixRead.copy(textureMatrixWrite);
+    shader.uniforms.tDiffuse.value = readRt.texture;
   }
 
   function renderReflection(group) {
@@ -340,12 +442,17 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
       }
     }
     const fogWas = scene.fog;
-    const fogMesh = scene.getObjectByName("under-disk-fog");
+    const fogMesh = fogNode();
     const fogMeshVis = fogMesh ? fogMesh.visible : false;
     if (fogMesh) fogMesh.visible = false;
+    // Топочная в стекле коридора и спальни не видна, а сотни её мешей
+    // съедают кадр отражения: картинка в зеркале тогда дёргается.
+    const topo = topoNode();
+    const topoWas = topo ? topo.visible : false;
+    if (topo) topo.visible = false;
     if (fogColor) fog.color.copy(fogColor());
     scene.fog = fog;
-    const girl = scene.getObjectByName("tour-girl");
+    const girl = girlNode();
     const girlWasDrawn = [];
     const girlSeen = new Set();
     const girlHairWas = [];
@@ -370,21 +477,34 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
       });
     }
 
+    const smallHidden = hideSmallFarMeshes(group);
     fitTarget();
     const prevTarget = renderer.getRenderTarget();
     const prevXr = renderer.xr.enabled;
     const prevShadow = renderer.shadowMap.needsUpdate;
     renderer.xr.enabled = false;
     renderer.shadowMap.needsUpdate = false;
-    renderer.setRenderTarget(rt);
+    // Тень рисуется уже после смены номера кадра и помечает скелет обновлённым.
+    // Следующий кадр отражения тогда пропускает кости, и Софи в стекле
+    // на один кадр остаётся в прошлой позе: лицо прыгает вбок и возвращается.
+    scene.updateMatrixWorld(true);
+    scene.traverse((obj) => {
+      if (!obj.isSkinnedMesh || !obj.skeleton) return;
+      obj.skeleton.update();
+      if (obj.skeleton.boneTexture) obj.skeleton.boneTexture.needsUpdate = true;
+    });
+    renderer.setRenderTarget(writeRt);
     renderer.clear();
     renderer.render(scene, virtualCamera);
     renderer.setRenderTarget(prevTarget);
+    showReadyBuffer();
     renderer.xr.enabled = prevXr;
     renderer.shadowMap.needsUpdate = prevShadow;
     scene.fog = fogWas;
     if (fogMesh) fogMesh.visible = fogMeshVis;
+    if (topo) topo.visible = topoWas;
     for (const mesh of hidden) mesh.visible = true;
+    for (const mesh of smallHidden) mesh.visible = true;
     for (const [obj, vis] of girlHairWas) obj.visible = vis;
     for (const [mat, colorWrite, depthWrite] of girlWasDrawn) {
       mat.colorWrite = colorWrite;
@@ -414,7 +534,7 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
       console.warn("mirror shader", err);
     }
     const warmCam = new THREE.PerspectiveCamera(camera.fov, camera.aspect, 0.08, 40);
-    const girl = scene.getObjectByName("tour-girl");
+    const girl = girlNode();
     const girlWasVisible = girl ? girl.visible : false;
     if (girl) girl.visible = true;
     try {
@@ -454,7 +574,9 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
     scanAge += 1;
     // Полный обход сцены и лучи сторон зеркала — только если зеркал ещё нет
     // или раз в несколько секунд. На подходе к зеркалу это давало паузу.
-    if (!groups.length || scanAge > 180) {
+    // Полный обход сцены на ходу даёт рывок. Пока зеркала уже найдены,
+    // повторно ищем их редко: в экскурсии шкафы и круглое зеркало не ездят.
+    if (!groups.length || scanAge > 900) {
       scanAge = 0;
       rebuild();
     }
@@ -475,7 +597,7 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
       }
     }
     camera.getWorldPosition(_cam);
-    const girl = scene.getObjectByName("tour-girl");
+    const girl = girlNode();
     const girlLive = !!(girl && girl.visible);
     const moved = _cam.distanceToSquared(lastCam) > MOVE_EPS2
       || 1 - Math.abs(camera.quaternion.dot(lastQuat)) > 1e-5
@@ -502,7 +624,8 @@ export function createMirrorReflect({ scene, renderer, camera, isLite = false, f
       })),
       activeId,
       updated,
-      size: [rt.width, rt.height],
+      size: [readRt.width, readRt.height],
+      buffers: 2,
     };
   }
 

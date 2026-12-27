@@ -5,6 +5,8 @@ import { createNavMask } from "./tour-nav-mask.js?v=17";
 const HOUSE_DX = -1;
 const EYE = 1.50; // высота взгляда от пола: верх дверей 1.88 м, запас над головой
 const WALK = 1.30;
+/** Боком быстрее прежнего потолка 1 м/с, но всё ещё медленнее хода вперёд. */
+const STRAFE_MPS = 2.00;
 const LOOK = 3;
 /** Мин. дистанция до непроходимого (стены, шкафы, забор…) — упор не до грани. */
 const GAP_MIN = 0.10;
@@ -60,7 +62,9 @@ const ENTRY_VMAX = 18;
 const ENTRY_FALL_INHERIT_MAX = 8;
 const ENTRY_HIGH = 0.85; // выше пола+глаз — режим влёта
 /** Разгон/тормоз wish: меньше = плавнее (было 8). */
-const MOVE_ACCEL_RATE = 4.5;
+const MOVE_ACCEL_RATE = 3.2;
+/** Потолок ускорения на старте и торможении, м/с². */
+const MOVE_ACCEL_MAX = 11;
 /** Подъём глаза к ступени/полу: меньше = мягче (было 24). */
 const EYE_RISE_RATE = 12;
 /** Воображаемая стена по краю кровли: падение за ~1 м до стен дома. */
@@ -228,6 +232,20 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
   let speed = 5;
   let vx = 0;
   let vy = 0;
+  let bodyClearX = 0;
+  let bodyClearY = 0;
+  /** Прошлый шаг камеры: резкий поворот у косяка иначе даёт рывок в зеркале. */
+  let lastWalkDx = 0;
+  let lastWalkDy = 0;
+  /** После бокового хода камеру на докате не отодвигать от шкафа. */
+  let strafeCoast = false;
+  /** Ось бокового хода: после обхода косяка скорость не оставлять повёрнутой к стеклу. */
+  let strafeAxisX = 0;
+  let strafeAxisY = 0;
+  /** Сглаженный шаг вдоль шкафа: у косяка скорость садится постепенно, без обрыва. */
+  let strafeAlongCap = 0;
+  /** Сглаженный сдвиг к свободному полу: скачок сдвига в зеркале читается дрожью. */
+  let strafeLat = 0;
   let fallV = 0; // вертикальная скорость: вниз > 0, вверх (прыжок) < 0
   let jumpQueued = false;
   let entryFlight = false;
@@ -3795,6 +3813,136 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
    * по касательной / стоп. Рельсы и швы объектов больше не участвуют.
    */
   let lastMaskSlid = false;
+  function cameraSdf(px, py) {
+    const mask = activeNavMask();
+    if (!mask) return 1;
+    const [lx, ly] = worldToWalk(px, py);
+    return mask.sampleSdf(lx, ly);
+  }
+
+  function cameraFree(px, py) {
+    return cameraSdf(px, py) >= 0.108;
+  }
+
+  /**
+   * Боковой ход у шкафа: маска на косяке за один шаг уводит камеру на несколько
+   * сантиметров к стеклу, и отражение прыгает. Заранее ищем свободный пол
+   * и подходим к нему коротким боковым шагом, без остановки и без скачка.
+   */
+  function strafeFollow(fromE, fromN, wishDx, wishDy, dt, allowLat) {
+    const wishLen = Math.hypot(wishDx, wishDy);
+    if (wishLen < 1e-6) return [fromE, fromN];
+    const wx = wishDx / wishLen;
+    const wy = wishDy / wishLen;
+    const px = -wy;
+    const py = wx;
+    // Смотрим дальше одного кадра: иначе у косяка ход сначала встаёт, потом прыгает.
+    const looks = [0.10, 0.18, 0.28, 0.40, 0.54, 0.72, 0.90, 1.10];
+    let need = 0;
+    let blockAt = 0;
+    const sideFree = (look, ox, oy, far) => (
+      cameraFree(fromE + ox, fromN + oy)
+      && cameraFree(fromE + wx * look + ox, fromN + wy * look + oy)
+      && (!far || cameraFree(fromE + wx * (look + 0.36) + ox, fromN + wy * (look + 0.36) + oy))
+    );
+    for (const look of looks) {
+      if (cameraFree(fromE + wx * look, fromN + wy * look)) continue;
+      let found = false;
+      let lookNeed = 0;
+      // Сначала ищем сторону, где ход вдоль шкафа продолжается.
+      // Короткий сдвиг от зеркала у косяка тоже свободен, но дальше упирается
+      // в стену напротив, и боковой ход встаёт.
+      for (const far of [true, false]) {
+        for (let off = 0.01; off <= 0.70; off += 0.01) {
+          for (const side of [1, -1]) {
+            const ox = px * off * side;
+            const oy = py * off * side;
+            if (sideFree(look, ox, oy, far)) {
+              lookNeed = off * side;
+              found = true;
+              break;
+            }
+          }
+          if (found) break;
+        }
+        if (found) break;
+      }
+      if (!found) {
+        let along = 0;
+        for (let t = wishLen; t >= 0.003; t -= 0.003) {
+          if (cameraFree(fromE + wx * t, fromN + wy * t)) {
+            along = t;
+            break;
+          }
+        }
+        strafeAlongCap = along;
+        return [fromE + wx * along, fromN + wy * along];
+      }
+      // Берём самый тесный сдвиг на всём взгляде вперёд, не первый маленький.
+      // Иначе у косяка сдвиг сначала мелкий, потом скачет, и ход встаёт.
+      if (blockAt <= 1e-4) blockAt = look;
+      if (Math.abs(lookNeed) > Math.abs(need)) need = lookNeed;
+    }
+    // Сдвиг считаем по оставшемуся пути до косяка. Медленный сдвиг не успевает
+    // выйти на свободный пол, ход встаёт, и стопы волочатся, а в зеркале это рывок.
+    let lat = 0;
+    if (allowLat && blockAt > 1e-4) {
+      const frames = Math.max(1, blockAt / Math.max(wishLen, 0.012));
+      const wantLat = need / frames;
+      const latCap = Math.min(0.016, Math.max(0.008, Math.abs(wantLat)));
+      const want = Math.max(-latCap, Math.min(latCap, need));
+      // Сдвиг набираем постепенно. Скачок с 8 мм на 2 см за кадр в зеркале читается дрожью.
+      const rise = Math.abs(want) + 1e-6 < Math.abs(strafeLat) ? 0.008 : 0.005;
+      if (want > strafeLat) strafeLat = Math.min(want, strafeLat + rise);
+      else strafeLat = Math.max(want, strafeLat - rise);
+      lat = strafeLat;
+    } else if (!allowLat || blockAt <= 1e-4) {
+      strafeLat *= 0.5;
+      if (Math.abs(strafeLat) < 0.001) strafeLat = 0;
+      lat = allowLat ? strafeLat : 0;
+    }
+    const freeAlong = (shift) => {
+      let best = 0;
+      for (let t = wishLen; t >= 0.003; t -= 0.003) {
+        if (cameraFree(fromE + wx * t + px * shift, fromN + wy * t + py * shift)) {
+          best = t;
+          break;
+        }
+      }
+      return best;
+    };
+    let along = freeAlong(lat);
+    // Если вдоль почти не пускает, чуть сильнее уходим на свободный пол.
+    // Скачок сразу на два сантиметра в зеркале читается рывком.
+    if (allowLat && blockAt > 1e-4 && along < wishLen * 0.72) {
+      const wider = Math.max(lat - 0.006, Math.min(lat + 0.006, need));
+      const capped = Math.max(-0.018, Math.min(0.018, wider));
+      const widerAlong = freeAlong(capped);
+      if (widerAlong > along + 0.004) {
+        lat = capped;
+        along = widerAlong;
+        strafeLat = lat;
+      }
+    }
+    // Боком без хода вдоль не шагать: чистый сдвиг к стеклу в зеркале читается рывком.
+    if (along < 0.004 && allowLat && Math.abs(need) > 1e-4) {
+      const side = Math.sign(need);
+      for (let t = Math.min(0.008, Math.abs(need)); t >= 0.004; t -= 0.002) {
+        const shiftedAlong = freeAlong(side * t);
+        if (shiftedAlong >= 0.006) {
+          lat = side * t;
+          along = shiftedAlong;
+          break;
+        }
+      }
+    }
+    strafeAlongCap = along;
+    const nx = fromE + wx * along + px * lat;
+    const ny = fromN + wy * along + py * lat;
+    if (!cameraFree(nx, ny)) return [fromE, fromN];
+    return [nx, ny];
+  }
+
   function slide(px, py, dx, dy) {
     corridorPeelThisFrame = false;
     activeSlide = null;
@@ -3806,6 +3954,246 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     const [ex, ny] = toWorld(r.x, r.y);
     rememberFree(ex, ny);
     return [ex, ny];
+  }
+
+  /** Софи стоит сзади камеры: корпус, плечи и ноги держать от стены вместе с камерой. */
+  function keepBodyClear(px, py) {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const sx = Math.cos(yaw);
+    const sz = -Math.sin(yaw);
+    // Корпус — тот же запас, что не даёт Софи прыгать вбок от камеры.
+    // Плечи и ноги шире, им хватает меньшего зазора.
+    const samples = [
+      [0, 0.28, 0.22],
+      [0.22, 0.22, 0.12],
+      [-0.22, 0.22, 0.12],
+      [0.26, 0.30, 0.12],
+      [-0.26, 0.30, 0.12],
+      [0.18, 0.40, 0.12],
+      [-0.18, 0.40, 0.12],
+      [0, 0.42, 0.12],
+    ];
+    let x = px;
+    let y = py;
+    const mask = activeNavMask();
+    for (let i = 0; i < 10; i++) {
+      let worst = Infinity;
+      let need = 0;
+      let wx = 0;
+      let wy = 0;
+      let hit = false;
+      for (const [side, back, want] of samples) {
+        const gx = x - fx * back + sx * side;
+        const gy = y - fz * back + sz * side;
+        const [lx, ly] = worldToWalk(gx, gy);
+        const sdf = mask.sampleSdf(lx, ly);
+        if (sdf < want && sdf < worst) {
+          worst = sdf;
+          need = want;
+          const [glx, gly] = mask.sampleGrad(lx, ly);
+          wx = glx * bx + gly * by;
+          wy = glx * bz + gly * bw;
+          hit = true;
+        }
+      }
+      if (!hit) break;
+      const len = Math.hypot(wx, wy);
+      if (len < 1e-5) break;
+      const push = Math.max(0.004, need - worst + 0.003);
+      x += (wx / len) * push;
+      y += (wy / len) * push;
+    }
+    return pushOut(x, y);
+  }
+
+  function bodyMargin(px, py) {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const sx = Math.cos(yaw);
+    const sz = -Math.sin(yaw);
+    const samples = [
+      [0, 0.28, 0.22],
+      [0.22, 0.22, 0.12],
+      [-0.22, 0.22, 0.12],
+      [0.26, 0.30, 0.12],
+      [-0.26, 0.30, 0.12],
+      [0.18, 0.40, 0.12],
+      [-0.18, 0.40, 0.12],
+      [0, 0.42, 0.12],
+    ];
+    const mask = activeNavMask();
+    let margin = Infinity;
+    for (const [side, back, want] of samples) {
+      const gx = px - fx * back + sx * side;
+      const gy = py - fz * back + sz * side;
+      const [lx, ly] = worldToWalk(gx, gy);
+      margin = Math.min(margin, mask.sampleSdf(lx, ly) - want);
+    }
+    return margin;
+  }
+
+  /** Худшая точка тела и направление наружу, в свободу. */
+  function worstBodyClear(px, py) {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const sx = Math.cos(yaw);
+    const sz = -Math.sin(yaw);
+    const samples = [
+      [0, 0.28, 0.22],
+      [0.22, 0.22, 0.12],
+      [-0.22, 0.22, 0.12],
+      [0.26, 0.30, 0.12],
+      [-0.26, 0.30, 0.12],
+      [0.18, 0.40, 0.12],
+      [-0.18, 0.40, 0.12],
+      [0, 0.42, 0.12],
+    ];
+    const mask = activeNavMask();
+    let margin = Infinity;
+    let gx = 0;
+    let gy = 0;
+    for (const [side, back, want] of samples) {
+      const x = px - fx * back + sx * side;
+      const y = py - fz * back + sz * side;
+      const [lx, ly] = worldToWalk(x, y);
+      const m = mask.sampleSdf(lx, ly) - want;
+      if (m < margin) {
+        margin = m;
+        const [glx, gly] = mask.sampleGrad(lx, ly);
+        gx = glx * bx + gly * by;
+        gy = glx * bz + gly * bw;
+      }
+    }
+    return { margin, gx, gy };
+  }
+
+  /**
+   * У косяка нога подходит к шкафу раньше камеры.
+   * Заранее чуть отводим ход от стены, иначе камера либо встаёт, либо прыгает вбок.
+   */
+  function easeBodyWish(px, py, dx, dy) {
+    const worst = worstBodyClear(px, py);
+    // Пока тело не зашло в запас, ход вдоль шкафа не отводим: иначе камера уезжает от зеркала и упирается.
+    if (!(worst.margin < -0.01)) return [dx, dy];
+    const gl = Math.hypot(worst.gx, worst.gy);
+    if (gl < 1e-5) return [dx, dy];
+    let ax = worst.gx / gl;
+    let ay = worst.gy / gl;
+    const wish = Math.hypot(dx, dy);
+    if (wish > 1e-5) {
+      // Назад против хода не отводить: иначе у косяка шаг туда-сюда и отражение дрожит.
+      const back = ax * dx + ay * dy;
+      if (back < 0) {
+        ax -= (back * dx) / (wish * wish);
+        ay -= (back * dy) / (wish * wish);
+      }
+    }
+    const al = Math.hypot(ax, ay);
+    if (al < 1e-4) return [dx, dy];
+    const away = Math.min(0.012, Math.max(0.003, (0.07 - worst.margin) * 0.22));
+    return [dx + (ax / al) * away, dy + (ay / al) * away];
+  }
+
+  /** Отвод камеры от шкафа: градиент ноги у косяка смотрит назад, и ход встаёт. */
+  function nudgeCameraAway(px, py, cap) {
+    const mask = activeNavMask();
+    const [lx, ly] = worldToWalk(px, py);
+    const [glx, gly] = mask.sampleGrad(lx, ly);
+    const gx = glx * bx + gly * by;
+    const gy = glx * bz + gly * bw;
+    const gl = Math.hypot(gx, gy);
+    if (gl < 1e-5) return [px, py];
+    return pushOut(px + (gx / gl) * cap, py + (gy / gl) * cap);
+  }
+
+  /** Резкий поворот шага укорачиваем: полный уход вбок за кадр в зеркале — рывок. */
+  function softenWalkTurn(fromX, fromY, toX, toY, wishX, wishY) {
+    const dx = toX - fromX;
+    const dy = toY - fromY;
+    const len = Math.hypot(dx, dy);
+    const prev = Math.hypot(lastWalkDx, lastWalkDy);
+    const wish = Math.hypot(wishX, wishY);
+    // Шаг поперёк хода у шкафа не длиннее пары сантиметров: иначе отражение прыгает.
+    const strafeHeld = held.has("ArrowLeft") || held.has("KeyA") || held.has("ArrowRight") || held.has("KeyD");
+    if (strafeHeld && wish > 1e-4 && len > 0.02) {
+      const wx = wishX / wish;
+      const wy = wishY / wish;
+      const along = dx * wx + dy * wy;
+      let px = dx - wx * along;
+      let py = dy - wy * along;
+      const perp = Math.hypot(px, py);
+      if (perp > 0.018) {
+        px *= 0.018 / perp;
+        py *= 0.018 / perp;
+        const capX = fromX + wx * Math.max(0, along) + px;
+        const capY = fromY + wy * Math.max(0, along) + py;
+        const [nx, ny] = slide(fromX, fromY, capX - fromX, capY - fromY);
+        const rx = nx - fromX;
+        const ry = ny - fromY;
+        const rAlong = rx * wx + ry * wy;
+        const rPerp = Math.hypot(rx - wx * rAlong, ry - wy * rAlong);
+        // slide снова уводит вбок по углу — оставляем короткий шаг, иначе рывок.
+        if (rPerp > 0.02) {
+          const [sx, sy] = pushOut(capX, capY);
+          const sdx = sx - fromX;
+          const sdy = sy - fromY;
+          const sAlong = sdx * wx + sdy * wy;
+          const sPerp = Math.hypot(sdx - wx * sAlong, sdy - wy * sAlong);
+          if (sPerp <= 0.025 && sAlong >= -1e-4) return [sx, sy];
+          // Короткий шаг не прошёл — вдоль хода всё равно шагнуть, иначе камера встаёт и отражение дёргается.
+          const step = Math.min(wish, 0.028);
+          const [ax, ay] = slide(fromX, fromY, wx * step, wy * step);
+          if (Math.hypot(ax - fromX, ay - fromY) > 0.002) return [ax, ay];
+          // Маска ещё пускает ход по стене. Стоп на месте копит скорость, и следующий кадр прыгает.
+          const slideLen = Math.hypot(dx, dy);
+          if (slideLen > 0.002) {
+            const keep = Math.min(0.018, slideLen);
+            return [fromX + dx * (keep / slideLen), fromY + dy * (keep / slideLen)];
+          }
+          return [fromX, fromY];
+        }
+        return [nx, ny];
+      }
+    }
+    // Короткий отвод от стены не трогаем: иначе ход у косяка снова упирается и встаёт.
+    if (len < 0.025 || prev < 0.012) return [toX, toY];
+    const dot = (dx * lastWalkDx + dy * lastWalkDy) / (len * prev);
+    if (dot >= 0.78) return [toX, toY];
+    const keep = Math.min(len, prev + 0.02);
+    let sx = (lastWalkDx / prev) * keep;
+    let sy = (lastWalkDy / prev) * keep;
+    let ax = dx - sx;
+    let ay = dy - sy;
+    const add = Math.hypot(ax, ay);
+    if (add > 0.012) {
+      ax *= 0.012 / add;
+      ay *= 0.012 / add;
+    }
+    const [nx, ny] = slide(fromX, fromY, sx + ax, sy + ay);
+    return [nx, ny];
+  }
+
+  function settleBodyClear(slidE, slidN, dirX, dirY) {
+    let [e, n] = keepBodyClear(slidE, slidN);
+    let cx = e - slidE;
+    let cy = n - slidN;
+    const clearDir = Math.hypot(dirX, dirY);
+    if (clearDir > 1e-5) {
+      const back = (cx * dirX + cy * dirY) / clearDir;
+      if (back < 0) {
+        cx -= (back * dirX) / clearDir;
+        cy -= (back * dirY) / clearDir;
+      }
+    }
+    // Больше сантиметра за кадр у шкафа в зеркале читается рывком.
+    const clearCap = 0.012;
+    const clearLen = Math.hypot(cx, cy);
+    if (clearLen > clearCap) {
+      cx *= clearCap / clearLen;
+      cy *= clearCap / clearLen;
+    }
+    return [slidE + cx, slidN + cy, Math.hypot(cx, cy)];
   }
 
   function slideOnce(px, py, dx, dy) {
@@ -4287,6 +4675,21 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       || held.has("ArrowDown") || held.has("KeyS")
       || held.has("ArrowLeft") || held.has("KeyA")
       || held.has("ArrowRight") || held.has("KeyD");
+    const strafeKey = held.has("ArrowLeft") || held.has("KeyA")
+      || held.has("ArrowRight") || held.has("KeyD");
+    const forwardKey = held.has("ArrowUp") || held.has("KeyW")
+      || held.has("ArrowDown") || held.has("KeyS");
+    // У шкафа камеру отодвигает вдоль взгляда, и шаг на миг похож на ход вперёд.
+    // Пока держат ход в сторону, девушка остаётся в боковом шаге.
+    camera.userData.tourStrafe = strafeKey && !forwardKey;
+    camera.userData.tourForward = forwardKey;
+    // Сторону шага берём с клавиши. Сглаженный сдвиг кадра после разворота
+    // ещё смотрит в прошлую сторону, и стопы волочатся.
+    if (camera.userData.tourStrafe) {
+      camera.userData.tourStrafeDir = (held.has("KeyA") || held.has("ArrowLeft")) ? 1 : -1;
+    } else if (forwardKey) {
+      camera.userData.tourStrafeDir = 0;
+    }
     controls.target.copy(pos).add(look);
     camera.lookAt(controls.target);
   }
@@ -4304,7 +4707,11 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     if (held.has("ArrowRight") || held.has("KeyD")) { fx -= leftX; fy -= leftY; }
     const len = Math.hypot(fx, fy);
     if (len > 1) { fx /= len; fy /= len; }
-    return [fx * WALK * speed, fy * WALK * speed];
+    const sideOnly = (held.has("ArrowLeft") || held.has("KeyA") || held.has("ArrowRight") || held.has("KeyD"))
+      && !(held.has("ArrowUp") || held.has("KeyW") || held.has("ArrowDown") || held.has("KeyS"));
+    // Боком держим шаг человека. Ход вперёд остаётся на выбранной скорости.
+    const pace = sideOnly ? Math.min(WALK * speed, STRAFE_MPS) : WALK * speed;
+    return [fx * pace, fy * pace];
   }
 
   return {
@@ -4457,6 +4864,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         prewarmExtraLen = allExtra.length;
       }
       [e, n] = pushOut(e, n);
+      [e, n] = keepBodyClear(e, n);
       rememberFree(e, n);
       const floor = groundFn(e, n) + EYE;
       // Стартуем с высоты/наклона камеры.
@@ -4467,6 +4875,15 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       speed = 5;
       vx = 0;
       vy = 0;
+      bodyClearX = 0;
+      bodyClearY = 0;
+      lastWalkDx = 0;
+      lastWalkDy = 0;
+      strafeCoast = false;
+      strafeAxisX = 0;
+      strafeAxisY = 0;
+      strafeAlongCap = 0;
+      strafeLat = 0;
       fallV = 0;
       jumpQueued = false;
       held.clear();
@@ -4490,6 +4907,13 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       held.clear();
       vx = 0;
       vy = 0;
+      lastWalkDx = 0;
+      lastWalkDy = 0;
+      strafeCoast = false;
+      strafeAxisX = 0;
+      strafeAxisY = 0;
+      strafeAlongCap = 0;
+      strafeLat = 0;
       fallV = 0;
       jumpQueued = false;
       entryFlight = false;
@@ -4545,6 +4969,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       prewarmed = true;
       prewarmExtraLen = (extra || []).length;
       [e, n] = pushOut(e, n);
+      [e, n] = keepBodyClear(e, n);
       place();
       return true;
     },
@@ -4559,6 +4984,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       prewarmed = true;
       prewarmExtraLen = (extra || []).length;
       [e, n] = pushOut(e, n);
+      [e, n] = keepBodyClear(e, n);
       place();
     },
     setMove(code, down) {
@@ -4656,8 +5082,16 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
 
       const [tx, ty] = wish();
       const k = 1 - Math.exp(-MOVE_ACCEL_RATE * stepDt);
-      vx += (tx - vx) * k;
-      vy += (ty - vy) * k;
+      let ax = (tx - vx) * k;
+      let ay = (ty - vy) * k;
+      const want = Math.hypot(ax, ay);
+      const cap = MOVE_ACCEL_MAX * stepDt;
+      if (want > cap && want > 1e-8) {
+        ax *= cap / want;
+        ay *= cap / want;
+      }
+      vx += ax;
+      vy += ay;
       if (Math.hypot(vx, vy) < 0.025 && Math.hypot(tx, ty) === 0) { vx = 0; vy = 0; }
       let floor = groundFn(e, n) + EYE;
       let above = eye - floor;
@@ -4668,7 +5102,197 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       // Прыжок: забор проходим, окна — сквозь вырезы; только пока в воздухе.
       airborne = fallV < -0.01 || above > 0.08;
       syncColliders();
-      [e, n] = slide(e, n, vx * stepDt, vy * stepDt);
+      const fromE = e;
+      const fromN = n;
+      const speedNow = Math.hypot(vx, vy);
+      if (speedNow > 0.02) {
+        bodyClearX = vx;
+        bodyClearY = vy;
+      }
+      let wishDx = vx * stepDt;
+      let wishDy = vy * stepDt;
+      const driving = Math.hypot(tx, ty) > 0 || Math.hypot(vx, vy) > 0.02;
+      // На остановке камеру не отводить: иначе после стопа отражение ещё едет.
+      // На боковом ходе отвод тела к зеркалу не подмешивать: у косяка желаемый шаг
+      // разворачивается к стеклу, и отражение прыгает на несколько сантиметров.
+      const strafeWish = held.has("KeyA") || held.has("KeyD") || held.has("ArrowLeft") || held.has("ArrowRight");
+      if (strafeWish && Math.hypot(tx, ty) > 1e-4) {
+        const sl = Math.hypot(tx, ty);
+        strafeAxisX = tx / sl;
+        strafeAxisY = ty / sl;
+      }
+      if (driving && !strafeWish && !strafeCoast) [wishDx, wishDy] = easeBodyWish(e, n, wishDx, wishDy);
+      // Боковой ход держим вдоль клавиши. Иначе после обхода косяка скорость
+      // остаётся повёрнутой к стеклу, и следующий кадр снова уезжает к зеркалу.
+      if ((strafeWish || strafeCoast) && Math.hypot(strafeAxisX, strafeAxisY) > 0.5) {
+        const spd = Math.hypot(vx, vy);
+        wishDx = strafeAxisX * spd * stepDt;
+        wishDy = strafeAxisY * spd * stepDt;
+      }
+      const strafeFollowOn = (strafeWish || strafeCoast) && Math.hypot(wishDx, wishDy) > 1e-5;
+      if (strafeFollowOn) {
+        [e, n] = strafeFollow(fromE, fromN, wishDx, wishDy, stepDt, strafeWish);
+        rememberFree(e, n);
+      } else {
+        [e, n] = slide(e, n, wishDx, wishDy);
+      }
+      // Маска иногда отдаёт шаг длиннее заказа. Лишняя длина в зеркале читается рывком.
+      // Боковой обход косяка уже держит длину сам: повторный slide снова кидает камеру к стеклу.
+      if (!strafeFollowOn) {
+        const wishLen = Math.hypot(wishDx, wishDy);
+        const got = Math.hypot(e - fromE, n - fromN);
+        if (wishLen > 1e-4 && got > wishLen + 0.004) {
+          const [cx, cy] = slide(fromE, fromN, wishDx, wishDy);
+          const again = Math.hypot(cx - fromE, cy - fromN);
+          if (again <= wishLen + 0.004) {
+            e = cx;
+            n = cy;
+          } else {
+            e = fromE + (cx - fromE) * (wishLen / again);
+            n = fromN + (cy - fromN) * (wishLen / again);
+          }
+        }
+      }
+      // Косяк держит ход, пока нога у шкафа. Чуть отойти и снова шагнуть вдоль.
+      const strafeKey = held.has("KeyA") || held.has("KeyD") || held.has("ArrowLeft") || held.has("ArrowRight");
+      if (!strafeKey && driving && Math.hypot(e - fromE, n - fromN) < 0.003 && Math.hypot(tx, ty) > 0 && bodyMargin(e, n) < 0.08) {
+        const [awayE, awayN] = nudgeCameraAway(e, n, 0.012);
+        [e, n] = slide(awayE, awayN, wishDx, wishDy);
+        if (Math.hypot(e - fromE, n - fromN) < 0.003) {
+          e = awayE;
+          n = awayN;
+        }
+      }
+      if (!strafeFollowOn) [e, n] = softenWalkTurn(fromE, fromN, e, n, wishDx, wishDy);
+      const slidE = e;
+      const slidN = n;
+      let applied = 0;
+      const strafeHeld = held.has("KeyA") || held.has("KeyD") || held.has("ArrowLeft") || held.has("ArrowRight");
+      const forwardHeld = held.has("KeyW") || held.has("KeyS") || held.has("ArrowUp") || held.has("ArrowDown");
+      if (strafeHeld) strafeCoast = true;
+      if (forwardHeld) strafeCoast = false;
+      // Боком у зеркала отвод камеры на сантиметр каждый кадр читается рывком:
+      // ход вдоль шкафа встаёт, а вид отъезжает от стекла.
+      // После отпускания боковой клавиши камеру тоже не отодвигать: иначе голова уезжает уже на остановке.
+      if ((driving || bodyMargin(e, n) < -0.08) && !strafeHeld && !strafeCoast) {
+        [e, n, applied] = settleBodyClear(slidE, slidN, bodyClearX, bodyClearY);
+      }
+      // Если после малого сдвига тело всё ещё в стене, шаг укорачиваем.
+      // Назад за прошлую точку не откатываем: иначе в зеркале рывок.
+      // Ногу к косяку ближе запаса не подводить: иначе шаг вперёд-назад и отражение дрожит.
+      // Боком у шкафа укорочение срывает ход в ползание. Камеру держит маска пола.
+      if (bodyMargin(e, n) < -0.02 && !strafeHeld && !strafeCoast) {
+        let lo = 0;
+        let hi = 1;
+        let bestE = fromE;
+        let bestN = fromN;
+        const [stayE, stayN] = settleBodyClear(fromE, fromN, bodyClearX, bodyClearY);
+        if (bodyMargin(stayE, stayN) >= bodyMargin(fromE, fromN)) {
+          bestE = stayE;
+          bestN = stayN;
+        }
+        for (let i = 0; i < 7; i++) {
+          const t = (lo + hi) * 0.5;
+          const [ce, cn] = settleBodyClear(
+            fromE + (slidE - fromE) * t,
+            fromN + (slidN - fromN) * t,
+            bodyClearX,
+            bodyClearY,
+          );
+          if (bodyMargin(ce, cn) >= -0.02) {
+            lo = t;
+            bestE = ce;
+            bestN = cn;
+          } else {
+            hi = t;
+          }
+        }
+        e = bestE;
+        n = bestN;
+        if (Math.hypot(tx, ty) < 1e-4) {
+          vx *= lo;
+          vy *= lo;
+        }
+      } else if (applied > 1e-4) {
+        const nx = (e - slidE) / applied;
+        const ny = (n - slidN) / applied;
+        const into = vx * nx + vy * ny;
+        if (into < 0) {
+          vx -= into * nx;
+          vy -= into * ny;
+        }
+      }
+      const walked = Math.hypot(e - fromE, n - fromN);
+      const asked = Math.hypot(vx * stepDt, vy * stepDt);
+      // Упёрлись — скорость не копить: иначе следующий свободный кадр прыгает.
+      // Пока клавиша нажата, скорость не гасить из‑за короткого шага у шкафа:
+      // иначе ход срывается в ползание и отражение идёт рывками.
+      if (Math.hypot(tx, ty) < 1e-4 && asked > 0.02 && walked < asked * 0.45 && walked > 0.004) {
+        const k = Math.max(0.55, walked / asked);
+        vx *= k;
+        vy *= k;
+      }
+      // У косяка шаг бывает короче заказа. Скорость сажаем постепенно:
+      // если сразу уравнять её с коротким шагом, ход срывается в ползание,
+      // стопы волочатся, и в зеркале отражение идёт рывками.
+      if ((strafeHeld || strafeCoast) && asked > 0.02 && walked + 0.004 < asked) {
+        const dtSafe = Math.max(stepDt, 1e-4);
+        const got = walked / dtSafe;
+        const cur = Math.hypot(vx, vy);
+        const next = Math.max(got, cur * 0.86);
+        if (cur > 1e-4) {
+          vx *= next / cur;
+          vy *= next / cur;
+        }
+      }
+      if (strafeFollowOn && Math.hypot(strafeAxisX, strafeAxisY) > 0.5) {
+        const spd = Math.hypot(vx, vy);
+        vx = strafeAxisX * spd;
+        vy = strafeAxisY * spd;
+      }
+      if (!strafeFollowOn && (strafeHeld || strafeCoast) && Math.hypot(wishDx, wishDy) > 0.008) {
+        const wlen = Math.hypot(wishDx, wishDy);
+        const wx = wishDx / wlen;
+        const wy = wishDy / wlen;
+        const dx = e - fromE;
+        const dy = n - fromN;
+        const along = dx * wx + dy * wy;
+        const perp = Math.hypot(dx - wx * along, dy - wy * along);
+        // Маска у косяка уводит шаг к стеклу. Такой шаг в зеркале — рывок.
+        // Идём только по линии хода и только пока пол под камерой свободен.
+        if (perp > 0.015 || along < -0.002 || Math.hypot(dx, dy) > wlen + 0.006) {
+          let best = 0;
+          for (let i = 1; i <= 8; i++) {
+            const t = wlen * (i / 8);
+            if (!cameraFree(fromE + wx * t, fromN + wy * t)) break;
+            best = t;
+          }
+          if (best > 0.002) {
+            e = fromE + wx * best;
+            n = fromN + wy * best;
+          } else if (Math.hypot(dx, dy) > 0.002 && along > 0.004) {
+            // Прямо уже стена, а маска ещё ведёт вдоль неё. Вбок за кадр не больше сантиметра:
+            // иначе у косяка вид прыгает к стеклу, а полная остановка потом срывается рывком.
+            // Назад против хода не шагать: иначе у стены камера дёргается туда-сюда.
+            const sl = Math.hypot(dx, dy);
+            const keep = Math.min(sl, wlen, 0.012);
+            const cx = fromE + dx * (keep / sl);
+            const cy = fromN + dy * (keep / sl);
+            if (cameraFree(cx, cy)) {
+              e = cx;
+              n = cy;
+            } else {
+              e = fromE;
+              n = fromN;
+            }
+          } else {
+            e = fromE;
+            n = fromN;
+          }
+        }
+      }
+      lastWalkDx = e - fromE;
+      lastWalkDy = n - fromN;
       floor = groundFn(e, n) + EYE;
       above = eye - floor;
       // В воздухе (прыжок / падение): одна баллистика g — разгон вверх, стоп в апогее, падение обратно.

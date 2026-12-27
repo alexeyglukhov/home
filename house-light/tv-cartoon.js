@@ -36,6 +36,7 @@ let playlistIndex = -1;
 let mediaKind = ""; // gif | video | gif-static
 let mediaEl = null;
 let gifPlayer = null;
+let drawnKey = null;
 let mediaStartedAt = 0;
 let fallbackT = 0;
 let clipGen = 0;
@@ -221,6 +222,7 @@ function disposeMedia() {
     mediaEl = null;
   }
   mediaKind = "";
+  drawnKey = null;
 }
 
 async function advanceGif(player, gen) {
@@ -404,6 +406,13 @@ export function tickTvCartoon(dt = 0.016) {
     }
   }
 
+  // GIF не перерисовывать и не заливать в GPU на каждом кадре сцены.
+  let key = null;
+  if (mediaKind === "gif" && gifPlayer?.frame) key = gifPlayer.frame;
+  else if (mediaKind === "video" && mediaEl) key = `v:${mediaEl.currentTime}`;
+  else if (mediaKind === "gif-static" && mediaEl) key = mediaEl;
+  if (key && key === drawnKey) return;
+
   let ok = false;
   if (mediaKind === "gif" && gifPlayer?.frame) {
     ok = drawCover(gifPlayer.frame, gifPlayer.w, gifPlayer.h);
@@ -421,6 +430,7 @@ export function tickTvCartoon(dt = 0.016) {
     );
   }
   if (ok) {
+    drawnKey = key;
     if (texture) texture.needsUpdate = true;
   } else if (!playlist.length) {
     fallbackT += Math.min(0.05, Math.max(0, dt));

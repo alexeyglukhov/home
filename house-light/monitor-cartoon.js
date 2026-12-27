@@ -238,6 +238,7 @@ class Channel {
     this.mediaStartedAt = 0;
     this.fallbackT = 0;
     this.clipGen = 0;
+    this._drawnKey = null;
     this.started = false;
     this.paintLetterbox();
     this.texture.needsUpdate = true;
@@ -339,6 +340,7 @@ class Channel {
       this.mediaEl = null;
     }
     this.mediaKind = "";
+    this._drawnKey = null;
   }
 
   async advanceGif(player, gen) {
@@ -541,6 +543,13 @@ class Channel {
       }
     }
 
+    // GIF 5–25 кадр/с: не рисовать и не заливать текстуру на каждом кадре сцены.
+    let key = null;
+    if (this.mediaKind === "gif" && this.gifPlayer?.frame) key = this.gifPlayer.frame;
+    else if (this.mediaKind === "video" && this.mediaEl) key = `v:${this.mediaEl.currentTime}`;
+    else if (this.mediaKind === "gif-static" && this.mediaEl) key = this.mediaEl;
+    if (key && key === this._drawnKey) return;
+
     let ok = false;
     if (this.mediaKind === "gif" && this.gifPlayer?.frame) {
       ok = this.drawCover(this.gifPlayer.frame, this.gifPlayer.w, this.gifPlayer.h);
@@ -558,6 +567,7 @@ class Channel {
       );
     }
     if (ok) {
+      this._drawnKey = key;
       this.texture.needsUpdate = true;
     } else if (!playlist.length && !this.pinnedName) {
       this.fallbackT += Math.min(0.05, Math.max(0, dt));
