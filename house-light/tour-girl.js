@@ -34,6 +34,7 @@ const STRAFE_LIFT = 0.07;
 // Таз на боковом шаге не сдвигать: голова едет вместе с ним и в зеркале прыгает.
 const STRAFE_WEIGHT = 0;
 const STRAFE_REACH = 0.32;
+// На боковом шаге руки берём из клипа прямой ходьбы: короткий мах читается скованным.
 
 function boneOf(root, trackName) {
   const bone = trackName.split(".")[0];
@@ -216,6 +217,10 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
   let rightLeg = null;
   let leftFoot = null;
   let rightFoot = null;
+  let leftArm = null;
+  let rightArm = null;
+  let leftForeArm = null;
+  let rightForeArm = null;
   let standRest = null;
   let hipsCalmP = null;
   let standIdleTime = 0;
@@ -425,6 +430,10 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
     rightLeg = findBone("mixamorigRightLeg");
     leftFoot = findBone("mixamorigLeftFoot");
     rightFoot = findBone("mixamorigRightFoot");
+    leftArm = findBone("mixamorigLeftArm");
+    rightArm = findBone("mixamorigRightArm");
+    leftForeArm = findBone("mixamorigLeftForeArm");
+    rightForeArm = findBone("mixamorigRightForeArm");
     captureFaceAxis(leftFoot, leftFootAxis);
     captureFaceAxis(rightFoot, rightFootAxis);
     const targetRest = restPose(model);
@@ -878,10 +887,9 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
   function beginStrafe(leadLeft) {
     if (!leftFoot || !rightFoot) return;
     model.updateMatrixWorld(true);
-    leftFoot.getWorldPosition(leftPlant);
-    rightFoot.getWorldPosition(rightPlant);
-    // Высоту с поднятой стопы не брать: иначе шаг за шагом ноги уходят в воздух.
-    plantFeetOnFloor();
+    // Стойку берём от таза, не с текущих стоп. После клипа покоя стопы
+    // стоят не поперёк тела, и следующий шаг уводит ногу назад.
+    plantClosedStance();
     const left = bodyLeft(strafeLeft);
     const hip = hipMid(strafeHip);
     separateFeet(leftPlant, rightPlant, hip, left);
@@ -971,10 +979,26 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
     strafePhase += travel / stepLen;
     if (strafePhase >= 1) {
       strafePhase -= Math.floor(strafePhase);
-      // Новый шаг начинается с той стойки, куда ноги уже пришли.
-      model.updateMatrixWorld(true);
-      leftFoot.getWorldPosition(leftPlant);
-      rightFoot.getWorldPosition(rightPlant);
+      // Новый шаг начинается с закрытой стойки прошлого шага.
+      // Текущие кости после клипа покоя читать нельзя: там стопы уже не рядом.
+      const leftDir = bodyLeft(strafeLeft);
+      const closeX = strafeLeadLeft ? leftDir.x : -leftDir.x;
+      const closeZ = strafeLeadLeft ? leftDir.z : -leftDir.z;
+      if (strafeLeadLeft) {
+        leftPlant.copy(leadOpenWorld);
+        rightPlant.set(
+          leadOpenWorld.x - closeX * STRAFE_STANCE,
+          floorY,
+          leadOpenWorld.z - closeZ * STRAFE_STANCE,
+        );
+      } else {
+        rightPlant.copy(leadOpenWorld);
+        leftPlant.set(
+          leadOpenWorld.x - closeX * STRAFE_STANCE,
+          floorY,
+          leadOpenWorld.z - closeZ * STRAFE_STANCE,
+        );
+      }
       leftPlant.y = floorY;
       rightPlant.y = floorY;
       plantLeadOpen();
@@ -1052,6 +1076,42 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
     solveLeg(rightUpLeg, rightLeg, rightFoot, rightTarget, strafePole);
     yawBoneToward(leftFoot, leftFootAxis, 0);
     yawBoneToward(rightFoot, rightFootAxis, 0);
+  }
+
+  function isWalkArmBone(name) {
+    return !!name && (name.includes("Shoulder") || name.includes("Arm") || name.includes("Hand"));
+  }
+
+  function applyWalkArms(step) {
+    // Ноги остаются на боковом шаге, руки идут тем же клипом, что и прямая ходьба.
+    if (!walk || !mixer || !model) return;
+    const savedQ = [];
+    const savedP = [];
+    model.traverse((obj) => {
+      if (!obj.name) return;
+      savedQ.push([obj, obj.quaternion.clone()]);
+      savedP.push([obj, obj.position.clone()]);
+    });
+    if (idle) idle.setEffectiveWeight(0);
+    walk.enabled = true;
+    walk.paused = false;
+    walk.setEffectiveWeight(1);
+    const wantScale = Math.min(12, Math.max(0.45, (lastWalkMps || 1.2) / WALK_CLIP_MPS));
+    walk.timeScale = wantScale;
+    mixer.update(Math.max(0, step));
+    const armQ = [];
+    const armP = [];
+    model.traverse((obj) => {
+      if (!isWalkArmBone(obj.name)) return;
+      armQ.push([obj, obj.quaternion.clone()]);
+      armP.push([obj, obj.position.clone()]);
+    });
+    for (const [obj, q] of savedQ) obj.quaternion.copy(q);
+    for (const [obj, p] of savedP) obj.position.copy(p);
+    for (const [obj, q] of armQ) obj.quaternion.copy(q);
+    for (const [obj, p] of armP) obj.position.copy(p);
+    walk.setEffectiveWeight(0);
+    model.updateMatrixWorld(true);
   }
 
   function applyCalmUpper() {
@@ -1307,6 +1367,7 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
       if (walking && strafing && strafeReady) {
         applyCalmUpper();
         placeStrafeLegs(step, dist);
+        applyWalkArms(step);
         holdCalmHead();
       }
       keepHeadForward(step, performance.now());

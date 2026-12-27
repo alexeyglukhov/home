@@ -3956,55 +3956,146 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     return [ex, ny];
   }
 
-  /** Софи стоит сзади камеры: корпус, плечи и ноги держать от стены вместе с камерой. */
-  function keepBodyClear(px, py) {
+  const BODY_SAMPLES = [
+    [0, 0.28, 0.22],
+    [0.22, 0.22, 0.12],
+    [-0.22, 0.22, 0.12],
+    [0.26, 0.30, 0.12],
+    [-0.26, 0.30, 0.12],
+    [0.18, 0.40, 0.12],
+    [-0.18, 0.40, 0.12],
+    [0, 0.42, 0.12],
+    // Куртка в стойке уходит до ~30 см за корень, корень на 28 см за камерой.
+    [0, 0.56, 0.10],
+  ];
+
+  /** Запас тела и направление наружу. Глубокая точка у угла даёт шумный градиент — её не берём. */
+  function bodyPush(px, py) {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const sx = Math.cos(yaw);
     const sz = -Math.sin(yaw);
-    // Корпус — тот же запас, что не даёт Софи прыгать вбок от камеры.
-    // Плечи и ноги шире, им хватает меньшего зазора.
-    const samples = [
-      [0, 0.28, 0.22],
-      [0.22, 0.22, 0.12],
-      [-0.22, 0.22, 0.12],
-      [0.26, 0.30, 0.12],
-      [-0.26, 0.30, 0.12],
-      [0.18, 0.40, 0.12],
-      [-0.18, 0.40, 0.12],
-      [0, 0.42, 0.12],
-    ];
+    const mask = activeNavMask();
+    let margin = Infinity;
+    const dirs = [];
+    for (const [side, back, want] of BODY_SAMPLES) {
+      const x = px - fx * back + sx * side;
+      const y = py - fz * back + sz * side;
+      const [lx, ly] = worldToWalk(x, y);
+      const sdf = mask.sampleSdf(lx, ly);
+      const m = sdf - want;
+      if (m < margin) margin = m;
+      if (m >= 0) continue;
+      const [glx, gly] = mask.sampleGrad(lx, ly);
+      const wx = glx * bx + gly * by;
+      const wy = glx * bz + gly * bw;
+      const gl = Math.hypot(wx, wy);
+      if (gl < 0.2) continue;
+      dirs.push([wx / gl, wy / gl]);
+    }
+    let gx = 0;
+    let gy = 0;
+    let bestGain = -Infinity;
+    const probe = 0.03;
+    for (const [dx, dy] of dirs) {
+      let next = Infinity;
+      for (const [side, back, want] of BODY_SAMPLES) {
+        const x = px + dx * probe - fx * back + sx * side;
+        const y = py + dy * probe - fz * back + sz * side;
+        const [lx, ly] = worldToWalk(x, y);
+        next = Math.min(next, mask.sampleSdf(lx, ly) - want);
+      }
+      const gain = next - margin;
+      if (gain > bestGain) {
+        bestGain = gain;
+        gx = dx;
+        gy = dy;
+      }
+    }
+    if (!dirs.length && margin < 0) {
+      const [lx, ly] = worldToWalk(px - fx * 0.28, py - fz * 0.28);
+      const [glx, gly] = mask.sampleGrad(lx, ly);
+      gx = glx * bx + gly * by;
+      gy = glx * bz + gly * bw;
+    }
+    return { margin, gx, gy };
+  }
+
+  function cameraSdfAt(px, py) {
+    const [lx, ly] = worldToWalk(px, py);
+    return activeNavMask().sampleSdf(lx, ly);
+  }
+
+  function cameraGradAt(px, py) {
+    const [lx, ly] = worldToWalk(px, py);
+    const [gx, gy] = activeNavMask().sampleGrad(lx, ly);
+    return [gx * bx + gy * by, gx * bz + gy * bw];
+  }
+
+  /** Софи стоит сзади камеры: корпус, плечи и ноги держать от стены вместе с камерой. */
+  function keepBodyClear(px, py) {
     let x = px;
     let y = py;
-    const mask = activeNavMask();
     for (let i = 0; i < 10; i++) {
-      let worst = Infinity;
-      let need = 0;
-      let wx = 0;
-      let wy = 0;
-      let hit = false;
-      for (const [side, back, want] of samples) {
-        const gx = x - fx * back + sx * side;
-        const gy = y - fz * back + sz * side;
-        const [lx, ly] = worldToWalk(gx, gy);
-        const sdf = mask.sampleSdf(lx, ly);
-        if (sdf < want && sdf < worst) {
-          worst = sdf;
-          need = want;
-          const [glx, gly] = mask.sampleGrad(lx, ly);
-          wx = glx * bx + gly * by;
-          wy = glx * bz + gly * bw;
-          hit = true;
+      const push = bodyPush(x, y);
+      if (!(push.margin < 0)) break;
+      const startM = push.margin;
+      const cands = [];
+      const plen = Math.hypot(push.gx, push.gy);
+      if (plen > 1e-5) cands.push([push.gx / plen, push.gy / plen]);
+      const [cgx, cgy] = cameraGradAt(x, y);
+      const cgl = Math.hypot(cgx, cgy);
+      // Если прямой выход упирает камеру в её стену, пробуем вдоль стены и наружу от камеры.
+      if (cgl > 0.2) {
+        const nx = cgx / cgl;
+        const ny = cgy / cgl;
+        cands.push([nx, ny], [-ny, nx], [ny, -nx]);
+      }
+      let best = null;
+      // У стены короткий шаг иногда чуть ухудшает худшую точку, а через 20–40 см спина уже выходит.
+      const steps = startM < -0.08
+        ? [0.02, 0.04, 0.08, 0.16, 0.28, 0.40]
+        : [Math.min(0.06, Math.max(0.012, -startM + 0.01))];
+      for (const [dx, dy] of cands) {
+        for (let step of steps) {
+          let nx = x + dx * step;
+          let ny = y + dy * step;
+          while (step > 0.008 && cameraSdfAt(nx, ny) < 0.10) {
+            step *= 0.5;
+            nx = x + dx * step;
+            ny = y + dy * step;
+          }
+          if (cameraSdfAt(nx, ny) < 0.10) continue;
+          const m = bodyMargin(nx, ny);
+          // Шаг, который запас тела не улучшает, не брать: иначе камера уходит не туда и ход встаёт.
+          if (!(m > startM + 0.001)) continue;
+          if (!best || m > best.m + 0.002 || (Math.abs(m - best.m) <= 0.002 && step < best.step)) {
+            best = { x: nx, y: ny, m, step };
+          }
         }
       }
-      if (!hit) break;
-      const len = Math.hypot(wx, wy);
-      if (len < 1e-5) break;
-      const push = Math.max(0.004, need - worst + 0.003);
-      x += (wx / len) * push;
-      y += (wy / len) * push;
+      if (!best) break;
+      x = best.x;
+      y = best.y;
     }
-    return pushOut(x, y);
+    if (cameraSdfAt(x, y) < 0.10) return pushOut(x, y);
+    return [x, y];
+  }
+
+  function rearClear(px, py) {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const sx = Math.cos(yaw);
+    const sz = -Math.sin(yaw);
+    const mask = activeNavMask();
+    for (const [side, back, want] of BODY_SAMPLES) {
+      if (back < 0.40) continue;
+      const x = px - fx * back + sx * side;
+      const y = py - fz * back + sz * side;
+      const [lx, ly] = worldToWalk(x, y);
+      if (mask.sampleSdf(lx, ly) < Math.min(want, 0.10)) return false;
+    }
+    return true;
   }
 
   function bodyMargin(px, py) {
@@ -4012,22 +4103,12 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     const fz = Math.cos(yaw);
     const sx = Math.cos(yaw);
     const sz = -Math.sin(yaw);
-    const samples = [
-      [0, 0.28, 0.22],
-      [0.22, 0.22, 0.12],
-      [-0.22, 0.22, 0.12],
-      [0.26, 0.30, 0.12],
-      [-0.26, 0.30, 0.12],
-      [0.18, 0.40, 0.12],
-      [-0.18, 0.40, 0.12],
-      [0, 0.42, 0.12],
-    ];
     const mask = activeNavMask();
     let margin = Infinity;
-    for (const [side, back, want] of samples) {
-      const gx = px - fx * back + sx * side;
-      const gy = py - fz * back + sz * side;
-      const [lx, ly] = worldToWalk(gx, gy);
+    for (const [side, back, want] of BODY_SAMPLES) {
+      const x = px - fx * back + sx * side;
+      const y = py - fz * back + sz * side;
+      const [lx, ly] = worldToWalk(x, y);
       margin = Math.min(margin, mask.sampleSdf(lx, ly) - want);
     }
     return margin;
@@ -4035,37 +4116,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
 
   /** Худшая точка тела и направление наружу, в свободу. */
   function worstBodyClear(px, py) {
-    const fx = Math.sin(yaw);
-    const fz = Math.cos(yaw);
-    const sx = Math.cos(yaw);
-    const sz = -Math.sin(yaw);
-    const samples = [
-      [0, 0.28, 0.22],
-      [0.22, 0.22, 0.12],
-      [-0.22, 0.22, 0.12],
-      [0.26, 0.30, 0.12],
-      [-0.26, 0.30, 0.12],
-      [0.18, 0.40, 0.12],
-      [-0.18, 0.40, 0.12],
-      [0, 0.42, 0.12],
-    ];
-    const mask = activeNavMask();
-    let margin = Infinity;
-    let gx = 0;
-    let gy = 0;
-    for (const [side, back, want] of samples) {
-      const x = px - fx * back + sx * side;
-      const y = py - fz * back + sz * side;
-      const [lx, ly] = worldToWalk(x, y);
-      const m = mask.sampleSdf(lx, ly) - want;
-      if (m < margin) {
-        margin = m;
-        const [glx, gly] = mask.sampleGrad(lx, ly);
-        gx = glx * bx + gly * by;
-        gy = glx * bz + gly * bw;
-      }
-    }
-    return { margin, gx, gy };
+    return bodyPush(px, py);
   }
 
   /**
@@ -4178,8 +4229,11 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     let [e, n] = keepBodyClear(slidE, slidN);
     let cx = e - slidE;
     let cy = n - slidN;
+    const inside = bodyMargin(slidE, slidN);
     const clearDir = Math.hypot(dirX, dirY);
-    if (clearDir > 1e-5) {
+    // На ходу не откатывать шаг назад: у зеркала это рывок.
+    // Если спина уже в стене, наружу всё же отводим, иначе корпус так и остаётся внутри.
+    if (clearDir > 1e-5 && inside >= -0.02) {
       const back = (cx * dirX + cy * dirY) / clearDir;
       if (back < 0) {
         cx -= (back * dirX) / clearDir;
@@ -4187,13 +4241,52 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       }
     }
     // Больше сантиметра за кадр у шкафа в зеркале читается рывком.
-    const clearCap = 0.012;
+    // Если спина уже глубоко в стене, отвод длиннее: иначе после разворота корпус полсекунды торчит в стене.
+    const strafeNow = held.has("KeyA") || held.has("KeyD") || held.has("ArrowLeft") || held.has("ArrowRight");
+    const clearCap = inside < -0.08 ? (strafeNow ? 0.02 : 0.045) : 0.012;
     const clearLen = Math.hypot(cx, cy);
     if (clearLen > clearCap) {
       cx *= clearCap / clearLen;
       cy *= clearCap / clearLen;
     }
     return [slidE + cx, slidN + cy, Math.hypot(cx, cy)];
+  }
+
+  /** Камера может подойти к стене на 10 см, а спина Софи стоит на 28 см сзади. */
+  function clipWishByBody(px, py, dx, dy) {
+    const len = Math.hypot(dx, dy);
+    if (len < 1e-6) return [dx, dy];
+    const start = bodyMargin(px, py);
+    const end = bodyMargin(px + dx, py + dy);
+    // Свободный шаг не режем.
+    if (end >= -0.004) return [dx, dy];
+    // Вдоль стены запас почти не хуже — ход оставляем, камеру потом чуть отодвинем.
+    if (end >= start - 0.006) return [dx, dy];
+    // Плечо у шкафа может быть на сантиметр ближе запаса. Если спина ещё свободна,
+    // боковой ход не обрываем: иначе у зеркала шаг встаёт.
+    if (end >= -0.10 && rearClear(px + dx, py + dy)) return [dx, dy];
+    const worst = worstBodyClear(px, py);
+    const gl = Math.hypot(worst.gx, worst.gy);
+    if (gl > 1e-5) {
+      const into = (dx * worst.gx + dy * worst.gy) / gl;
+      // Шаг не идёт в стену — оставляем ход вдоль неё.
+      if (into > -0.002) return [dx, dy];
+    }
+    let lo = 0;
+    let hi = 1;
+    let best = 0;
+    // Из свободного пола внутрь не пускаем. Если уже внутри — дальше внутрь тоже нет.
+    const floor = start >= -0.004 ? -0.004 : start;
+    for (let i = 0; i < 7; i++) {
+      const t = (lo + hi) * 0.5;
+      if (bodyMargin(px + dx * t, py + dy * t) >= floor) {
+        best = t;
+        lo = t;
+      } else {
+        hi = t;
+      }
+    }
+    return [dx * best, dy * best];
   }
 
   function slideOnce(px, py, dx, dy) {
@@ -5129,6 +5222,8 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         wishDx = strafeAxisX * spd * stepDt;
         wishDy = strafeAxisY * spd * stepDt;
       }
+      // Спина Софи ближе к стене, чем камера. Шаг не пускать туда, где корпус уже в стене.
+      [wishDx, wishDy] = clipWishByBody(e, n, wishDx, wishDy);
       const strafeFollowOn = (strafeWish || strafeCoast) && Math.hypot(wishDx, wishDy) > 1e-5;
       if (strafeFollowOn) {
         [e, n] = strafeFollow(fromE, fromN, wishDx, wishDy, stepDt, strafeWish);
@@ -5171,10 +5266,10 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       const forwardHeld = held.has("KeyW") || held.has("KeyS") || held.has("ArrowUp") || held.has("ArrowDown");
       if (strafeHeld) strafeCoast = true;
       if (forwardHeld) strafeCoast = false;
-      // Боком у зеркала отвод камеры на сантиметр каждый кадр читается рывком:
-      // ход вдоль шкафа встаёт, а вид отъезжает от стекла.
-      // После отпускания боковой клавиши камеру тоже не отодвигать: иначе голова уезжает уже на остановке.
-      if ((driving || bodyMargin(e, n) < -0.08) && !strafeHeld && !strafeCoast) {
+      // Боком у зеркала от стекла каждый кадр не отодвигать: иначе ход вдоль шкафа встаёт.
+      // Если спина уже в стене, камеру всё же отвести маленьким шагом: иначе корпус так и остаётся внутри.
+      const bodyInside = bodyMargin(e, n) < -0.012;
+      if ((driving || bodyInside) && (!(strafeHeld || strafeCoast) || bodyInside)) {
         [e, n, applied] = settleBodyClear(slidE, slidN, bodyClearX, bodyClearY);
       }
       // Если после малого сдвига тело всё ещё в стене, шаг укорачиваем.
@@ -5187,7 +5282,9 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         let bestE = fromE;
         let bestN = fromN;
         const [stayE, stayN] = settleBodyClear(fromE, fromN, bodyClearX, bodyClearY);
-        if (bodyMargin(stayE, stayN) >= bodyMargin(fromE, fromN)) {
+        // У угла первый сантиметр может не улучшить худшую точку, хотя спина уже выходит.
+        // Такой шаг оставляем, иначе камера стоит, а корпус так и остаётся в стене.
+        if (bodyMargin(stayE, stayN) >= bodyMargin(fromE, fromN) - 0.004) {
           bestE = stayE;
           bestN = stayN;
         }
@@ -5436,7 +5533,8 @@ export function createTourDaylight(planToWorld, windows = WINDOWS, shift = null,
       // Днём заметно; ночью окна полностью гасим (потолок — отдельно в app.js).
       const night = Math.max(0, Math.min(1, (4 - el) / 8));
       // Тот же порог, что nightOn в app (lampK>0.08): иначе спот снова жжёт откос.
-      if (night >= 0.08 || el < 3.5) {
+      // el < 3.5 держал окна тёмными ещё несколько секунд после того, как ночной набор уже погас.
+      if (night > 0.08) {
         for (const spot of spots) {
           spot.intensity = 0;
           spot.visible = false;

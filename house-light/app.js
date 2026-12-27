@@ -6,7 +6,7 @@ import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { mergeVertices } from "./vendor/utils/BufferGeometryUtils.js";
 import { ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=4";
 import { createMirrorReflect } from "./furniture-mirror-reflect.js?v=44";
-import { createTourGirl } from "./tour-girl.js?v=120";
+import { createTourGirl } from "./tour-girl.js?v=128";
 import geo from "./geometry.js?v=21";
 import { FURNITURE_LINES } from "./furniture-sketch.js?v=4";
 import { FURNITURE_D } from "./furniture-d.js?v=7";
@@ -22,7 +22,7 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=45";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=216";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=135";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=248";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=268";
 import { createTourStaticBatch } from "./tour-static-batch.js?v=10";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=76";
@@ -1123,26 +1123,24 @@ function tourMotionBusy() {
 
 function refreshGirlShadow(now) {
   if (!tourGirl?.root?.visible || !renderer?.shadowMap) return;
-  if (now - _girlShadowAt < 120) return;
+  const girl = tourGirl.root.position;
+  const moved = !_girlShadowPosInit || girl.distanceToSquared(_girlShadowPos) > 0.0002;
+  // На ходу карта каждый кадр: иначе тень отстаёт и остаётся на старом месте.
+  if (!moved && now - _girlShadowAt < 120) return;
   _girlShadowAt = now;
+  _girlShadowPos.copy(girl);
+  _girlShadowPosInit = true;
   let any = false;
   if (sun?.castShadow && sun.intensity > 0.05 && sun.shadow) {
     sun.shadow.needsUpdate = true;
     any = true;
   } else {
-    const girl = tourGirl.root.position;
-    let best = null;
-    let bestD = Infinity;
+    // Все ночные карты, куда Софи попадает: одна ближайшая оставляла чужую тень на полу.
     for (const spot of nightShadowSpots) {
       if (!spot.visible || !(spot.intensity > 0.05) || !spot.castShadow || !spot.shadow) continue;
-      const d = spot.position.distanceToSquared(girl);
-      if (d < bestD) {
-        bestD = d;
-        best = spot;
-      }
-    }
-    if (best?.shadow) {
-      best.shadow.needsUpdate = true;
+      const reach = (spot.distance || 8) + 1.2;
+      if (spot.position.distanceToSquared(girl) > reach * reach) continue;
+      spot.shadow.needsUpdate = true;
       any = true;
     }
   }
@@ -4471,7 +4469,9 @@ function syncInteriorLights(force = false) {
   // Ночь: оконные Spot гасим. Карты теней — пул night-shadow, не проёмы.
   if (nightOn) killAllWindowDaylightSpots(false);
   // Не гонять все лампы каждый кадр на закате — только при заметном сдвиге высоты.
-  if (!force && Number.isFinite(_interiorLightEl) && Math.abs(el - _interiorLightEl) < 0.4) {
+  const nightSetFlip = Number.isFinite(_interiorLightEl)
+    && nightOn !== (Math.max(0, Math.min(1, (4 - _interiorLightEl) / 8)) > NIGHT_SET_K);
+  if (!force && !nightSetFlip && Number.isFinite(_interiorLightEl) && Math.abs(el - _interiorLightEl) < 0.4) {
     if (nightOn) syncInteriorNightShadow(lampK);
     return;
   }
@@ -4521,6 +4521,8 @@ let _prewarmDisplayEl = null;
 let _prewarmCompileEl = null;
 let _prewarmTarget = null;
 let _girlShadowAt = 0;
+const _girlShadowPos = new THREE.Vector3();
+let _girlShadowPosInit = false;
 let _interiorLightBusy = false;
 let _lastLampK = NaN;
 let _pendingShadowOn = false; // unused: castShadow больше не гасим на ночь
@@ -4551,13 +4553,15 @@ function scheduleInteriorLights(force = false) {
   const lampK = Math.max(0, Math.min(1, (4 - el) / 8));
   const smallStep = Number.isFinite(_interiorLightEl) && Math.abs(el - _interiorLightEl) < 0.4;
   const modeFlip = Number.isFinite(_lastLampK) && Math.abs(lampK - _lastLampK) >= 0.25;
-  if (!force && smallStep && !modeFlip) return;
+  const nightOn = lampK > NIGHT_SET_K;
+  const setFlip = Number.isFinite(_lastLampK) && nightOn !== (_lastLampK > NIGHT_SET_K);
+  if (!force && smallStep && !modeFlip && !setFlip) return;
 
   // Одним вызовом, до кадра. Порции по 10 ламп меняли NUM_SPOT_LIGHTS
   // раньше, чем гасли окна: каждый такой кадр собирал новый шейдер,
   // и дом не рисовался, пока программа не была готова.
   clearInteriorLightJobs();
-  syncInteriorLights(force);
+  syncInteriorLights(force || setFlip);
   _lastLampK = lampK;
 }
 
