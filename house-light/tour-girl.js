@@ -35,10 +35,127 @@ const STRAFE_LIFT = 0.07;
 const STRAFE_WEIGHT = 0;
 const STRAFE_REACH = 0.32;
 // На боковом шаге руки берём из клипа прямой ходьбы: короткий мах читается скованным.
+const CHARACTER_KEY = "house-light-character";
+const CHARACTERS = [
+  { id: "sophie", name: "Софи", file: "./models/sophie.glb?v=1", kind: "sophie" },
+  { id: "michelle", name: "Мишель", file: "./models/michelle.glb?v=1", kind: "michelle" },
+  { id: "xbot", name: "Иксбот", file: "./models/xbot-walk.glb?v=1", kind: "xbot" },
+  { id: "soldier", name: "Солдат", file: "./models/soldier.glb?v=1", kind: "soldier" },
+  { id: "man-casual", name: "Парень", file: "./models/q-man-casual.glb?v=1", kind: "human" },
+  { id: "man-suit", name: "Костюм", file: "./models/q-man-suit.glb?v=1", kind: "human" },
+  { id: "man-adventurer", name: "Путник", file: "./models/q-man-adventurer.glb?v=1", kind: "human" },
+  { id: "man-worker", name: "Рабочий", file: "./models/q-man-worker.glb?v=1", kind: "human" },
+  { id: "woman-casual", name: "Девушка", file: "./models/q-woman-casual.glb?v=1", kind: "human" },
+  { id: "woman-formal", name: "Нарядная", file: "./models/q-woman-formal.glb?v=1", kind: "human" },
+  { id: "woman-adventurer", name: "Путница", file: "./models/q-woman-adventurer.glb?v=1", kind: "human" },
+  { id: "woman-suit", name: "Деловой", file: "./models/q-woman-suit.glb?v=1", kind: "human" },
+];
+
+const HUMANOID_TO_MIXAMO = {
+  Hips: "mixamorigHips",
+  Abdomen: "mixamorigSpine",
+  Torso: "mixamorigSpine1",
+  Chest: "mixamorigSpine2",
+  Neck: "mixamorigNeck",
+  Head: "mixamorigHead",
+  "Shoulder.L": "mixamorigLeftShoulder",
+  ShoulderL: "mixamorigLeftShoulder",
+  "UpperArm.L": "mixamorigLeftArm",
+  UpperArmL: "mixamorigLeftArm",
+  "LowerArm.L": "mixamorigLeftForeArm",
+  LowerArmL: "mixamorigLeftForeArm",
+  "Hand.L": "mixamorigLeftHand",
+  HandL: "mixamorigLeftHand",
+  "Shoulder.R": "mixamorigRightShoulder",
+  ShoulderR: "mixamorigRightShoulder",
+  "UpperArm.R": "mixamorigRightArm",
+  UpperArmR: "mixamorigRightArm",
+  "LowerArm.R": "mixamorigRightForeArm",
+  LowerArmR: "mixamorigRightForeArm",
+  "Hand.R": "mixamorigRightHand",
+  HandR: "mixamorigRightHand",
+  "UpperLeg.L": "mixamorigLeftUpLeg",
+  UpperLegL: "mixamorigLeftUpLeg",
+  "LowerLeg.L": "mixamorigLeftLeg",
+  LowerLegL: "mixamorigLeftLeg",
+  "Foot.L": "mixamorigLeftFoot",
+  FootL: "mixamorigLeftFoot",
+  "UpperLeg.R": "mixamorigRightUpLeg",
+  UpperLegR: "mixamorigRightUpLeg",
+  "LowerLeg.R": "mixamorigRightLeg",
+  LowerLegR: "mixamorigRightLeg",
+  "Foot.R": "mixamorigRightFoot",
+  FootR: "mixamorigRightFoot",
+};
+
+function characterById(id) {
+  return CHARACTERS.find((item) => item.id === id) || CHARACTERS[0];
+}
+
+function readCharacterId() {
+  try {
+    const id = localStorage.getItem(CHARACTER_KEY);
+    if (CHARACTERS.some((item) => item.id === id)) return id;
+  } catch {
+    /* браузер может запретить localStorage */
+  }
+  return CHARACTERS[0].id;
+}
+
+function writeCharacterId(id) {
+  try { localStorage.setItem(CHARACTER_KEY, id); } catch { /* ignore */ }
+}
 
 function boneOf(root, trackName) {
   const bone = trackName.split(".")[0];
-  return root.getObjectByName(bone) || null;
+  return root.getObjectByName(bone)
+    || root.getObjectByName(bone.replace(/:/g, ""))
+    || root.getObjectByName(bone.replace("mixamorig", "mixamorig:"))
+    || null;
+}
+
+function aliasHumanoidBones(root) {
+  if (!root || root.getObjectByName("mixamorigHips") || root.getObjectByName("mixamorig:Hips")) return;
+  if (!root.getObjectByName("Hips")) return;
+  root.traverse((obj) => {
+    const next = HUMANOID_TO_MIXAMO[obj.name];
+    if (next) obj.name = next;
+  });
+}
+
+function findNamedBone(root, name) {
+  return root?.getObjectByName(name)
+    || root?.getObjectByName(name.replace("mixamorig", "mixamorig:"))
+    || null;
+}
+
+/** Софи смотрит в +Z. Если плечи говорят, что модель стоит задом, разворачиваем. */
+export function orientCharacterModel(model) {
+  if (!model) return;
+  aliasHumanoidBones(model);
+  const left = findNamedBone(model, "mixamorigLeftArm");
+  const right = findNamedBone(model, "mixamorigRightArm");
+  if (!left || !right) return;
+  model.updateMatrixWorld(true);
+  const leftPos = new THREE.Vector3();
+  const rightPos = new THREE.Vector3();
+  left.getWorldPosition(leftPos);
+  right.getWorldPosition(rightPos);
+  const across = leftPos.sub(rightPos);
+  const fwd = across.cross(new THREE.Vector3(0, 1, 0));
+  if (fwd.lengthSq() < 1e-8) return;
+  const yaw = Math.atan2(fwd.x, fwd.z);
+  if (Math.abs(yaw) > Math.PI * 0.5) {
+    model.rotation.y += Math.PI;
+    model.updateMatrixWorld(true);
+  }
+}
+
+function boneWorldScaleY(bone) {
+  const scale = new THREE.Vector3(1, 1, 1);
+  if (bone?.parent) bone.parent.getWorldScale(scale);
+  else if (bone) bone.getWorldScale(scale);
+  return Math.max(1e-6, Math.abs(scale.y) || 1);
 }
 
 function restPose(root) {
@@ -77,6 +194,8 @@ function retargetClip(clip, sourceRoot, targetRoot, sourceRest, targetRest) {
       if (!/Hips$/i.test(srcBone.name)) continue;
       const srcP = srcR.p;
       const tgtP = tgtR.p;
+      // У части моделей скелет в сантиметрах, у шага Софи — в метрах.
+      const posScale = boneWorldScaleY(srcBone) / boneWorldScaleY(tgtBone);
       let travelX = 0;
       let travelZ = 0;
       if (track.values.length >= 6) {
@@ -90,9 +209,9 @@ function retargetClip(clip, sourceRoot, targetRoot, sourceRest, targetRest) {
         const dx = track.values[i] - srcP.x - travelX * u;
         const dy = track.values[i + 1] - srcP.y;
         const dz = track.values[i + 2] - srcP.z - travelZ * u;
-        values[i] = tgtP.x + dx * HIP_SWAY;
-        values[i + 1] = tgtP.y + dy * HIP_SWAY;
-        values[i + 2] = tgtP.z + dz * HIP_SWAY;
+        values[i] = tgtP.x + dx * HIP_SWAY * posScale;
+        values[i + 1] = tgtP.y + dy * HIP_SWAY * posScale;
+        values[i + 2] = tgtP.z + dz * HIP_SWAY * posScale;
       }
       tracks.push(new THREE.VectorKeyframeTrack(
         `${tgtBone.name}.position`,
@@ -122,6 +241,97 @@ function retargetClip(clip, sourceRoot, targetRoot, sourceRest, targetRest) {
   return new THREE.AnimationClip(clip.name || "clip", clip.duration, tracks);
 }
 
+function applyRestPose(root, rest) {
+  root.traverse((obj) => {
+    const pose = rest.get(obj.name);
+    if (!pose) return;
+    obj.quaternion.copy(pose.q);
+    obj.position.copy(pose.p);
+  });
+  root.updateMatrixWorld(true);
+}
+
+/** Для чужого скелета крутим кости в мире: локальные оси Mixamo и Quaternius не совпадают. */
+function retargetClipWorld(clip, sourceRoot, targetRoot, sourceRest, targetRest) {
+  const base = retargetClip(clip, sourceRoot, targetRoot, sourceRest, targetRest);
+  const pairs = [];
+  targetRoot.traverse((tgt) => {
+    if (!(tgt.isBone || /^mixamorig/i.test(tgt.name || ""))) return;
+    const src = sourceRoot.getObjectByName(tgt.name)
+      || sourceRoot.getObjectByName(tgt.name.replace("mixamorig", "mixamorig:"));
+    if (!src || !sourceRest.get(src.name) || !targetRest.get(tgt.name)) return;
+    pairs.push({ src, tgt });
+  });
+  if (!pairs.length) return base;
+
+  applyRestPose(sourceRoot, sourceRest);
+  applyRestPose(targetRoot, targetRest);
+  const srcRestW = new Map();
+  const tgtRestW = new Map();
+  for (const { src, tgt } of pairs) {
+    const sq = new THREE.Quaternion();
+    const tq = new THREE.Quaternion();
+    src.getWorldQuaternion(sq);
+    tgt.getWorldQuaternion(tq);
+    srcRestW.set(src.name, sq);
+    tgtRestW.set(tgt.name, tq);
+  }
+
+  const mixer = new THREE.AnimationMixer(sourceRoot);
+  const action = mixer.clipAction(clip);
+  action.play();
+  const duration = Math.max(1e-4, clip.duration || 1);
+  const frames = Math.max(2, Math.ceil(duration * 30) + 1);
+  const times = [];
+  const values = pairs.map(() => []);
+  const srcAnimW = new THREE.Quaternion();
+  const tgtAnimW = new THREE.Quaternion();
+  const delta = new THREE.Quaternion();
+  const parentW = new THREE.Quaternion();
+  const invParent = new THREE.Quaternion();
+  const local = new THREE.Quaternion();
+  const invRest = new THREE.Quaternion();
+
+  try {
+    for (let i = 0; i < frames; i += 1) {
+      const t = duration * i / (frames - 1);
+      times.push(t);
+      mixer.setTime(t);
+      sourceRoot.updateMatrixWorld(true);
+      applyRestPose(targetRoot, targetRest);
+      for (let p = 0; p < pairs.length; p += 1) {
+        const { src, tgt } = pairs[p];
+        src.getWorldQuaternion(srcAnimW);
+        invRest.copy(srcRestW.get(src.name)).invert();
+        delta.copy(srcAnimW).multiply(invRest);
+        tgtAnimW.copy(delta).multiply(tgtRestW.get(tgt.name));
+        if (tgt.parent) tgt.parent.getWorldQuaternion(parentW);
+        else parentW.identity();
+        invParent.copy(parentW).invert();
+        local.copy(invParent).multiply(tgtAnimW);
+        tgt.quaternion.copy(local);
+        tgt.updateWorldMatrix(false, false);
+        values[p].push(local.x, local.y, local.z, local.w);
+      }
+    }
+  } finally {
+    mixer.stopAllAction();
+    mixer.uncacheRoot(sourceRoot);
+    applyRestPose(sourceRoot, sourceRest);
+    applyRestPose(targetRoot, targetRest);
+  }
+
+  const tracks = base.tracks.filter((track) => !track.name.endsWith(".quaternion"));
+  for (let p = 0; p < pairs.length; p += 1) {
+    tracks.push(new THREE.QuaternionKeyframeTrack(
+      `${pairs[p].tgt.name}.quaternion`,
+      times,
+      values[p],
+    ));
+  }
+  return new THREE.AnimationClip(clip.name || "clip", clip.duration, tracks);
+}
+
 function matteSkinMaterial(mat) {
   // Standard даже при roughness 0.96 оставляет зеркальный блик. Lambert светит только рассеянно.
   const next = new THREE.MeshLambertMaterial({
@@ -141,16 +351,85 @@ function matteSkinMaterial(mat) {
   return next;
 }
 
-function paintSkin(root) {
+/** В части файлов веса кожи записаны как NaN, и габарит модели становится пустым. */
+export function sanitizeSkinWeights(root) {
+  if (!root) return;
+  const meshes = [];
+  root.traverse((obj) => {
+    if (!obj.isSkinnedMesh) return;
+    const pos = obj.geometry?.attributes?.position;
+    const weight = obj.geometry?.attributes?.skinWeight;
+    const index = obj.geometry?.attributes?.skinIndex;
+    if (!pos || !weight || !index) return;
+    meshes.push(obj);
+  });
+  if (!meshes.length) return;
+  const valid = [];
+  const bad = [];
+  const point = new THREE.Vector3();
+  for (const mesh of meshes) {
+    mesh.updateMatrixWorld(true);
+    const pos = mesh.geometry.attributes.position;
+    const weight = mesh.geometry.attributes.skinWeight;
+    for (let i = 0; i < pos.count; i += 1) {
+      const wx = weight.getX(i);
+      const wy = weight.getY(i);
+      const wz = weight.getZ(i);
+      const ww = weight.getW(i);
+      const sum = wx + wy + wz + ww;
+      point.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      const rec = { mesh, i, x: point.x, y: point.y, z: point.z };
+      if ([wx, wy, wz, ww, sum].every(Number.isFinite) && sum > 1e-5) valid.push(rec);
+      else bad.push(rec);
+    }
+  }
+  if (!bad.length) return;
+  for (const rec of bad) {
+    let best = null;
+    let bestD = Infinity;
+    for (const src of valid) {
+      const dx = src.x - rec.x;
+      const dy = src.y - rec.y;
+      const dz = src.z - rec.z;
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d < bestD) {
+        bestD = d;
+        best = src;
+      }
+    }
+    const weight = rec.mesh.geometry.attributes.skinWeight;
+    const index = rec.mesh.geometry.attributes.skinIndex;
+    if (best) {
+      const srcW = best.mesh.geometry.attributes.skinWeight;
+      const srcI = best.mesh.geometry.attributes.skinIndex;
+      index.setXYZW(rec.i, srcI.getX(best.i), srcI.getY(best.i), srcI.getZ(best.i), srcI.getW(best.i));
+      weight.setXYZW(rec.i, srcW.getX(best.i), srcW.getY(best.i), srcW.getZ(best.i), srcW.getW(best.i));
+    } else {
+      index.setXYZW(rec.i, 1, 0, 0, 0);
+      weight.setXYZW(rec.i, 1, 0, 0, 0);
+    }
+    index.needsUpdate = true;
+    weight.needsUpdate = true;
+    rec.mesh.boundingBox = null;
+    rec.mesh.boundingSphere = null;
+  }
+}
+
+export function paintSkin(root, kind = "sophie") {
   root.traverse((obj) => {
     if (!obj.isMesh) return;
-    const name = obj.name || "";
-    const skin = /body|sock/i.test(name);
-    const cloth = /cloth/i.test(name);
+    const name = `${obj.name || ""} ${obj.material?.name || ""}`;
+    const cloth = /cloth|dress|shirt|pant/i.test(name);
     const hair = /hair|eyelash/i.test(name);
     const src = Array.isArray(obj.material) ? obj.material : [obj.material];
     const painted = src.map((mat) => {
       if (!mat) return mat;
+      const label = `${obj.name || ""} ${mat.name || ""}`;
+      const skin = kind === "sophie"
+        ? /body|sock/i.test(obj.name || "")
+        : kind === "michelle"
+          || (kind === "human" && /skin|eye|brow/i.test(mat.name || ""))
+          || (kind !== "human" && /skin|body|head|face/i.test(label));
       // У тела, куртки, носков и кроссовок одна карта блеска. Копию делаем,
       // иначе матовая кожа гасит и куртку.
       if (skin) return matteSkinMaterial(mat);
@@ -284,7 +563,15 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
   let nextGlanceAt = 0;
   let glanceUntil = 0;
   let readyResolve = null;
-  const ready = new Promise((resolve) => { readyResolve = resolve; });
+  let ready = new Promise((resolve) => { readyResolve = resolve; });
+  let characterId = readCharacterId();
+  let loadToken = 0;
+  let clipJob = Promise.resolve();
+  function queueClipJob(fn) {
+    const next = clipJob.then(fn, fn);
+    clipJob = next.catch(() => {});
+    return next;
+  }
   function hideFromRoom(obj) {
     // Слой 0: карта теней в Three.js смотрит слои основной камеры, не камеры тени.
     obj.layers.set(0);
@@ -342,6 +629,11 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
     target.set(0, 0, 1);
     if (!bone) return target;
     root.updateMatrixWorld(true);
+    // В экскурсии корпус уже повёрнут за камерой. Берём вперёд тела, не мировой +Z:
+    // иначе после смены персонажа лицо смотрит назад.
+    const rootQ = new THREE.Quaternion();
+    root.getWorldQuaternion(rootQ);
+    target.applyQuaternion(rootQ);
     bone.getWorldQuaternion(headQ);
     return target.applyQuaternion(headQ.invert()).normalize();
   }
@@ -397,20 +689,84 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
     yawBoneToward(headBone, faceAxis, headAdd);
   }
 
-  loader.load("./models/sophie.glb?v=1", (gltf) => {
-    model = gltf.scene;
-    paintSkin(model);
-    model.traverse((obj) => {
-      if (!obj.isMesh || !/cloth/i.test(obj.name || "")) return;
+  function clearCharacter() {
+    if (mixer) {
+      mixer.stopAllAction();
+      mixer.uncacheRoot(mixer.getRoot());
+    }
+    if (model) {
+      root.remove(model);
+      model.traverse((obj) => {
+        if (!obj.isMesh) return;
+        obj.geometry?.dispose?.();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) mat?.dispose?.();
+      });
+    }
+    model = null;
+    mixer = null;
+    idle = null;
+    walk = null;
+    walking = false;
+    headBone = null;
+    neckBone = null;
+    hipsBone = null;
+    chestBone = null;
+    leftUpLeg = null;
+    rightUpLeg = null;
+    leftLeg = null;
+    rightLeg = null;
+    leftFoot = null;
+    rightFoot = null;
+    leftArm = null;
+    rightArm = null;
+    leftForeArm = null;
+    rightForeArm = null;
+    standRest = null;
+    hipsCalmP = null;
+    standIdleTime = 0;
+    standFootY = 0;
+    poseNeedsStand = true;
+    frozenPose = null;
+    poseBlend = null;
+    upperBlend = null;
+    coastHold = null;
+    calmHeadQ = null;
+    calmNeckQ = null;
+    calmNeckP = null;
+    strafeReady = false;
+    bodyYawReady = false;
+  }
+
+  function prepareCharacterModel(gltf, spec) {
+    const next = gltf.scene;
+    sanitizeSkinWeights(next);
+    aliasHumanoidBones(next);
+    orientCharacterModel(next);
+    paintSkin(next, spec.kind);
+    next.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const cloth = spec.kind === "michelle" || /cloth/i.test(obj.name || "");
+      if (!cloth) return;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const mat of mats) mat.side = THREE.DoubleSide;
     });
-    const box = new THREE.Box3().setFromObject(model);
+    next.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(next);
     const size = box.getSize(new THREE.Vector3());
-    const scale = HEIGHT / Math.max(0.2, size.y);
-    model.scale.setScalar(scale);
-    model.position.y = -box.min.y * scale;
-    model.traverse(hideFromRoom);
+    const tall = Number.isFinite(size.y) && size.y > 0.05 ? size.y : HEIGHT;
+    const scale = HEIGHT / tall;
+    next.scale.setScalar(scale);
+    const foot = Number.isFinite(box.min.y) ? box.min.y : 0;
+    next.position.y = -foot * scale;
+    next.traverse(hideFromRoom);
+    return next;
+  }
+
+  function bindPreparedCharacter(next, spec, token, idleClip, walkClip) {
+    if (token !== loadToken) return;
+    clearCharacter();
+    model = next;
     root.traverse(hideFromRoom);
     root.add(model);
     setDrawn(root, true);
@@ -436,28 +792,9 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
     rightForeArm = findBone("mixamorigRightForeArm");
     captureFaceAxis(leftFoot, leftFootAxis);
     captureFaceAxis(rightFoot, rightFootAxis);
-    const targetRest = restPose(model);
-    standRest = targetRest;
+    standRest = restPose(model);
     mixer = new THREE.AnimationMixer(model);
-
-    const loadClip = (url, name) => new Promise((resolve, reject) => {
-      loader.load(url, (anim) => {
-        const source = anim.scene;
-        const sourceRest = restPose(source);
-        const clip = anim.animations[0];
-        if (!clip) {
-          reject(new Error(name));
-          return;
-        }
-        clip.name = name;
-        resolve(retargetClip(clip, source, model, sourceRest, targetRest));
-      }, undefined, reject);
-    });
-
-    Promise.all([
-      loadClip("./models/sophie-idle.glb?v=2", "idle"),
-      loadClip("./models/sophie-walk.glb?v=1", "walk"),
-    ]).then(([idleClip, walkClip]) => {
+    if (idleClip && walkClip) {
       idle = mixer.clipAction(idleClip);
       idle.play();
       idle.setEffectiveWeight(0);
@@ -472,12 +809,83 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
       keepHeadForward(0, performance.now());
       captureCalmHead();
       captureFrozenPose();
-    }).catch((err) => console.warn("girl anim", err));
+    } else {
+      applyStandPose();
+    }
+    poseNeedsStand = true;
     readyResolve?.(model);
-  }, undefined, (err) => {
-    console.warn("girl model", err);
-    readyResolve?.(null);
-  });
+  }
+
+  function bindCharacter(gltf, spec, token) {
+    if (token !== loadToken) return;
+    let next;
+    try {
+      next = prepareCharacterModel(gltf, spec);
+    } catch (err) {
+      console.warn("girl model", err);
+      if (token === loadToken) readyResolve?.(null);
+      return;
+    }
+    const targetRest = restPose(next);
+    const loadClip = (url, name) => new Promise((resolve, reject) => {
+      loader.load(url, (anim) => {
+        if (token !== loadToken) {
+          reject(new Error("stale"));
+          return;
+        }
+        const clip = anim.animations[0];
+        if (!clip) {
+          reject(new Error(name));
+          return;
+        }
+        clip.name = name;
+        // Считаем клипы по одному: кэш отдаёт одну сцену шага, её нельзя крутить двум персонажам сразу.
+        queueClipJob(() => {
+          if (token !== loadToken) throw new Error("stale");
+          const source = anim.scene;
+          source.updateMatrixWorld(true);
+          next.updateMatrixWorld(true);
+          const sourceRest = restPose(source);
+          return spec.kind === "human" || spec.kind === "soldier" || spec.kind === "xbot"
+            ? retargetClipWorld(clip, source, next, sourceRest, targetRest)
+            : retargetClip(clip, source, next, sourceRest, targetRest);
+        }).then(resolve, reject);
+      }, undefined, reject);
+    });
+
+    // Клипы считаем по очереди: оба крутят кости одной модели.
+    loadClip("./models/sophie-idle.glb?v=2", "idle")
+      .then((idleClip) => loadClip("./models/sophie-walk.glb?v=1", "walk").then((walkClip) => [idleClip, walkClip]))
+      .then(([idleClip, walkClip]) => {
+        bindPreparedCharacter(next, spec, token, idleClip, walkClip);
+      })
+      .catch((err) => {
+        if (token !== loadToken) return;
+        if (String(err?.message || err) !== "stale") console.warn("girl anim", err);
+        bindPreparedCharacter(next, spec, token, null, null);
+      });
+  }
+
+  function loadCharacter(id) {
+    const spec = characterById(id);
+    characterId = spec.id;
+    const token = ++loadToken;
+    ready = new Promise((resolve) => { readyResolve = resolve; });
+    loader.load(spec.file, (gltf) => bindCharacter(gltf, spec, token), undefined, (err) => {
+      console.warn("girl model", err);
+      if (token === loadToken) readyResolve?.(null);
+    });
+    return ready;
+  }
+
+  function setCharacter(id) {
+    const spec = characterById(id);
+    writeCharacterId(spec.id);
+    if (spec.id === characterId && model) return ready;
+    return loadCharacter(spec.id);
+  }
+
+  loadCharacter(characterId);
 
   function hipTwist() {
     if (!hipsBone) return 0;
@@ -1377,7 +1785,10 @@ export function createTourGirl({ scene, ground = null, clearWall = null }) {
   return {
     root,
     update,
-    ready,
+    get ready() { return ready; },
     setDrawn: (on) => setDrawn(root, !!on),
+    characters: () => CHARACTERS.map((item) => ({ ...item })),
+    getCharacter: () => characterId,
+    setCharacter,
   };
 }

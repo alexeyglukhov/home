@@ -288,14 +288,16 @@
     max-width: calc(100vw - 32px);
   }
   #style-examples-btn,
-  #furniture-catalog-btn {
+  #furniture-catalog-btn,
+  #character-catalog-btn {
     padding: 8px 14px; font-size: 14px; font-weight: 600;
     background: #fffef9; border: 1px solid #6b5a45; border-radius: 6px;
     box-shadow: 0 2px 8px rgba(40, 30, 16, .22);
     color: #222; text-decoration: none; font-family: inherit; cursor: pointer;
   }
   #style-examples-btn:hover,
-  #furniture-catalog-btn:hover { background: #efe6d4; }
+  #furniture-catalog-btn:hover,
+  #character-catalog-btn:hover { background: #efe6d4; }
   #share-dialog {
     position: fixed; inset: 0; z-index: 50;
     display: flex; align-items: center; justify-content: center;
@@ -324,13 +326,16 @@
     background: #f4efe4; border: 1px solid #e0d8c8; border-radius: 4px;
   }
   #share-status { min-height: 1.2em; margin: 8px 0 0; font-size: 13px; color: #2f6b3a; }
-  #furniture-catalog-btn[hidden] { display: none; }
-  #furniture-catalog {
+  #furniture-catalog-btn[hidden],
+  #character-catalog-btn[hidden] { display: none; }
+  #furniture-catalog,
+  #character-catalog {
     position: fixed; inset: 0; z-index: 40;
     display: flex; align-items: stretch; justify-content: center;
     background: rgba(22, 26, 30, .55); padding: 28px 24px;
   }
-  #furniture-catalog[hidden] { display: none; }
+  #furniture-catalog[hidden],
+  #character-catalog[hidden] { display: none; }
   .catalog-panel {
     display: flex; flex-direction: column; width: min(1180px, 100%);
     height: 100%; min-height: 0;
@@ -350,7 +355,8 @@
   #furniture-catalog-filters {
     display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 10px;
   }
-  #furniture-catalog-grid {
+  #furniture-catalog-grid,
+  #character-catalog-grid {
     flex: 1; min-height: 0;
     display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
     grid-auto-rows: max-content; align-content: start;
@@ -374,6 +380,8 @@
     cursor: grab; touch-action: none;
   }
   .catalog-card canvas:active { cursor: grabbing; }
+  #character-catalog .catalog-card canvas { height: 220px; cursor: grab; }
+  #character-catalog .catalog-card canvas:active { cursor: grabbing; }
   .catalog-card.failed canvas { outline: 1px solid #a33; }
   .catalog-card.picked { border-color: #6b5a45; background: #efe4d0; }
   .catalog-id { font-size: 18px; font-weight: 700; letter-spacing: 0.04em; }
@@ -385,7 +393,8 @@
   }
   .catalog-walk input { margin: 0; accent-color: #6b5a45; }
   .catalog-walk input:disabled { cursor: not-allowed; opacity: 0.55; }
-  #furniture-catalog-status {
+  #furniture-catalog-status,
+  #character-catalog-status {
     margin: 0; padding: 0 16px 12px; min-height: 1.2em; font-size: 13px;
   }
   #tour-furn-hint {
@@ -715,8 +724,9 @@
 </div>
 <div id="print-slot"><img id="print-slot-img" alt=""></div>
 <div id="corner-actions" class="author-only">
-  <button type="button" id="style-examples-btn">Стили домов</button>
-  <button type="button" id="furniture-catalog-btn">Каталог мебели</button>
+  <button type="button" id="style-examples-btn">Стили</button>
+  <button type="button" id="furniture-catalog-btn">Мебель</button>
+  <button type="button" id="character-catalog-btn">Персонажи</button>
 </div>
 <div id="share-dialog" hidden>
   <div class="share-card" role="dialog" aria-modal="true" aria-labelledby="share-title">
@@ -748,6 +758,19 @@
     <div id="furniture-catalog-filters"></div>
     <div id="furniture-catalog-grid"></div>
     <p id="furniture-catalog-status" role="status"></p>
+  </div>
+</div>
+<div id="character-catalog" hidden>
+  <div class="catalog-panel">
+    <div class="catalog-head">
+      <div class="grow">
+        <h2>Персонажи</h2>
+        <p>Каталог: <b>P</b>. Левой кнопкой крутите фигуру, клик выбирает, кто ходит в экскурсии. Выбор запоминается в этом браузере.</p>
+      </div>
+      <button type="button" id="character-catalog-close">Закрыть (Esc)</button>
+    </div>
+    <div id="character-catalog-grid"></div>
+    <p id="character-catalog-status" role="status"></p>
   </div>
 </div>
 <div id="perf-diag" hidden></div>
@@ -915,7 +938,7 @@ if (window.__houseOpenStyles) {
 }
 </script>
 <script type="module">
-if (!window.__houseOpenStyles) import("./app.js?v=2269");
+if (!window.__houseOpenStyles) import("./app.js?v=2278");
 </script>
 </body>
 </html>

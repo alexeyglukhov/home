@@ -6,7 +6,7 @@ import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
 import { mergeVertices } from "./vendor/utils/BufferGeometryUtils.js";
 import { ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=4";
 import { createMirrorReflect } from "./furniture-mirror-reflect.js?v=44";
-import { createTourGirl } from "./tour-girl.js?v=128";
+import { createTourGirl } from "./tour-girl.js?v=134";
 import geo from "./geometry.js?v=21";
 import { FURNITURE_LINES } from "./furniture-sketch.js?v=4";
 import { FURNITURE_D } from "./furniture-d.js?v=7";
@@ -26,6 +26,7 @@ import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=268
 import { createTourStaticBatch } from "./tour-static-batch.js?v=10";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=76";
+import { mountCharacterCatalog } from "./character-catalog.js?v=9";
 import { createTourFurniturePlace } from "./furniture-tour-place.js?v=298";
 import { buildTopochnayaV3, topoCameraRigs, V31D_TOPO_CLEAR } from "./topochnaya-v3.js?v=101";
 import { prepareCarModel, carTireMinY } from "./car-prepare.js?v=8";
@@ -10083,6 +10084,7 @@ let tourLookBurstUntil = 0;
 let tourNavApplyScheduled = false;
 let tourUiPause = false; // каталог открыт — не крутить взгляд и не стопать экскурсию
 let furnitureCatalogApi = null;
+let characterCatalogApi = null;
 
 /** Экскурсия: FOV. Больше ° = шире кадр. − сужает, = расширяет.
  * Старт всегда TOUR_FOV_DEFAULT (не из localStorage — иначе после «−» залипает 28°). */
@@ -11910,7 +11912,7 @@ window.addEventListener("mousemove", (event) => {
     return;
   }
   // Preview по ссылке / каталог / UI-пауза: мышь не крутит взгляд.
-  if (!tourLookEngaged || tourUiPause || furnitureCatalogApi?.isOpen()) {
+  if (!tourLookEngaged || tourUiPause || furnitureCatalogApi?.isOpen() || characterCatalogApi?.isOpen()) {
     lookPtr = [event.clientX, event.clientY];
     return;
   }
@@ -11950,7 +11952,7 @@ function tourFurnitureNested() {
 }
 
 window.addEventListener("keydown", (event) => {
-  if (furnitureCatalogApi?.isOpen()) return;
+  if (furnitureCatalogApi?.isOpen() || characterCatalogApi?.isOpen()) return;
   if (event.target instanceof Element && event.target.closest("input, textarea, select")) {
     const toneCommit = event.target.closest("#furn-tone")
       && (event.code === "Enter" || event.code === "NumpadEnter" || event.key === "Escape");
@@ -11990,6 +11992,13 @@ window.addEventListener("keydown", (event) => {
     event.preventDefault();
     if (tourLookEngaged) tryRequestTourPointerLock();
     furnitureCatalogApi?.setOpen(true);
+    return;
+  }
+
+  // P — выбор персонажа в экскурсии
+  if (event.code === "KeyP" && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    characterCatalogApi?.setOpen(true);
     return;
   }
 
@@ -12062,7 +12071,7 @@ document.addEventListener("pointerlockchange", () => {
   if (tourPointerLocked && tourActive) {
     tourPointerLocked = false;
     // Каталог (M) открыт — не стопать экскурсию.
-    if (tourUiPause || furnitureCatalogApi?.isOpen()) return;
+    if (tourUiPause || furnitureCatalogApi?.isOpen() || characterCatalogApi?.isOpen()) return;
     if (performance.now() < tourRelockIgnore) {
       renderer.domElement.requestPointerLock?.();
       return;
@@ -12568,6 +12577,29 @@ furnitureCatalogApi = mountFurnitureCatalog({
     renderer.domElement.requestPointerLock?.();
   },
 });
+characterCatalogApi = mountCharacterCatalog({
+  sharedRenderer: renderer,
+  characters: tourGirl?.characters?.() || [],
+  getSelected: () => tourGirl?.getCharacter?.() || "sophie",
+  onPick: (item) => {
+    if (!tourGirl?.setCharacter || !item?.id) return;
+    void tourGirl.setCharacter(item.id);
+  },
+  onOpenChange: (open) => {
+    if (!tourActive) return;
+    if (open) {
+      tourUiPause = true;
+      lookPtr = null;
+      if (document.pointerLockElement) document.exitPointerLock();
+      return;
+    }
+    tourUiPause = false;
+    tourEscNestUntil = performance.now() + 500;
+    tourLookIgnoreUntil = performance.now() + 200;
+    lookPtr = null;
+    renderer.domElement.requestPointerLock?.();
+  },
+});
 if (window.houseAuthor?.onChange) {
   window.houseAuthor.onChange(() => furnitureCatalogApi?.syncBlockWalkEditable?.());
 }
@@ -12584,6 +12616,19 @@ window.addEventListener("keydown", (event) => {
   }
   event.preventDefault();
   furnitureCatalogApi?.setOpen(true);
+});
+
+window.addEventListener("keydown", (event) => {
+  if (tourActive) return;
+  if (event.code !== "KeyP" || event.ctrlKey || event.altKey || event.metaKey) return;
+  if (event.target instanceof Element && event.target.closest("input, textarea, select")) return;
+  if (characterCatalogApi?.isOpen()) {
+    event.preventDefault();
+    characterCatalogApi.setOpen(false);
+    return;
+  }
+  event.preventDefault();
+  characterCatalogApi?.setOpen(true);
 });
 
 (function mountStyleExamples() {
