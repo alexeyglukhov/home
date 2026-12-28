@@ -3969,6 +3969,44 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     [0, 0.56, 0.10],
   ];
 
+  // Проход уже тела (стена и остров кухни ~0.69 м): камеру маска пускает, а запас плеч
+  // нигде не набрать. Нехватку прощаем, иначе ход встаёт у входа в проход.
+  const BODY_SLACK_MAX = 0.12;
+  let bodySlack = 0;
+
+  /** На сколько проход уже тела: лучший запас при сдвиге камеры поперёк взгляда. */
+  function passSlack(px, py) {
+    const fx = Math.sin(yaw);
+    const fz = Math.cos(yaw);
+    const sx = Math.cos(yaw);
+    const sz = -Math.sin(yaw);
+    const mask = activeNavMask();
+    let best = -Infinity;
+    for (let o = -0.30; o <= 0.3001; o += 0.03) {
+      const cx = px + sx * o;
+      const cy = py + sz * o;
+      if (cameraSdfAt(cx, cy) < 0.10) continue;
+      let m = Infinity;
+      for (const [side, back, want] of BODY_SAMPLES) {
+        const [lx, ly] = worldToWalk(cx - fx * back + sx * side, cy - fz * back + sz * side);
+        const v = mask.sampleSdf(lx, ly) - want;
+        if (v >= 0 || v >= m) continue;
+        const [glx, gly] = mask.sampleGrad(lx, ly);
+        const gx = glx * bx + gly * by;
+        const gy = glx * bz + gly * bw;
+        const gl = Math.hypot(gx, gy);
+        // Стена спереди или за спиной — не теснота прохода: спину в неё не пускаем.
+        if (gl < 1e-5 || Math.abs(gx * sx + gy * sz) < 0.5 * gl) continue;
+        m = v;
+      }
+      best = Math.max(best, m);
+      if (best >= 0) return 0;
+    }
+    if (best === -Infinity) return 0;
+    // Сантиметр сверху: иначе миллиметровый уход от середины щели будит отвод, и камера прыгает вбок.
+    return Math.min(BODY_SLACK_MAX, -best + 0.01);
+  }
+
   /** Запас тела и направление наружу. Глубокая точка у угла даёт шумный градиент — её не берём. */
   function bodyPush(px, py) {
     const fx = Math.sin(yaw);
@@ -3983,7 +4021,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       const y = py - fz * back + sz * side;
       const [lx, ly] = worldToWalk(x, y);
       const sdf = mask.sampleSdf(lx, ly);
-      const m = sdf - want;
+      const m = sdf - want + bodySlack;
       if (m < margin) margin = m;
       if (m >= 0) continue;
       const [glx, gly] = mask.sampleGrad(lx, ly);
@@ -4003,7 +4041,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         const x = px + dx * probe - fx * back + sx * side;
         const y = py + dy * probe - fz * back + sz * side;
         const [lx, ly] = worldToWalk(x, y);
-        next = Math.min(next, mask.sampleSdf(lx, ly) - want);
+        next = Math.min(next, mask.sampleSdf(lx, ly) - want + bodySlack);
       }
       const gain = next - margin;
       if (gain > bestGain) {
@@ -4093,12 +4131,12 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       const x = px - fx * back + sx * side;
       const y = py - fz * back + sz * side;
       const [lx, ly] = worldToWalk(x, y);
-      if (mask.sampleSdf(lx, ly) < Math.min(want, 0.10)) return false;
+      if (mask.sampleSdf(lx, ly) + bodySlack < Math.min(want, 0.10)) return false;
     }
     return true;
   }
 
-  function bodyMargin(px, py) {
+  function bodyMargin(px, py, slack = bodySlack) {
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const sx = Math.cos(yaw);
@@ -4111,7 +4149,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
       const [lx, ly] = worldToWalk(x, y);
       margin = Math.min(margin, mask.sampleSdf(lx, ly) - want);
     }
-    return margin;
+    return margin + slack;
   }
 
   /** Худшая точка тела и направление наружу, в свободу. */
@@ -5214,6 +5252,7 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
         strafeAxisX = tx / sl;
         strafeAxisY = ty / sl;
       }
+      bodySlack = Math.max(passSlack(e, n), passSlack(e + wishDx, n + wishDy));
       if (driving && !strafeWish && !strafeCoast) [wishDx, wishDy] = easeBodyWish(e, n, wishDx, wishDy);
       // Боковой ход держим вдоль клавиши. Иначе после обхода косяка скорость
       // остаётся повёрнутой к стеклу, и следующий кадр снова уезжает к зеркалу.

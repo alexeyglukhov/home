@@ -22,7 +22,7 @@ import { buildVariant31a, v31aWalkBoxes, v31aFenceSegments, V31A_WINDOWS, V31A_B
 import { buildVariant31b, v31bWalkBoxes, v31bFenceSegments, V31B_WINDOWS, V31B_BASE } from "./variant-31b.js?v=45";
 import { buildVariant31d, v31dWalkBoxes, v31dFenceSegments, V31D_WINDOWS, V31D_BASE } from "./variant-31d.js?v=216";
 import { buildVariant31c, v31cWalkBoxes, v31cFenceSegments, V31C_WINDOWS, V31C_BASE } from "./variant-31c.js?v=135";
-import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=268";
+import { createD2Tour, createTourDaylight, D3_WINDOWS } from "./tour-d2.js?v=269";
 import { createTourStaticBatch } from "./tour-static-batch.js?v=10";
 import { syncPrintSheets } from "./print-sheets.js?v=48";
 import { mountFurnitureCatalog } from "./furniture-catalog.js?v=76";
