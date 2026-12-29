@@ -1,7 +1,0 @@
-sophie.glb — Софи (Sophie), персонаж Mixamo. Сжата meshopt + webp.
-sophie-idle.glb — стойка Mixamo Idle.
-sophie-walk.glb — шаг Mixamo Walking.
-
-Персонажи и анимации Mixamo можно использовать в этом проекте.
-Источник модели: набор Mixamo character_refined_glb.
-Источник анимаций: https://github.com/MisterYI/deevid-mixamo-assets

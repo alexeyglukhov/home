@@ -1,25 +1,69 @@
 /**
- * Каталог персонажей экскурсии. Карточки крутятся мышью, как у мебели.
+ * Каталог персонажей экскурсии. Слева карточки с фильтрами, справа
+ * живой просмотр: персонажа можно повернуть и посмотреть в движении.
  * Выбор пишется в localStorage и сразу ставит человека в экскурсию.
  */
 import * as THREE from "three";
-import { GLTFLoader } from "./vendor/GLTFLoader.js";
-import { MeshoptDecoder } from "./vendor/meshopt_decoder.module.js";
-import { ensureMirrorEnvMap } from "./furniture-mirror-prep.js?v=4";
-import { orientCharacterModel, paintSkin, sanitizeSkinWeights } from "./tour-girl.js?v=134";
+import { loadCharacterRig, disposeCharacterRig } from "./tour-girl.js?v=135";
+import { createMotion } from "./character-motion.js?v=1";
 
-const loader = new GLTFLoader();
-loader.setMeshoptDecoder(MeshoptDecoder);
+const FILTERS = [
+  ["all", "Все", () => true],
+  ["f", "Женщины", (c) => c.sex === "f"],
+  ["m", "Мужчины", (c) => c.sex === "m"],
+  ["casual", "Повседневные", (c) => c.style === "casual"],
+  ["smart", "Деловые", (c) => c.style === "smart"],
+  ["sport", "Спортивные", (c) => c.style === "sport"],
+];
+const MOVES = [
+  ["idle", "Стоит", 0, 0, ""],
+  ["walk", "Шаг", 0, 1.3, "forward"],
+  ["run", "Бег", 0, 3.4, "forward"],
+  ["side", "Вбок", 1.4, 0, "side"],
+  ["back", "Назад", 0, -1.2, "back"],
+];
 
-const SPIN = 0.42;
-const VIEW_KEY = "house-light-character-views";
-const VIEW_TARGET = new THREE.Vector3(0, 0.82, 0);
-const VIEW_RADIUS = 2.85;
-const PHI_MIN = 0.28;
-const PHI_MAX = Math.PI * 0.49;
-const PHI_DEFAULT = 1.18;
-const THETA_DEFAULT = 0.35;
-const RENDER_BUDGET = 4;
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function button(text, cls) {
+  const b = el("button", cls, text);
+  b.type = "button";
+  return b;
+}
+
+function floorTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  g.fillStyle = "#d9d2c3";
+  g.fillRect(0, 0, 128, 128);
+  g.fillStyle = "#cfc7b6";
+  g.fillRect(0, 0, 64, 64);
+  g.fillRect(64, 64, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(24, 24);
+  t.anisotropy = 4;
+  return t;
+}
+
+function shadowTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const g = c.getContext("2d");
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, "rgba(40,30,20,0.45)");
+  grad.addColorStop(1, "rgba(40,30,20,0)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
 
 export function mountCharacterCatalog({
   sharedRenderer = null,
@@ -33,373 +77,265 @@ export function mountCharacterCatalog({
   const grid = document.getElementById("character-catalog-grid");
   const status = document.getElementById("character-catalog-status");
   const closeButton = document.getElementById("character-catalog-close");
-  if (!openButton || !root || !grid) {
+  const filters = document.getElementById("character-catalog-filters");
+  const view = document.getElementById("character-view");
+  const title = document.getElementById("character-view-name");
+  const note = document.getElementById("character-view-note");
+  const movesBar = document.getElementById("character-view-moves");
+  const zoomButton = document.getElementById("character-view-zoom");
+  if (!openButton || !root || !grid || !view) {
     return { setOpen() {}, isOpen: () => false };
   }
 
-  const PREVIEW_W = 280;
-  const PREVIEW_H = 320;
+  const cards = new Map();
+  let open = false;
+  let built = false;
+  let filter = "all";
+  let move = MOVES[0];
   let renderer = null;
-  let previewRT = null;
-  let previewPixels = null;
-  let previewImageData = null;
   let stage = null;
   let camera = null;
-  const _prevClear = new THREE.Color();
-  const _axisX = new THREE.Vector3();
-  const _axisY = new THREE.Vector3();
-  const cards = [];
-  const entryByCanvas = new WeakMap();
-  const catalogViews = loadCatalogViews();
-  let open = false;
-  let running = false;
+  let floor = null;
+  let current = null;
+  let motion = null;
+  let token = 0;
+  let shownId = null;
+  let theta = 0.4;
+  let zoom = 0;
+  let zoomTo = 0;
+  let drag = null;
   let last = 0;
-  let loadChain = Promise.resolve();
-  let spinCursor = 0;
-  let orbitDrag = null;
+  let raf = 0;
+  const size = new THREE.Vector2();
+  let sideClock = 0;
+  const input = { x: 0, z: 0, yaw: 0, moveX: 0, moveZ: 0, intent: "", side: 0 };
 
-  function clampPhi(phi) {
-    return Math.min(PHI_MAX, Math.max(PHI_MIN, phi));
-  }
+  const setStatus = (text) => { if (status) status.textContent = text; };
 
-  function loadCatalogViews() {
-    const map = new Map();
-    try {
-      const raw = localStorage.getItem(VIEW_KEY);
-      if (!raw) return map;
-      const data = JSON.parse(raw);
-      if (!data || typeof data !== "object" || Number.isFinite(data.theta)) return map;
-      for (const [id, view] of Object.entries(data)) {
-        if (!view || !Number.isFinite(view.theta) || !Number.isFinite(view.phi)) continue;
-        map.set(id, view);
-      }
-    } catch {
-      /* нет сохранённых ракурсов */
-    }
-    return map;
-  }
+  let canvas = null;
+  let ctx = null;
+  let target = null;
+  let pixels = null;
+  let image = null;
+  const prevClear = new THREE.Color();
 
-  function rememberEntryView(entry) {
-    catalogViews.set(entry.item.id, {
-      theta: entry.theta,
-      phi: entry.phi,
-      tx: entry.target.x,
-      ty: entry.target.y,
-      tz: entry.target.z,
-    });
-    try {
-      localStorage.setItem(VIEW_KEY, JSON.stringify(Object.fromEntries(catalogViews)));
-    } catch {
-      /* приватный режим */
-    }
-  }
-
-  function viewForItem(item) {
-    const saved = catalogViews.get(item.id);
-    const target = new THREE.Vector3(
-      Number.isFinite(saved?.tx) ? saved.tx : VIEW_TARGET.x,
-      Number.isFinite(saved?.ty) ? saved.ty : VIEW_TARGET.y,
-      Number.isFinite(saved?.tz) ? saved.tz : VIEW_TARGET.z,
-    );
-    return {
-      theta: Number.isFinite(saved?.theta) ? saved.theta : THETA_DEFAULT,
-      phi: clampPhi(Number.isFinite(saved?.phi) ? saved.phi : PHI_DEFAULT),
-      target,
-    };
-  }
-
-  function placeEntryCamera(entry) {
-    if (!camera) return;
-    const sinPhi = Math.sin(entry.phi);
-    const target = entry.target;
-    camera.position.set(
-      target.x + VIEW_RADIUS * sinPhi * Math.sin(entry.theta),
-      target.y + VIEW_RADIUS * Math.cos(entry.phi),
-      target.z + VIEW_RADIUS * sinPhi * Math.cos(entry.theta),
-    );
-    camera.lookAt(target);
-    camera.updateMatrixWorld(true);
-  }
-
-  function panEntry(entry, dx, dy, height) {
-    placeEntryCamera(entry);
-    const dist = camera.position.distanceTo(entry.target) * Math.tan((camera.fov / 2) * Math.PI / 180);
-    const h = height || 220;
-    const left = (2 * dx * dist) / h;
-    const up = (2 * dy * dist) / h;
-    _axisX.setFromMatrixColumn(camera.matrixWorld, 0);
-    _axisY.setFromMatrixColumn(camera.matrixWorld, 1);
-    entry.target.addScaledVector(_axisX, -left);
-    entry.target.addScaledVector(_axisY, up);
-    placeEntryCamera(entry);
-  }
-
-  function onPreviewPointerDown(event) {
-    if (event.button !== 0 && event.button !== 2) return;
-    const canvas = event.currentTarget;
-    const entry = entryByCanvas.get(canvas);
-    if (!entry) return;
-    orbitDrag = {
-      id: event.pointerId,
-      x: event.clientX,
-      y: event.clientY,
-      moved: false,
-      canvas,
-      entry,
-      mode: event.button === 2 ? "pan" : "rotate",
-    };
-    canvas.setPointerCapture(event.pointerId);
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
-  function onPreviewPointerMove(event) {
-    if (!orbitDrag || event.pointerId !== orbitDrag.id) return;
-    const dx = event.clientX - orbitDrag.x;
-    const dy = event.clientY - orbitDrag.y;
-    if (dx * dx + dy * dy > 16) orbitDrag.moved = true;
-    const h = orbitDrag.canvas.clientHeight || 220;
-    const entry = orbitDrag.entry;
-    if (orbitDrag.mode === "pan") panEntry(entry, dx, dy, h);
-    else {
-      entry.theta -= (2 * Math.PI * dx) / h;
-      entry.phi = clampPhi(entry.phi - (2 * Math.PI * dy) / h);
-      placeEntryCamera(entry);
-    }
-    orbitDrag.x = event.clientX;
-    orbitDrag.y = event.clientY;
-    event.preventDefault();
-  }
-
-  function onPreviewPointerUp(event) {
-    if (!orbitDrag || event.pointerId !== orbitDrag.id) return;
-    if (orbitDrag.moved) {
-      orbitDrag.entry.suppressPickUntil = performance.now() + 450;
-      rememberEntryView(orbitDrag.entry);
-    }
-    orbitDrag = null;
-  }
-
-  function onPreviewClick(event) {
-    const entry = entryByCanvas.get(event.currentTarget);
-    if (!entry || performance.now() > (entry.suppressPickUntil || 0)) return;
-    event.preventDefault();
-    event.stopPropagation();
-  }
-
-  function onPreviewContextMenu(event) {
-    event.preventDefault();
-  }
-
-  function ensureRenderer() {
-    if (stage) return !!renderer;
+  function ensureStage() {
+    if (renderer) return true;
+    // Один WebGL-контекст на страницу, как у каталога мебели.
+    if (!sharedRenderer) return false;
     renderer = sharedRenderer;
-    if (!renderer) return false;
-    previewRT = new THREE.WebGLRenderTarget(PREVIEW_W, PREVIEW_H, {
-      type: THREE.UnsignedByteType,
-      format: THREE.RGBAFormat,
-      depthBuffer: true,
-      stencilBuffer: false,
-    });
-    previewPixels = new Uint8Array(PREVIEW_W * PREVIEW_H * 4);
+    canvas = el("canvas");
+    ctx = canvas.getContext("2d");
+    view.append(canvas);
     stage = new THREE.Scene();
-    if (!(typeof window !== "undefined" && window.__houseIsLite)) {
-      stage.environment = ensureMirrorEnvMap(renderer);
-    }
-    stage.add(new THREE.HemisphereLight(0xfff8ee, 0xd0d6da, 2.25));
-    const key = new THREE.DirectionalLight(0xfffaf2, 3.35);
-    key.position.set(2.4, 3.6, 2.1);
-    stage.add(key);
-    const fill = new THREE.DirectionalLight(0xe4eef8, 1.75);
-    fill.position.set(-2.2, 1.6, -1.2);
-    stage.add(fill);
-    const rim = new THREE.DirectionalLight(0xfff4e4, 1.05);
-    rim.position.set(0.2, 2.2, -2.4);
-    stage.add(rim);
-    camera = new THREE.PerspectiveCamera(32, PREVIEW_W / PREVIEW_H, 0.05, 20);
-    placeEntryCamera({
-      theta: THETA_DEFAULT,
-      phi: PHI_DEFAULT,
-      target: VIEW_TARGET,
-    });
+    stage.background = new THREE.Color(0xe9e3d6);
+    stage.fog = new THREE.Fog(0xe9e3d6, 4, 10);
+    stage.add(new THREE.HemisphereLight(0xffffff, 0x8a8070, 2.0));
+    const key = new THREE.DirectionalLight(0xfff4e6, 1.7);
+    key.position.set(2, 3.5, 3);
+    const rim = new THREE.DirectionalLight(0xe6eeff, 0.9);
+    rim.position.set(-2.5, 2.5, -2.5);
+    stage.add(key, rim);
+    floor = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ map: floorTexture() }));
+    floor.rotation.x = -Math.PI / 2;
+    const blob = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.9, 0.9),
+      new THREE.MeshBasicMaterial({ map: shadowTexture(), transparent: true, depthWrite: false }),
+    );
+    blob.rotation.x = -Math.PI / 2;
+    blob.position.y = 0.004;
+    stage.add(floor, blob);
+    camera = new THREE.PerspectiveCamera(30, 0.75, 0.05, 40);
     return true;
   }
 
-  function blitPreview(entry) {
-    renderer.readRenderTargetPixels(previewRT, 0, 0, PREVIEW_W, PREVIEW_H, previewPixels);
-    if (!previewImageData || previewImageData.width !== PREVIEW_W) {
-      previewImageData = entry.ctx.createImageData(PREVIEW_W, PREVIEW_H);
-    }
-    const dst = previewImageData.data;
-    const row = PREVIEW_W * 4;
-    for (let y = 0; y < PREVIEW_H; y++) {
-      const src = (PREVIEW_H - 1 - y) * row;
-      dst.set(previewPixels.subarray(src, src + row), y * row);
-    }
-    entry.ctx.putImageData(previewImageData, 0, 0);
+  function resize() {
+    const k = Math.min(1.5, window.devicePixelRatio || 1);
+    const w = Math.round((view.clientWidth || 360) * k);
+    const h = Math.round((view.clientHeight || 480) * k);
+    if (target && size.x === w && size.y === h) return;
+    size.set(w, h);
+    target?.dispose();
+    target = new THREE.WebGLRenderTarget(w, h, { samples: 4, stencilBuffer: false });
+    // Обычный буфер отдаёт линейный цвет. С этой пометкой шейдер пишет sRGB.
+    target.texture.colorSpace = THREE.SRGBColorSpace;
+    target.texture.internalFormat = "RGBA8";
+    target.isXRRenderTarget = true;
+    canvas.width = w;
+    canvas.height = h;
+    pixels = new Uint8Array(w * h * 4);
+    image = ctx.createImageData(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
   }
 
-  function markPicked() {
-    const selected = getSelected();
-    for (const entry of cards) entry.card.classList.toggle("picked", entry.item.id === selected);
-  }
-
-  function buildCards() {
-    if (cards.length) return;
-    for (const item of characters) {
-      const card = document.createElement("button");
-      card.type = "button";
-      card.className = "catalog-card";
-      card.dataset.id = item.id;
-      const canvas = document.createElement("canvas");
-      canvas.width = PREVIEW_W;
-      canvas.height = PREVIEW_H;
-      const name = document.createElement("div");
-      name.className = "catalog-name";
-      name.textContent = item.name;
-      card.append(canvas, name);
-      grid.append(card);
-      const view = viewForItem(item);
-      const entry = {
-        item,
-        card,
-        canvas,
-        ctx: canvas.getContext("2d"),
-        pivot: null,
-        ready: false,
-        failed: false,
-        queued: false,
-        theta: view.theta,
-        phi: view.phi,
-        target: view.target,
-      };
-      canvas.addEventListener("pointerdown", onPreviewPointerDown);
-      canvas.addEventListener("pointermove", onPreviewPointerMove);
-      canvas.addEventListener("pointerup", onPreviewPointerUp);
-      canvas.addEventListener("pointercancel", onPreviewPointerUp);
-      canvas.addEventListener("click", onPreviewClick, true);
-      canvas.addEventListener("contextmenu", onPreviewContextMenu);
-      card.addEventListener("click", () => {
-        if (performance.now() <= (entry.suppressPickUntil || 0)) return;
-        if (typeof onPick === "function") onPick(item);
-        markPicked();
-        if (status) status.textContent = `Выбран персонаж: ${item.name}. В экскурсии будет он.`;
-      });
-      entryByCanvas.set(canvas, entry);
-      cards.push(entry);
+  function draw() {
+    const prevTarget = renderer.getRenderTarget();
+    const prevShadow = renderer.shadowMap.enabled;
+    const prevTone = renderer.toneMapping;
+    const prevAlpha = renderer.getClearAlpha();
+    renderer.getClearColor(prevClear);
+    try {
+      renderer.shadowMap.enabled = false;
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.setRenderTarget(target);
+      renderer.render(stage, camera);
+      renderer.readRenderTargetPixels(target, 0, 0, size.x, size.y, pixels);
+    } finally {
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevClear, prevAlpha);
+      renderer.toneMapping = prevTone;
+      renderer.shadowMap.enabled = prevShadow;
     }
-    markPicked();
+    const row = size.x * 4;
+    for (let y = 0; y < size.y; y += 1) {
+      const src = (size.y - 1 - y) * row;
+      image.data.set(pixels.subarray(src, src + row), y * row);
+    }
+    ctx.putImageData(image, 0, 0);
   }
 
-  function loadEntry(entry) {
-    return new Promise((resolve) => {
-      loader.load(entry.item.file, (gltf) => {
-        try {
-          const model = gltf.scene;
-          sanitizeSkinWeights(model);
-          orientCharacterModel(model);
-          paintSkin(model, entry.item.kind);
-          model.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(model);
-          const size = box.getSize(new THREE.Vector3());
-          const tall = Number.isFinite(size.y) && size.y > 0.05 ? size.y : 1.55;
-          const scale = 1.55 / tall;
-          model.scale.setScalar(scale);
-          model.updateMatrixWorld(true);
-          const fitted = new THREE.Box3().setFromObject(model);
-          const center = fitted.getCenter(new THREE.Vector3());
-          if (Number.isFinite(center.x)) model.position.x -= center.x;
-          if (Number.isFinite(center.z)) model.position.z -= center.z;
-          if (Number.isFinite(fitted.min.y)) model.position.y -= fitted.min.y;
-          const pivot = new THREE.Group();
-          pivot.add(model);
-          entry.pivot = pivot;
-          entry.ready = true;
-        } catch {
-          entry.failed = true;
-          entry.card.classList.add("failed");
-        }
-        resolve();
-      }, undefined, () => {
-        entry.failed = true;
-        entry.card.classList.add("failed");
-        resolve();
-      });
+  function show(item) {
+    if (!item || item.id === shownId) return;
+    shownId = item.id;
+    title.textContent = item.name;
+    note.textContent = item.note;
+    if (!ensureStage()) return;
+    const my = ++token;
+    // Пока модель грузится, на её месте стоит картинка с карточки.
+    view.style.backgroundImage = `url("${item.thumb}")`;
+    view.classList.add("loading");
+    loadCharacterRig(item).then((ch) => {
+      if (my !== token) { disposeCharacterRig(ch); return; }
+      disposeCharacterRig(current);
+      current = ch;
+      motion = createMotion(ch.rig, ch.moves, ch.scale);
+      input.x = input.z = 0;
+      motion.reset(0, 0, 0);
+      stage.add(ch.holder);
+      view.classList.remove("loading");
+    }).catch((err) => {
+      console.warn("character preview", err);
+      if (my !== token) return;
+      shownId = null;
+      view.classList.remove("loading");
+      setStatus(`Не удалось загрузить персонажа: ${item.name}.`);
     });
   }
 
-  function queueLoads() {
-    const pending = cards.filter((entry) => !entry.ready && !entry.failed && !entry.queued);
-    for (const entry of pending) entry.queued = true;
-    let cursor = 0;
-    const worker = () => {
-      if (cursor >= pending.length) return Promise.resolve();
-      const entry = pending[cursor];
-      cursor += 1;
-      return loadEntry(entry).then(worker);
-    };
-    loadChain = Promise.all([worker(), worker(), worker()]);
+  function markPicked() {
+    const id = getSelected();
+    for (const [cid, card] of cards) {
+      card.classList.toggle("picked", cid === id);
+      card.setAttribute("aria-pressed", String(cid === id));
+    }
   }
 
-  function renderEntry(entry) {
-    placeEntryCamera(entry);
-    stage.add(entry.pivot);
-    const prevTarget = renderer.getRenderTarget();
-    const prevTone = renderer.toneMapping;
-    const prevExposure = renderer.toneMappingExposure;
-    const prevShadow = renderer.shadowMap.enabled;
-    const prevAlpha = renderer.getClearAlpha();
-    renderer.getClearColor(_prevClear);
-    try {
-      renderer.setRenderTarget(previewRT);
-      renderer.setClearColor(0xf7f3ea, 1);
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.82;
-      renderer.shadowMap.enabled = false;
-      renderer.clear();
-      renderer.render(stage, camera);
-      blitPreview(entry);
-      entry._rendered = true;
-    } catch {
-      entry.failed = true;
+  function applyFilter(id) {
+    filter = id;
+    const test = FILTERS.find((f) => f[0] === id)[2];
+    for (const b of filters.children) b.classList.toggle("active", b.dataset.f === id);
+    for (const item of characters) cards.get(item.id).hidden = !test(item);
+    grid.scrollTop = 0;
+  }
+
+  function setMove(m) {
+    move = m;
+    sideClock = 0;
+    for (const b of movesBar.children) b.classList.toggle("active", b.dataset.m === m[0]);
+  }
+
+  function build() {
+    if (built) return;
+    built = true;
+    for (const [id, label, test] of FILTERS) {
+      const b = button(`${label} (${characters.filter(test).length})`);
+      b.dataset.f = id;
+      b.addEventListener("click", () => applyFilter(id));
+      filters.append(b);
     }
-    renderer.setRenderTarget(prevTarget);
-    renderer.setClearColor(_prevClear, prevAlpha);
-    renderer.toneMapping = prevTone;
-    renderer.toneMappingExposure = prevExposure;
-    renderer.shadowMap.enabled = prevShadow;
-    stage.remove(entry.pivot);
+    for (const m of MOVES) {
+      const b = button(m[1]);
+      b.dataset.m = m[0];
+      b.addEventListener("click", () => setMove(m));
+      movesBar.append(b);
+    }
+    for (const item of characters) {
+      const card = button("", "catalog-card");
+      card.dataset.id = item.id;
+      const img = el("img");
+      img.src = item.thumb;
+      img.alt = "";
+      img.loading = "lazy";
+      img.draggable = false;
+      card.append(img, el("div", "catalog-name", item.name), el("div", "catalog-meta", item.note));
+      card.addEventListener("click", () => {
+        if (typeof onPick === "function") onPick(item);
+        markPicked();
+        show(item);
+        setStatus(`Выбран персонаж: ${item.name}.`);
+      });
+      cards.set(item.id, card);
+      grid.append(card);
+    }
+    applyFilter(filter);
+    setMove(move);
   }
 
   function frame(now) {
-    if (!open) {
-      running = false;
-      return;
-    }
+    if (!open) return;
+    raf = requestAnimationFrame(frame);
     const dt = last ? Math.min(0.05, (now - last) / 1000) : 0.016;
     last = now;
-    if (ensureRenderer()) {
-      for (const entry of cards) {
-        if (!entry.ready || entry === orbitDrag?.entry) continue;
-        entry.theta += SPIN * dt;
+    if (!renderer) return;
+    resize();
+    if (current) {
+      let [, , vx, vz, intent] = move;
+      if (intent === "side") {
+        sideClock += dt;
+        if (Math.floor(sideClock / 2.4) % 2) vx = -vx;
       }
-      const ready = cards.filter((entry) => entry.ready && entry.pivot);
-      const dragged = orbitDrag?.entry;
-      const batch = [];
-      if (dragged?.ready && dragged.pivot) batch.push(dragged);
-      let guard = 0;
-      while (batch.length < RENDER_BUDGET && ready.length && guard < ready.length + 2) {
-        const entry = ready[spinCursor % ready.length];
-        spinCursor += 1;
-        guard += 1;
-        if (batch.includes(entry)) continue;
-        if (!entry._rendered && batch.some((item) => !item._rendered)) continue;
-        batch.push(entry);
-      }
-      for (const entry of batch) renderEntry(entry);
+      input.moveX = vx * dt;
+      input.moveZ = vz * dt;
+      input.x += input.moveX;
+      input.z += input.moveZ;
+      input.intent = intent;
+      input.side = Math.sign(vx);
+      current.holder.rotation.y = motion.update(dt, input);
+      // Пол едет под персонажем, сам он остаётся в центре.
+      floor.material.map.offset.set(input.x % 1, input.z % 1);
     }
-    requestAnimationFrame(frame);
+    zoom += (zoomTo - zoom) * (1 - Math.exp(-8 * dt));
+    const tall = current?.spec.height || 1.58;
+    const fit = Math.max(1, 0.62 / camera.aspect);
+    const dist = (3.7 * fit) * (1 - zoom) + 0.95 * zoom;
+    const ty = tall * 0.52 * (1 - zoom) + (tall - 0.12) * zoom;
+    camera.position.set(Math.sin(theta) * dist, ty + 0.25 * (1 - zoom) + 0.03, Math.cos(theta) * dist);
+    camera.lookAt(0, ty, 0);
+    draw();
   }
+
+  view.addEventListener("pointerdown", (e) => {
+    drag = { id: e.pointerId, x: e.clientX };
+    view.setPointerCapture(e.pointerId);
+  });
+  view.addEventListener("pointermove", (e) => {
+    if (!drag || drag.id !== e.pointerId) return;
+    theta -= (e.clientX - drag.x) * 0.012;
+    drag.x = e.clientX;
+  });
+  const endDrag = () => { drag = null; };
+  view.addEventListener("pointerup", endDrag);
+  view.addEventListener("pointercancel", endDrag);
+  function setZoom(z) {
+    zoomTo = Math.min(1, Math.max(0, z));
+    zoomButton.textContent = zoomTo > 0.5 ? "В полный рост" : "Лицо крупно";
+  }
+  view.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    setZoom(zoomTo - Math.sign(e.deltaY) * 0.2);
+  }, { passive: false });
+  zoomButton.addEventListener("click", () => setZoom(zoomTo > 0.5 ? 0 : 1));
 
   function setOpen(next) {
     const want = !!next;
@@ -408,20 +344,20 @@ export function mountCharacterCatalog({
     root.hidden = !open;
     openButton.hidden = open;
     if (open) {
-      buildCards();
+      build();
       markPicked();
-      queueLoads();
-      if (status && !status.textContent) {
-        status.textContent = "Левой кнопкой крутите фигуру, клик выбирает персонажа.";
+      const item = characters.find((c) => c.id === getSelected()) || characters[0];
+      if (!item) setStatus("На этом устройстве персонажи в экскурсии отключены.");
+      else {
+        if (!status?.textContent) setStatus("Клик по карточке выбирает персонажа. Справа фигуру можно повернуть мышью.");
+        show(item);
+        cards.get(item.id)?.scrollIntoView({ block: "nearest" });
       }
-      if (!running) {
-        running = true;
-        last = 0;
-        requestAnimationFrame(frame);
-      }
+      last = 0;
+      raf = requestAnimationFrame(frame);
     } else {
-      running = false;
-      orbitDrag = null;
+      cancelAnimationFrame(raf);
+      drag = null;
     }
     if (typeof onOpenChange === "function") onOpenChange(open);
   }

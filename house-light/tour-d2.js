@@ -4814,6 +4814,9 @@ export function createD2Tour(planToWorld, boxes, segments = [], shift = null, ju
     // Пока держат ход в сторону, девушка остаётся в боковом шаге.
     camera.userData.tourStrafe = strafeKey && !forwardKey;
     camera.userData.tourForward = forwardKey;
+    camera.userData.tourBack = (held.has("ArrowDown") || held.has("KeyS"))
+      && !(held.has("ArrowUp") || held.has("KeyW"));
+    camera.userData.tourYaw = yaw;
     // Сторону шага берём с клавиши. Сглаженный сдвиг кадра после разворота
     // ещё смотрит в прошлую сторону, и стопы волочатся.
     if (camera.userData.tourStrafe) {

@@ -1,13 +1,13 @@
 {
   "reason": "night-sync:v31d",
-  "t": 1798432686209,
-  "el": 35.311551104551036,
+  "t": 1798552501029,
+  "el": 36.22261777318289,
   "lampK": 0,
   "variant": "v31d",
   "cam": {
-    "x": 11.21,
-    "y": 10.139,
-    "z": -22.783
+    "x": 16.871,
+    "y": 8.931,
+    "z": -13.368
   },
   "lights": [
     {
@@ -175,7 +175,7 @@
     {
       "type": "DirectionalLight",
       "name": "",
-      "intensity": 4.2,
+      "intensity": 3.8,
       "visible": true,
       "distance": null,
       "castShadow": true,
@@ -185,9 +185,9 @@
       "outdoor": false,
       "softExterior": false,
       "parked": false,
-      "x": 54.316,
-      "y": 53.022,
-      "z": -54.64,
+      "x": -50.821,
+      "y": 54.183,
+      "z": -61.24,
       "parent": ""
     },
     {
@@ -581,9 +581,9 @@
       "outdoor": false,
       "softExterior": false,
       "parked": false,
-      "x": 11.21,
-      "y": 11.289,
-      "z": -22.783,
+      "x": 16.871,
+      "y": 10.081,
+      "z": -13.368,
       "parent": ""
     },
     {
